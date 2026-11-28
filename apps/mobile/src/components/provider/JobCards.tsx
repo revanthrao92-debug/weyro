@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useUpdateBookingStatus, type Booking } from '@/hooks/useBookings';
 import { haptics } from '@/lib/haptics';
 import { Button, PressableScale, StatusPill } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { bookingStatusTone, formatRupees, titleize } from '@/utils/format';
 import { nextJobStep } from '@/utils/jobSteps';
 
@@ -110,12 +110,10 @@ export function JobRow({ job, onPress }: { job: Booking; onPress: () => void }) 
 
 const styles = StyleSheet.create({
   todo: {
-    padding: spacing.md,
+    paddingVertical: spacing.md,
     marginBottom: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   todoTop: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   todoTitle: { ...typography.bodyMedium, color: palette.textPrimary, flex: 1 },

@@ -109,20 +109,6 @@ export class SparePartsController {
     });
   }
 
-  @Get('orders/admin/all')
-  @Roles('ADMIN')
-  async findAdminOrders(
-    @Query(new ZodValidationPipe(sparePartOrderQuerySchema))
-    query: SparePartOrderQuery,
-  ) {
-    return this.service.findAdminOrders({
-      status: query.status,
-      fulfillmentStatus: query.fulfillmentStatus,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
-  }
-
   @Patch('orders/:orderId/fulfillment')
   @Roles('PROVIDER', 'BOTH', 'ADMIN')
   @Throttle({ default: { limit: 60, ttl: 60000 } })

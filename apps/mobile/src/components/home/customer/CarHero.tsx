@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, {
   Extrapolation,
@@ -9,13 +9,14 @@ import Animated, {
 import { ArrowRight, ChevronRight, MapPin } from 'lucide-react-native';
 import type { useRouter } from 'expo-router';
 import { PressableScale } from '@/components/ui';
-import { carPhotoFor } from '@/lib/photos';
 import { haptics } from '@/lib/haptics';
 import { palette, radii, spacing, typography, displayFamily } from '@/theme';
 import type { Vehicle } from '@/hooks/useProfile';
 import { HERO_IMAGE } from './shared';
 
-const HEIGHT = 260;
+// The top image keeps its own shape (1672 x 941) on every screen, so nothing is cropped; capped for wide windows.
+const HERO_RATIO = 941 / 1672;
+const HERO_MAX_HEIGHT = 420;
 
 /**
  * "Your car": the customer's own car first, with the one main action. The
@@ -28,19 +29,20 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
   onLocationPress: () => void;
   scrollY: SharedValue<number>;
 }) {
-  const photo = vehicle ? carPhotoFor(vehicle.make, vehicle.model) : null;
+  const { width } = useWindowDimensions();
+  const height = Math.min(Math.round(width * HERO_RATIO), HERO_MAX_HEIGHT);
   const image = useAnimatedStyle(() => ({
     transform: [
-      { translateY: interpolate(scrollY.value, [-120, 0, HEIGHT], [-40, 0, HEIGHT * 0.35], Extrapolation.CLAMP) },
+      { translateY: interpolate(scrollY.value, [-120, 0, height], [-40, 0, height * 0.35], Extrapolation.CLAMP) },
       { scale: interpolate(scrollY.value, [-120, 0], [1.2, 1], Extrapolation.CLAMP) },
     ],
   }));
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.photo}>
+      <View style={[styles.photo, { height }]}>
         <Animated.View style={[StyleSheet.absoluteFill, image]}>
-          <Image source={photo ? { uri: photo } : HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" />
+          <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" />
         </Animated.View>
         <View style={[StyleSheet.absoluteFill, styles.scrim]} />
         <View style={styles.text}>
@@ -85,7 +87,8 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
 
 const styles = StyleSheet.create({
   wrap: { marginHorizontal: spacing.lg, gap: spacing.md },
-  photo: { height: HEIGHT, borderRadius: radii.lg, overflow: 'hidden', backgroundColor: palette.surfaceAlt },
+  // Edge to edge (cancels the side margin), square corners.
+  photo: { marginHorizontal: -spacing.lg, overflow: 'hidden', backgroundColor: palette.surfaceAlt },
   scrim: { backgroundColor: palette.scrim },
   text: { flex: 1, justifyContent: 'flex-end', padding: spacing.lg },
   kicker: { ...typography.captionMedium, color: palette.onPhotoMuted },

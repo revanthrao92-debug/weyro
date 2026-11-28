@@ -18,9 +18,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useDriverJobs, useDriverMe, useSetDriverOnline } from '@/hooks/useDriverGo';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { titleize } from '@/utils/format';
+import { titleize, verificationStatusTone } from '@/utils/format';
 import { money } from './driverFormat';
 import { TripRequestCard, TripToDoCard } from './TripCards';
 
@@ -96,7 +96,7 @@ export function DriverDashboard() {
   const sales = analytics.data;
   const forecast = sales?.forecast.available ? sales.forecast : null;
   const offline = forecast?.factors.find((f) => f.key === 'closed'); // ₹0 because the driver is offline
-  const verificationTone = verified ? 'success' : me.verificationStatus === 'PENDING' ? 'warning' : 'danger';
+  const verificationTone = verificationStatusTone(me.verificationStatus);
 
   const toggleOnline = async () => {
     if (!verified) {
@@ -228,11 +228,9 @@ const styles = StyleSheet.create({
   meta: { ...typography.caption, color: palette.textMuted },
   card: {
     marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardAfterHead: { marginTop: 0 },
   error: { ...typography.caption, color: palette.danger, marginTop: spacing.sm },

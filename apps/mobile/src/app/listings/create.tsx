@@ -176,9 +176,6 @@ export default function CreateListingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  header: { marginBottom: spacing.xl },
-  title: { ...typography.display, color: palette.textPrimary },
-  subtitle: { ...typography.body, color: palette.textSecondary, marginTop: spacing.xs },
   label: { ...typography.captionMedium, color: palette.textSecondary, marginBottom: spacing.xs },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   textarea: { minHeight: 88, textAlignVertical: 'top' },

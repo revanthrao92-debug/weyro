@@ -6,18 +6,12 @@ import { useAdminBookings, useAdminOrders, type AdminBooking, type AdminOrder } 
 import { Chip, EmptyState, ErrorState, PageHeader, PressableScale, ScreenContainer, Skeleton, StatusPill } from '@/components/ui';
 import { RefSearch } from '@/components/admin/RefSearch';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { bookingStatusTone, formatDate, formatRupees, refOf, titleize } from '@/utils/format';
-import { palette, spacing, typography, type StatusTone } from '@/theme';
+import { bookingStatusTone, formatDate, formatRupees, refOf, titleize, partOrderStatusTone } from '@/utils/format';
+import { palette, spacing, typography } from '@/theme';
 
 const ORDER_FILTERS = ['ALL', 'PAID', 'PENDING', 'REFUNDED'] as const;
 const JOB_FILTERS = ['ALL', 'ACTIVE', 'DISPUTED', 'COMPLETED', 'CANCELLED'] as const;
 type Segment = 'orders' | 'jobs';
-
-function orderTone(status: string): StatusTone {
-  if (status === 'PAID') return 'success';
-  if (status === 'REFUNDED' || status === 'CANCELLED' || status === 'FAILED') return 'danger';
-  return 'warning';
-}
 
 const ORDER_LABEL: Record<string, string> = { ALL: 'All', PAID: 'Paid', PENDING: 'Not paid yet', REFUNDED: 'Refunded' };
 const JOB_LABEL: Record<string, string> = {
@@ -152,7 +146,7 @@ function OrderRow({ order, onOpen }: { order: AdminOrder; onOpen: () => void }) 
       </View>
       <View style={styles.rowRight}>
         <Text style={styles.amount}>{formatRupees(order.totalAmount)}</Text>
-        <StatusPill label={ORDER_LABEL[order.status] ?? titleize(order.status)} tone={orderTone(order.status)} />
+        <StatusPill label={ORDER_LABEL[order.status] ?? titleize(order.status)} tone={partOrderStatusTone(order.status)} />
       </View>
       <ChevronRight size={16} color={palette.textMuted} strokeWidth={1.8} />
     </PressableScale>

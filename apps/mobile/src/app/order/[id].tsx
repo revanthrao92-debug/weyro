@@ -28,14 +28,14 @@ import {
 } from '@/components/ui';
 import {
   palette,
-  radii,
   spacing,
   typography,
   type StatusTone,
 } from '@/theme';
-import { formatDate, titleize, formatRupees, refOf } from '@/utils/format';
+import { formatDate, titleize, formatRupees, refOf, partOrderStatusTone } from '@/utils/format';
 import { Check } from 'lucide-react-native';
 import { notice } from '@/lib/confirm';
+import { usePay } from '@/hooks/usePayment';
 
 const STEP_NAMES: Record<FulfillmentStatus, string> = {
   PENDING: 'Paid, to pack',
@@ -157,7 +157,7 @@ export default function OrderDetailScreen() {
           <View style={styles.metaRow}>
             <StatusPill
               label={order.status === 'PENDING' ? 'Unpaid' : titleize(order.status)}
-              tone={order.status === 'PAID' ? 'success' : order.status === 'PENDING' ? 'warning' : 'danger'}
+              tone={partOrderStatusTone(order.status)}
             />
             <Text style={styles.dealerMeta}>
               Order {refOf(order)}, quantity {order.quantity}
@@ -338,6 +338,29 @@ function FulfillmentSteps({ current }: { current: FulfillmentStatus }) {
   );
 }
 
+/** Pay for an unpaid parts order (e.g. after backing out of the payment page). */
+function PayOrderButton({ orderId, amount }: { orderId: string; amount: number }) {
+  const pay = usePay();
+  const start = async () => {
+    try {
+      const outcome = await pay.mutateAsync({ sparePartOrderId: orderId });
+      if (outcome === 'paid') notice('Payment received', 'The dealer has been told to pack your order.');
+      else if (outcome === 'failed') notice("Payment didn't go through", 'No money was taken. Please try again.');
+    } catch (e: any) {
+      notice('Could not start payment', e?.message || 'Please try again.');
+    }
+  };
+  return (
+    <View style={styles.payButton}>
+      <Button
+        title={pay.isPending ? 'Opening secure payment…' : `Pay ${formatRupees(amount)} securely`}
+        onPress={() => void start()}
+        disabled={pay.isPending}
+      />
+    </View>
+  );
+}
+
 function CustomerOrderView({ order }: { order: SparePartOrder }) {
   const current = (order.fulfillmentStatus ?? 'PENDING') as FulfillmentStatus;
   const address = [
@@ -363,7 +386,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
         <View style={styles.metaRow}>
           <StatusPill
             label={titleize(order.status)}
-            tone={order.status === 'PAID' ? 'success' : order.status === 'PENDING' ? 'warning' : 'danger'}
+            tone={partOrderStatusTone(order.status)}
           />
           {order.status === 'PAID' ? (
             <StatusPill label={titleize(current)} tone={tone(current)} />
@@ -380,6 +403,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
           <Text style={styles.meta}>
             {order.paidAt ? `Paid ${formatDate(order.paidAt)}` : 'Payment not completed'}
           </Text>
+          {order.status === 'PENDING' ? <PayOrderButton orderId={order.id} amount={order.totalAmount} /> : null}
         </Card>
 
         {order.status === 'PAID' ? (
@@ -468,17 +492,16 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  payButton: { marginTop: spacing.md },
   body: { padding: spacing.lg, paddingBottom: spacing.xxl },
   // Dealer view (new look); the customer view below keeps its styles for now.
   dealerBody: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl },
   dealerMeta: { ...typography.caption, color: palette.textMuted },
   dealerCard: {
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
     gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   dealerAmount: { ...typography.title, color: palette.textPrimary, fontVariant: ['tabular-nums'] },
   dealerSection: { ...typography.section, color: palette.textPrimary, marginTop: spacing.xl, marginBottom: spacing.md },
@@ -552,7 +575,6 @@ const styles = StyleSheet.create({
   stepLabelDone: { color: palette.textPrimary },
   tracking: { gap: spacing.sm },
   notes: { ...typography.caption, color: palette.textSecondary },
-  shipForm: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

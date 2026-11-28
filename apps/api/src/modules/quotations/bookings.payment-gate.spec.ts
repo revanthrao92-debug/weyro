@@ -130,9 +130,10 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('other transitions are unaffected by an unpaid booking', async () => {
+    it('an unpaid booking cannot start, but the provider can still head out', async () => {
       prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'PENDING'));
-      await expect(service.updateStatus('book-1', provider, 'IN_PROGRESS')).resolves.toBeDefined();
+      await expect(service.updateStatus('book-1', provider, 'IN_PROGRESS')).rejects.toThrow(/Payment must be captured/);
+      await expect(service.updateStatus('book-1', provider, 'PROVIDER_EN_ROUTE')).resolves.toBeDefined();
     });
   });
 
@@ -179,7 +180,7 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
 
   describe('M2 – concurrent status changes', () => {
     it('only writes if the booking is still in the status the transition was validated against', async () => {
-      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'PENDING'));
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
       await service.updateStatus('book-1', provider, 'IN_PROGRESS');
       expect(prisma.booking.updateMany).toHaveBeenCalledWith({
         where: { id: 'book-1', status: 'CONFIRMED' },

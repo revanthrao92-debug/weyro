@@ -1,4 +1,4 @@
-import { bookingStatusTone, formatRupees, labelize, refOf, titleize } from '../src/utils/format';
+import { bookingStatusTone, formatRupees, labelize, refOf, titleize, dayHeading, partOrderStatusTone, verificationStatusTone } from '../src/utils/format';
 
 describe('titleize', () => {
   it('replaces every underscore, not just the first', () => {
@@ -45,5 +45,38 @@ describe('refOf', () => {
   it('falls back to a short ID when an older server sends no number', () => {
     expect(refOf({ id: 'd50c8c42-aaaa-bbbb' })).toBe('#D50C8C42');
     expect(refOf({ ref: '', id: 'd50c8c42-aaaa-bbbb' })).toBe('#D50C8C42');
+  });
+});
+
+describe('dayHeading', () => {
+  const at = (daysAgo: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    return d.toISOString();
+  };
+  it('says Today and Yesterday by calendar day', () => {
+    expect(dayHeading(at(0))).toBe('Today');
+    expect(dayHeading(at(1))).toBe('Yesterday');
+  });
+  it('shows a short date for older days', () => {
+    expect(dayHeading('2026-03-05T10:00:00')).toBe('5 Mar');
+  });
+});
+
+describe('partOrderStatusTone', () => {
+  it('maps every spare-part order status, with refunds neutral', () => {
+    expect(partOrderStatusTone('PENDING')).toBe('warning');
+    expect(partOrderStatusTone('PAID')).toBe('success');
+    expect(partOrderStatusTone('CANCELLED')).toBe('danger');
+    expect(partOrderStatusTone('FAILED')).toBe('danger');
+    expect(partOrderStatusTone('REFUNDED')).toBe('neutral');
+  });
+});
+
+describe('verificationStatusTone', () => {
+  it('is green when verified, amber when pending, red otherwise', () => {
+    expect(verificationStatusTone('VERIFIED')).toBe('success');
+    expect(verificationStatusTone('PENDING')).toBe('warning');
+    expect(verificationStatusTone('REJECTED')).toBe('danger');
   });
 });

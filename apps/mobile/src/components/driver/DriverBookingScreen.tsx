@@ -46,7 +46,6 @@ import { confirmAction } from '@/lib/confirm';
 import {
   fontFamilyMono,
   palette,
-  radii,
   spacing,
   typography,
 } from '@/theme';
@@ -381,9 +380,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     marginBottom: spacing.md,
     paddingHorizontal: spacing.lg,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.borderStrong,
     backgroundColor: palette.surface,
     fontFamily: fontFamilyMono,
     fontSize: 22,
@@ -394,9 +390,6 @@ const styles = StyleSheet.create({
   completeNote: {
     marginTop: spacing.lg,
     padding: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
     backgroundColor: palette.surface,
   },
   completeTitle: { ...typography.bodyMedium, color: palette.textPrimary },

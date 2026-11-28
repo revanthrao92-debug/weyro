@@ -166,12 +166,10 @@ const styles = StyleSheet.create({
   statValue: { ...typography.heading, color: palette.textPrimary },
   statLabel: { ...typography.label, color: palette.textSecondary, marginTop: spacing.xs },
   card: {
-    backgroundColor: palette.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
     marginBottom: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   sectionTitle: {
     ...typography.label,

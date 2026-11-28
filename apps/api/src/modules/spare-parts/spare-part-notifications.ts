@@ -1,5 +1,6 @@
 import type { NotificationsService } from '../notifications/notifications.service';
 import { OutboxService } from '../notifications/outbox.service';
+import { formatRupees } from '../../common/utils/money';
 
 type Notifier = Pick<NotificationsService, 'sendPushNotification'>;
 
@@ -14,7 +15,6 @@ interface OrderNotificationBase {
   providerUserId?: string | null;
 }
 
-const rupees = (amount: number) => `₹${Number(amount).toLocaleString('en-IN')}`;
 const withRef = (body: string, order: { ref?: string | null }) => (order.ref ? `${body} Ref ${order.ref}.` : body);
 
 /**
@@ -38,7 +38,7 @@ export function notifyOrderPlaced(
   notify(notifier, {
     userId: order.providerUserId,
     title: 'New order',
-    body: withRef(`${order.partName}, quantity ${order.quantity}, ${rupees(order.totalAmount)}. Waiting for the customer to pay.`, order),
+    body: withRef(`${order.partName}, quantity ${order.quantity}, ${formatRupees(order.totalAmount)}. Waiting for the customer to pay.`, order),
     data: {
       type: 'SPARE_PART_ORDER_PLACED',
       orderId: order.orderId,
@@ -54,7 +54,7 @@ export function enqueueOrderPaid(
   const params: Parameters<Notifier['sendPushNotification']>[0] = {
     userId: order.customerUserId ?? '',
     title: 'Order confirmed',
-    body: withRef(`Your order for ${order.partName} (quantity ${order.quantity}, ${rupees(order.totalAmount)}) is confirmed.`, order),
+    body: withRef(`Your order for ${order.partName} (quantity ${order.quantity}, ${formatRupees(order.totalAmount)}) is confirmed.`, order),
     data: { type: 'SPARE_PART_ORDER_PAID', orderId: order.orderId },
   };
   if (!params.userId) return;
@@ -69,7 +69,7 @@ export function notifyOrderPaid(
     notify(notifier, {
       userId: order.customerUserId,
       title: 'Payment received',
-      body: withRef(`We received your payment of ${rupees(order.totalAmount)} for ${order.partName}.`, order),
+      body: withRef(`We received your payment of ${formatRupees(order.totalAmount)} for ${order.partName}.`, order),
       data: {
         type: 'SPARE_PART_ORDER_PAID',
         orderId: order.orderId,
@@ -81,7 +81,7 @@ export function notifyOrderPaid(
     notify(notifier, {
       userId: order.providerUserId,
       title: 'New paid order',
-      body: withRef(`${order.partName}, quantity ${order.quantity}, ${rupees(order.totalAmount)}. Please pack and send it.`, order),
+      body: withRef(`${order.partName}, quantity ${order.quantity}, ${formatRupees(order.totalAmount)}. Please pack and send it.`, order),
       data: {
         type: 'SPARE_PART_ORDER_PAID',
         orderId: order.orderId,
@@ -116,7 +116,7 @@ export function notifyOrderRefunded(
   notify(notifier, {
     userId: order.customerUserId,
     title: 'Refund processed',
-    body: withRef(`${rupees(order.totalAmount)} for ${order.partName} has been refunded to your original payment method.`, order),
+    body: withRef(`${formatRupees(order.totalAmount)} for ${order.partName} has been refunded to your original payment method.`, order),
     data: {
       type: 'SPARE_PART_ORDER_REFUNDED',
       orderId: order.orderId,

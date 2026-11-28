@@ -7,7 +7,7 @@ import { Chip, EmptyState, ErrorState, PageHeader, PressableScale, ScreenContain
 import { ActivityChart } from '@/components/admin/ActivityChart';
 import { actionLabel, whenShort } from '@/components/admin/activityFormat';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 
 /** What each logged record type is called on screen. */
 const KIND: Record<string, string> = {
@@ -99,11 +99,9 @@ export default function ActivityScreen() {
 const styles = StyleSheet.create({
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl },
   card: {
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   filters: { gap: spacing.sm, paddingTop: spacing.md },
   section: { ...typography.section, color: palette.textPrimary, marginTop: spacing.xl, marginBottom: spacing.sm },

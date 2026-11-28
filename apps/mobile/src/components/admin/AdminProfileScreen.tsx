@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { Bell, ChevronRight, LifeBuoy, LogOut } from 'lucide-react-native';
 import { AppearancePicker, PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 
 function Action({
   icon,
@@ -81,11 +81,9 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   avatar: {
     width: 52,

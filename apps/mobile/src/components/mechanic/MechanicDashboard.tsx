@@ -20,9 +20,9 @@ import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useProviderDashboard } from '@/hooks/useProviderDashboard';
 import { useBroadcastFeed } from '@/hooks/useRequests';
 import { useProviderProfile, useUpdateProviderProfile } from '@/hooks/useProfile';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { formatRupees as money, titleize } from '@/utils/format';
+import { formatRupees as money, titleize, verificationStatusTone } from '@/utils/format';
 import { nextJobStep } from '@/utils/jobSteps';
 
 const TYPE_LABEL: Record<string, string> = {
@@ -113,7 +113,7 @@ export function MechanicDashboard() {
     : isRoadside
       ? 'Battery, tyre and fuel help on site'
       : null;
-  const verificationTone = verified ? 'success' : data.provider.verificationStatus === 'PENDING' ? 'warning' : 'danger';
+  const verificationTone = verificationStatusTone(data.provider.verificationStatus);
   const nextUp = data.jobs.recent.filter((job) => ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(job.status)).slice(0, 3);
   const feed = (feedQuery.data?.items ?? []).slice(0, 3);
   const sales = analytics.data;
@@ -350,11 +350,9 @@ const styles = StyleSheet.create({
   meta: { ...typography.caption, color: palette.textMuted },
   card: {
     marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardAfterHead: { marginTop: 0 },
   cardDetail: { ...typography.caption, color: palette.textSecondary, marginTop: spacing.xs },

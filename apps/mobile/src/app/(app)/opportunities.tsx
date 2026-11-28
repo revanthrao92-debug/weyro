@@ -15,7 +15,7 @@ import {
   PageHeader,
   PressableScale,
 } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { titleize as labelize } from '@/utils/format';
 import { timeLeft } from '@/utils/quotes';
 
@@ -205,11 +205,9 @@ const styles = StyleSheet.create({
   },
   card: {
     marginBottom: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   title: { ...typography.bodyMedium, color: palette.textPrimary, flex: 1 },

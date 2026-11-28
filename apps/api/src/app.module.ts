@@ -11,6 +11,7 @@ import { DamageRequestsModule } from './modules/damage-requests/damage-requests.
 import { QuotationsModule } from './modules/quotations/quotations.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { CheckoutModule } from './modules/checkout/checkout.module';
 import { SparePartsModule } from './modules/spare-parts/spare-parts.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { TasksModule } from './modules/tasks/tasks.module';
@@ -65,6 +66,7 @@ const USE_REDIS_THROTTLER = Boolean(env.REDIS_URL);
     DamageRequestsModule,
     QuotationsModule,
     PaymentsModule,
+    CheckoutModule,
     SparePartsModule,
     UploadsModule,
     NotificationsModule,

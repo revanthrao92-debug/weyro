@@ -57,7 +57,7 @@ export class PaymentsService {
       throw new ForbiddenException('Only the booking customer can initiate payment');
     }
 
-    if (!['CONFIRMED', 'IN_PROGRESS'].includes(booking.status)) {
+    if (!['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(booking.status)) {
       throw new ConflictException(
         'This booking is no longer accepting payment',
       );

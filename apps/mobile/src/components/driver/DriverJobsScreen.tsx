@@ -7,18 +7,9 @@ import { useDriverJobs } from '@/hooks/useDriverGo';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { palette, spacing, typography } from '@/theme';
 import { TripRequestCard, TripRow, TripToDoCard } from './TripCards';
+import { dayHeading } from '@/utils/format';
 
 const ACTIVE = ['CONFIRMED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'];
-
-/** "Today", "Yesterday" or "22 Nov" on the phone's calendar. */
-function dayHeading(iso: string) {
-  const d = new Date(iso);
-  const key = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  const today = new Date();
-  if (key(d) === key(today)) return 'Today';
-  if (key(d) === key(new Date(today.getTime() - 86_400_000))) return 'Yesterday';
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
 
 export function DriverJobsScreen() {
   const router = useRouter();

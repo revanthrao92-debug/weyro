@@ -110,3 +110,39 @@ export function formatRupees(value: number | string | null | undefined): string 
 export function refOf(item: { ref?: string | null; id: string }): string {
   return item.ref || `#${item.id.slice(0, 8).toUpperCase()}`;
 }
+
+/** Section heading for a day: "Today", "Yesterday" or "22 Nov" (calendar days, local time). */
+export function dayHeading(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const days = Math.round(
+    (new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
+      new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+/** Spare-part order payment status tones. A refund is money correctly returned, so it is neutral. */
+export function partOrderStatusTone(status: string): StatusTone {
+  switch (status) {
+    case 'PENDING':
+      return 'warning';
+    case 'PAID':
+      return 'success';
+    case 'CANCELLED':
+    case 'FAILED':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
+/** Business verification status tones. */
+export function verificationStatusTone(status: string): StatusTone {
+  if (status === 'VERIFIED') return 'success';
+  if (status === 'PENDING') return 'warning';
+  return 'danger';
+}

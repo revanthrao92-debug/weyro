@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { useRouter, useLocalSearchParams, useIsFocused } from 'expo-router';
 import { quoteMarkersFor, quoteTimeText, sortQuotes, timeLeft, type QuoteSort } from '@/utils/quotes';
-import { Image } from 'expo-image';
 import { useAuth } from '@/hooks/useAuth';
 import {
   useRequest,
@@ -36,6 +35,7 @@ import {
   FadeSlideIn,
   FlashBorder,
   CountUp,
+  PhotoStrip,
 } from '@/components/ui';
 import { palette, spacing, radii, typography } from '@/theme';
 import { titleize as labelize, requestStatusTone as statusTone, formatRupees, refOf } from '@/utils/format';
@@ -183,23 +183,7 @@ export default function RequestDetailScreen() {
         </View>
         <Text style={styles.address}>{request.address}</Text>
 
-        {photos?.length ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.photoRow}
-          >
-            {photos.map((url, index) => (
-              <Image
-                key={`${url}-${index}`}
-                source={{ uri: url }}
-                style={styles.photo}
-                contentFit="cover"
-                accessibilityLabel={`Damage photo ${index + 1}`}
-              />
-            ))}
-          </ScrollView>
-        ) : null}
+        <PhotoStrip photos={photos ?? []} />
 
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>{isOwner ? 'Quotes' : 'Your quote'}</Text>
@@ -480,13 +464,6 @@ const styles = StyleSheet.create({
     color: palette.textSecondary,
     marginTop: spacing.sm,
   },
-  photoRow: { gap: spacing.sm, paddingTop: spacing.lg },
-  photo: {
-    width: 96,
-    height: 96,
-    borderRadius: radii.md,
-    backgroundColor: palette.surfaceAlt,
-  },
   skeletonCard: { marginBottom: spacing.md },
   sectionHead: {
     flexDirection: 'row',
@@ -516,14 +493,8 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'right',
   },
-  dealerCard: {
-    backgroundColor: palette.surface,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radii.md,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-  },
+  // Open on the page (no box); the next section's top rule separates it.
+  dealerCard: { paddingVertical: spacing.lg },
   dealerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   dealerAvatar: {
     width: 40,
@@ -567,31 +538,6 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
     paddingTop: spacing.lg,
     marginTop: spacing.xl,
-  },
-  fieldLabel: {
-    ...typography.captionMedium,
-    color: palette.textSecondary,
-    marginBottom: spacing.xs,
-  },
-  conditionRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  totalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: palette.surfaceAlt,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  totalLabel: {
-    ...typography.label,
-    color: palette.textMuted,
-  },
-  totalValue: {
-    ...typography.heading,
-    color: palette.textPrimary,
   },
   cancelBtn: { marginTop: spacing.xxl },
 });

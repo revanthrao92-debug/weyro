@@ -32,6 +32,7 @@ import {
   Skeleton,
   StatusPill,
   PopIn,
+  PhotoStrip,
 } from '@/components/ui';
 import { Check } from 'lucide-react-native';
 import { formatDate, titleize, bookingStatusTone, formatRupees, refOf } from '@/utils/format';
@@ -149,6 +150,14 @@ export default function MechanicJobDetailScreen() {
   const isParts = category === 'SPARE_PART';
   const isDropOff =
     isParts || (!isTowing && !isRoadside && booking.quotation?.deliveryMethod === 'PICKUP');
+  // Work can't start until the customer has paid (the API enforces it; this explains it).
+  const paid = payment?.status === 'CAPTURED' || payment?.status === 'RELEASED';
+  // Starting and completing both need payment; heading out does not.
+  const nextNeedsPayment =
+    (booking.status === 'CONFIRMED' && isDropOff) ||
+    booking.status === 'PROVIDER_EN_ROUTE' ||
+    booking.status === 'IN_PROGRESS';
+  const waitingForPayment = nextNeedsPayment && !paid;
   const steps = isDropOff ? STEPS.filter((s) => s !== 'PROVIDER_EN_ROUTE') : STEPS;
   const stepIndex = steps.indexOf(booking.status);
   const STEP_LABEL = isParts
@@ -301,6 +310,7 @@ export default function MechanicJobDetailScreen() {
               .filter(Boolean)
               .join(', ')}
           </Text>
+          <PhotoStrip photos={(request?.media ?? []).map((m) => m.url)} />
         </Card>
 
         <Card style={styles.card}>
@@ -387,10 +397,16 @@ export default function MechanicJobDetailScreen() {
                 multiline
               />
             ) : null}
+            {waitingForPayment ? (
+              <Text style={styles.meta}>
+                {"Waiting for the customer's payment. You can continue once they've paid; Weyro holds the money until the job is complete."}
+              </Text>
+            ) : null}
             <Button
               title={primaryLabel}
               loading={updateStatus.isPending}
               onPress={onPrimary}
+              disabled={waitingForPayment}
             />
             {booking.status === 'CONFIRMED' ? (
               <Button

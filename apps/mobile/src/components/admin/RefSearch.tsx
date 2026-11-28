@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { parseRef } from '@weyro/api-contracts';
 import { Button, Chip, Input, StatusPill } from '@/components/ui';
 import { useAdminLookup } from '@/hooks/useAdmin';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { formatRupees, titleize } from '@/utils/format';
 
 /**
@@ -102,11 +102,9 @@ const styles = StyleSheet.create({
   error: { ...typography.caption, color: palette.danger, marginTop: spacing.xs },
   card: {
     marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   kind: { ...typography.captionMedium, color: palette.textSecondary },

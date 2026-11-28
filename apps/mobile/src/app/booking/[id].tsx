@@ -7,9 +7,10 @@ import {
   StyleSheet,
 } from 'react-native';
 import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf } from '@/utils/format';
-import { palette, spacing, typography, radii } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
+import { usePay } from '@/hooks/usePayment';
 import { useAuth } from '@/hooks/useAuth';
 import {
   ScreenContainer,
@@ -150,6 +151,8 @@ export default function BookingDetailScreen() {
             </Text>
           </View>
         ) : null}
+
+        {!isProvider ? <PaymentSection booking={booking} /> : null}
 
         <SectionHead title="Progress" />
         <BookingTimeline booking={booking} />
@@ -361,7 +364,6 @@ const tlm = StyleSheet.create({
   labelDone: { color: palette.textPrimary },
   labelActive: { ...typography.captionMedium, color: palette.accent },
   time: { ...typography.label, color: palette.textSecondary },
-  expected: { ...typography.label, color: palette.accent, marginTop: 2 },
 });
 
 
@@ -381,7 +383,6 @@ const RouteMapCard = () => (
 const mapCard = StyleSheet.create({
   wrap: {
     marginTop: spacing.md,
-    borderRadius: radii.md,
     overflow: 'hidden',
     height: 150,
     borderWidth: 1,
@@ -425,7 +426,58 @@ const mapCard = StyleSheet.create({
 });
 
 
+/** Payment for this booking: pay now, or where the money is. Customer only. */
+function PaymentSection({ booking }: { booking: NonNullable<ReturnType<typeof useBooking>['data']> }) {
+  const pay = usePay();
+  const payment = booking.payments?.[0];
+  const amount = formatRupees(payment?.amount ?? booking.quotation?.totalCost ?? 0);
+  const status = payment?.status ?? 'PENDING';
+  const open = ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(booking.status);
+
+  const startPayment = async () => {
+    try {
+      const outcome = await pay.mutateAsync({ bookingId: booking.id });
+      if (outcome === 'paid') {
+        haptics.success();
+        notice('Payment received', `${amount} is held safely by Weyro until the job is complete.`);
+      } else if (outcome === 'failed') {
+        notice("Payment didn't go through", 'No money was taken. Please try again.');
+      }
+    } catch (e: any) {
+      notice('Could not start payment', e?.message || 'Please try again.');
+    }
+  };
+
+  let line: string | null = null;
+  if (status === 'CAPTURED') line = `Paid ${amount}. Held by Weyro until the job is complete.`;
+  else if (status === 'RELEASED') line = `Paid ${amount}. Released to the provider.`;
+  else if (status === 'REFUND_PENDING') line = `Refund of ${amount} is on its way.`;
+  else if (status === 'REFUNDED') line = `${amount} was refunded.`;
+
+  if (!line && !open) return null;
+  return (
+    <>
+      <SectionHead title="Payment" />
+      {line ? (
+        <Text style={styles.paymentLine}>{line}</Text>
+      ) : (
+        <>
+          <Button
+            title={pay.isPending ? 'Opening secure payment…' : `Pay ${amount} securely`}
+            onPress={() => void startPayment()}
+            disabled={pay.isPending}
+          />
+          <Text style={styles.note}>
+            {"The provider starts work once you've paid. Weyro holds the money until the job is complete."}
+          </Text>
+        </>
+      )}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  paymentLine: { ...typography.body, color: palette.textPrimary },
   flex: { flex: 1 },
   confirmedBanner: {
     flexDirection: 'row',
@@ -433,7 +485,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.md,
     padding: spacing.md,
-    borderRadius: radii.md,
     backgroundColor: palette.statusDoneSoftBg,
   },
   confirmedText: { ...typography.bodyMedium, color: palette.textPrimary, flexShrink: 1 },

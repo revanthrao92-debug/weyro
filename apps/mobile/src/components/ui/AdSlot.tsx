@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { palette, spacing, radii, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 
 export interface AdSlotProps {
   /** Reserved height in pt (standard banner ≈ 100). */
@@ -32,9 +32,10 @@ export function AdSlot({ height = 100, placement = 'home-sponsored' }: AdSlotPro
 }
 
 const styles = StyleSheet.create({
+  // A flat shaded strip between hairlines, not a rounded box.
   box: {
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
     padding: spacing.md,

@@ -25,10 +25,26 @@ export const HERO_IMAGE = require('../../../../assets/images/hero-primary.jpg');
 /** Shop navigation categories — used when the catalogue has no listings yet. */
 
 
+// Photos are bundled (free Unsplash licence), so they can't go missing like remote links did.
 export const PACKAGES = [
-  { title: 'Standard service', detail: 'Oil, filters, 30-point check', category: 'MAINTENANCE' },
-  { title: 'AC service', detail: 'Cooling check, gas, cabin filter', category: 'MAINTENANCE' },
-  { title: 'Pre-purchase check', detail: '200-point inspection', category: 'INSPECTION' },
+  {
+    title: 'Standard service',
+    detail: 'Oil, filters, 30-point check',
+    category: 'MAINTENANCE',
+    image: require('../../../../assets/images/pkg-standard-service.jpg'),
+  },
+  {
+    title: 'AC service',
+    detail: 'Cooling check, gas, cabin filter',
+    category: 'MAINTENANCE',
+    image: require('../../../../assets/images/pkg-ac-service.jpg'),
+  },
+  {
+    title: 'Pre-purchase check',
+    detail: '200-point inspection',
+    category: 'INSPECTION',
+    image: require('../../../../assets/images/pkg-pre-purchase-check.jpg'),
+  },
 ];
 
 

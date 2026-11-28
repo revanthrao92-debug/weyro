@@ -2,7 +2,6 @@ import { StyleSheet } from 'react-native';
 import {
   displayFamily,
   palette,
-  radii,
   spacing,
   typography,
 } from '@/theme';
@@ -128,11 +127,9 @@ export const styles = StyleSheet.create({
   savedPlace: {
     flexDirection: 'row',
     gap: spacing.sm,
-    padding: spacing.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    borderRadius: radii.md,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   savedIcon: {
     width: 30,
@@ -152,9 +149,6 @@ export const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.md,
     padding: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.danger,
     backgroundColor: palette.dangerSoftBg,
   },
   bannerText: { ...typography.caption, color: palette.danger, flex: 1 },

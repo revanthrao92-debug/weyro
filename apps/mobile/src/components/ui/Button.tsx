@@ -1,6 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, ViewStyle } from 'react-native';
 import { PressableScale } from './Motion';
-import { palette, spacing, typography } from '@/theme';
+import { palette, radii, spacing, typography } from '@/theme';
 
 export interface ButtonProps {
   title: string;
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     minWidth: 44,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    borderRadius: 8,
+    borderRadius: radii.md,
     borderWidth: 0,
   },
   outlined: {

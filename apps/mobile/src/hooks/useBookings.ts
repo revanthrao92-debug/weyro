@@ -41,6 +41,8 @@ export type Booking = {
     request?: {
       ref?: string;
       id: string;
+      /** Damage photos (signed URLs). */
+      media?: { url: string }[];
       title: string;
       category: string;
       address: string;

@@ -2,6 +2,7 @@
  * Plain-language timeline lines for the admin record screen, built from the event history.
  * Who acted is implied by the step itself ("Customer paid", "Dealer marked shipped").
  */
+import { formatRupees } from '../../common/utils/money';
 
 export type TimelineEvent = {
   occurredAt: Date;
@@ -17,7 +18,7 @@ export type TimelineEvent = {
 export type TimelineLine = { at: string; text: string; ref: string; tone: 'done' | 'problem' | 'neutral' };
 
 const rupees = (v: unknown) =>
-  v === null || v === undefined || Number.isNaN(Number(v)) ? '' : ` ₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  v === null || v === undefined || Number.isNaN(Number(v)) ? '' : ` ${formatRupees(v as number)}`;
 
 const STEPS: Record<string, Record<string, string>> = {
   Request: {

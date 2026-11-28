@@ -9,7 +9,7 @@ import {
 } from '@/hooks/useDriverGo';
 import { haptics } from '@/lib/haptics';
 import { confirmAction, notice } from '@/lib/confirm';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import {
   customerName,
   durationLabel,
@@ -140,12 +140,10 @@ export function TripRow({ job, onPress }: { job: DriverJob; onPress: () => void 
 
 const styles = StyleSheet.create({
   card: {
-    padding: spacing.md,
+    paddingVertical: spacing.md,
     marginBottom: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   top: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   title: { ...typography.bodyMedium, color: palette.textPrimary, flex: 1 },

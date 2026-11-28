@@ -239,7 +239,6 @@ const styles = StyleSheet.create({
   photo: {
     width: 78,
     height: 78,
-    borderRadius: 8,
     backgroundColor: palette.surfaceAlt,
   },
 });

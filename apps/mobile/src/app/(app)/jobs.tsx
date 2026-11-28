@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
+import { dayHeading } from '@/utils/format';
 
 const FILTERS = [
   { key: 'ALL', label: 'All' },
@@ -27,16 +28,6 @@ type Filter = (typeof FILTERS)[number]['key'];
 /** Same day on the phone's calendar. */
 function sameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
-
-/** "Today", "Yesterday" or "22 Nov". */
-function dayHeading(iso: string) {
-  const d = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(today.getTime() - 86_400_000);
-  if (sameDay(d, today)) return 'Today';
-  if (sameDay(d, yesterday)) return 'Yesterday';
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
 type ListItem = { kind: 'head'; key: string; label: string } | { kind: 'job'; key: string; job: Booking; first: boolean };

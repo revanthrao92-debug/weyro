@@ -28,29 +28,14 @@ import {
 } from '@/components/ui';
 import {
   palette,
-  radii,
   spacing,
   typography,
   displayFamily,
   type StatusTone,
 } from '@/theme';
-import { formatDate, titleize, formatRupees, formatRupees as money } from '@/utils/format';
+import { formatDate, titleize, formatRupees, formatRupees as money, dayHeading, partOrderStatusTone } from '@/utils/format';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { notice } from '@/lib/confirm';
-
-function orderTone(status: string): StatusTone {
-  switch (status) {
-    case 'PENDING':
-      return 'warning';
-    case 'PAID':
-      return 'success';
-    case 'CANCELLED':
-    case 'FAILED':
-      return 'danger';
-    default:
-      return 'neutral';
-  }
-}
 
 function OrderRow({
   item,
@@ -90,7 +75,7 @@ function OrderRow({
         ) : item.status === 'PENDING' ? (
           <StatusPill label="Unpaid" tone="warning" />
         ) : (
-          <StatusPill label={titleize(item.status)} tone={orderTone(item.status)} />
+          <StatusPill label={titleize(item.status)} tone={partOrderStatusTone(item.status)} />
         )}
       </View>
     </>
@@ -238,20 +223,6 @@ const NEXT_STEP: Record<string, { label: string; title: string; next?: Fulfillme
 
 const customerName = (o: SparePartOrder) =>
   o.customer ? `${o.customer.firstName} ${o.customer.lastName ?? ''}`.trim() : 'Customer';
-
-/** "Today", "Yesterday", or "22 Nov" on the phone's calendar. */
-function dayHeading(iso: string) {
-  const d = new Date(iso);
-  const today = new Date();
-  const days = Math.round(
-    (new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
-      new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
-      86_400_000,
-  );
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
 
 /** "today", "yesterday" or "16 Nov", to follow the word "paid". */
 const paidWhen = (iso: string) => {
@@ -540,12 +511,10 @@ const styles = StyleSheet.create({
   rowRight: { alignItems: 'flex-end', gap: 4 },
   section: { ...typography.section, color: palette.textPrimary, marginBottom: spacing.sm },
   todo: {
-    padding: spacing.md,
+    paddingVertical: spacing.md,
     marginBottom: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   todoTop: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   todoTitle: { ...typography.bodyMedium, color: palette.textPrimary, flex: 1 },

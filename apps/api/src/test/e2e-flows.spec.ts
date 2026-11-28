@@ -1198,9 +1198,7 @@ describe('HTTP E2E flows (Postgres)', () => {
       const neverFinalized = `damage-requests/${buyer.userId}/${Date.now()}_neverfinal.png`;
 
       // A signed URL for the buyer's own, genuinely finalized file.
-      const signed = (
-        await http().get(`${API}/uploads/presigned-download-url`).query({ key: mine }).set('Authorization', `Bearer ${buyer.accessToken}`)
-      ).body.downloadUrl as string;
+      const signed = (await (app.get(STORAGE_SERVICE) as any).getPresignedDownloadUrl({ key: mine })).downloadUrl as string;
       expect(signed).toContain('local-file?key=');
 
       const attempts: string[] = [theirs, wrongFolder, neverFinalized, 'https://evil.example.com/a.png', signed];
@@ -1409,25 +1407,24 @@ describe('HTTP E2E flows (Postgres)', () => {
       });
     });
 
-    it('a booking cannot be COMPLETED until its payment is CAPTURED', async () => {
-      const { bookingId, paymentId } = await makeBooking('M3 unpaid completion');
+    it('an unpaid booking cannot start (pay before work), even with a provider "reason"; once paid it can start and complete', async () => {
+      const { bookingId, paymentId } = await makeBooking('M3 unpaid start');
       extraBookingIds.push(bookingId);
 
-      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
-
-      const unpaid = await setStatus(p, bookingId, { status: 'COMPLETED' });
+      const unpaid = await setStatus(p, bookingId, { status: 'IN_PROGRESS' });
       expect(unpaid.status).toBe(409);
       expect(unpaid.body.message).toMatch(/Payment must be captured/);
-      expect((await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status).toBe('IN_PROGRESS');
+      expect((await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status).toBe('CONFIRMED');
 
-      // A provider cannot talk their way around it.
-      const sneaky = await setStatus(p, bookingId, { status: 'COMPLETED', overrideReason: 'customer paid cash' });
+      // Only admins may override, and only with a reason; a provider's reason is ignored.
+      const sneaky = await setStatus(p, bookingId, { status: 'IN_PROGRESS', overrideReason: 'customer paid cash' });
       expect(sneaky.status).toBe(409);
 
       await prisma.payment.update({ where: { id: paymentId }, data: { status: 'CAPTURED', gatewayPaymentId: 'pay_m3_1' } });
-      const paid = await setStatus(p, bookingId, { status: 'COMPLETED' });
-      expect(paid.status).toBe(200);
-      expect(paid.body.status).toBe('COMPLETED');
+      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
+      const done = await setStatus(p, bookingId, { status: 'COMPLETED' });
+      expect(done.status).toBe(200);
+      expect(done.body.status).toBe('COMPLETED');
     });
 
     it('cancelling a paid booking refunds it: Refund row recorded, payment ends REFUNDED', async () => {
@@ -1478,7 +1475,8 @@ describe('HTTP E2E flows (Postgres)', () => {
     it('an admin can override an unpaid completion only with a reason, and it is audit-logged', async () => {
       const { bookingId } = await makeBooking('M3 admin override');
       extraBookingIds.push(bookingId);
-      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
+      // Setup: a job already in progress but unpaid (e.g. from before the pay-before-work rule).
+      await prisma.booking.update({ where: { id: bookingId }, data: { status: 'IN_PROGRESS', startedAt: new Date() } });
 
       const adminUser = await prisma.user.create({
         data: {

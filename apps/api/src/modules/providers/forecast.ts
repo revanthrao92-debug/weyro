@@ -1,5 +1,6 @@
 import type { DailyBucket } from './analytics';
 import { INDIA_FESTIVALS, type Festival } from './india-festivals';
+import { formatRupees } from '../../common/utils/money';
 
 /**
  * Earnings forecast for a parts dealer.
@@ -80,7 +81,8 @@ const addDays = (date: string, n: number) =>
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 const dayOfMonth = (date: string) => Number(date.slice(8, 10));
 const pct = (ratio: number) => `${Math.round(Math.abs(ratio - 1) * 100)}%`;
-const rupees = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+// Forecasts are estimates: whole rupees only.
+const rupees = (v: number) => formatRupees(Math.round(v));
 const shortDate = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 

@@ -10,7 +10,7 @@ import { useUpdateBookingStatus } from '@/hooks/useBookings';
 import { useNow } from '@/hooks/useNow';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { confirmAction, notice } from '@/lib/confirm';
-import { palette, radii, spacing, typography, type StatusTone } from '@/theme';
+import { palette, spacing, typography, type StatusTone } from '@/theme';
 import { formatRupees, titleize } from '@/utils/format';
 
 const PROBLEM = ['CANCELLED', 'DISPUTED', 'FAILED', 'EXPIRED', 'REFUNDED', 'REJECTED', 'WITHDRAWN'];
@@ -287,16 +287,18 @@ const styles = StyleSheet.create({
   headMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   meta: { ...typography.caption, color: palette.textMuted },
   card: {
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   amount: { ...typography.title, color: palette.textPrimary, fontVariant: ['tabular-nums'] },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   action: { flex: 1 },
-  mapCard: { borderRadius: radii.lg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  mapCard: {
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+  },
   map: { height: 200 },
   mapFoot: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, backgroundColor: palette.surface },
   flex: { flex: 1 },

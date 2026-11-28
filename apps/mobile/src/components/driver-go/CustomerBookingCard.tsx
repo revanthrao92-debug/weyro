@@ -4,7 +4,7 @@ import { PressableScale, StatusPill } from '@/components/ui';
 import { jobWhen, money } from '@/components/driver/driverFormat';
 import { customerStatusLabel, customerStatusTone } from './format';
 import type { CustomerDriverBooking } from '@/hooks/useDriverGoCustomer';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 
 function duration(booking: CustomerDriverBooking) {
   if (booking.engagement === 'DAILY') {
@@ -59,12 +59,10 @@ export function CustomerBookingCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
     marginBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   top: {
     flexDirection: 'row',

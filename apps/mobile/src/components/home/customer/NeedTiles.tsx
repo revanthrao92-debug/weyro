@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Car, LifeBuoy, Package, Wrench, type LucideIcon } from 'lucide-react-native';
+import { Car, ChevronRight, LifeBuoy, Package, Wrench, type LucideIcon } from 'lucide-react-native';
 import type { useRouter } from 'expo-router';
 import { PressableScale, Pulse, SectionHead } from '@/components/ui';
 import { haptics } from '@/lib/haptics';
@@ -7,7 +7,7 @@ import { palette, radii, spacing, typography } from '@/theme';
 
 type Tile = { label: string; detail: string; Icon: LucideIcon; go: string; urgent?: boolean };
 
-/** "What do you need?": four doors instead of a long list (Repair, Maintenance and Inspection share one request form). */
+/** "What do you need?": four rows (Repair, Maintenance and Inspection share one request form). */
 const TILES: Tile[] = [
   { label: 'Repair & service', detail: 'Dents, servicing', Icon: Wrench, go: '/requests/create' },
   { label: 'Spare parts', detail: 'Genuine and used', Icon: Package, go: '/shop' },
@@ -19,30 +19,32 @@ export function NeedTiles({ router }: { router: ReturnType<typeof useRouter> }) 
   return (
     <View>
       <SectionHead title="What do you need?" />
-      <View style={styles.grid}>
+      <View style={styles.list}>
         {TILES.map(({ label, detail, Icon, go, urgent }) => {
-          const tile = (
+          const icon = <Icon size={22} color={urgent ? palette.sosIcon : palette.accent} strokeWidth={1.9} />;
+          return (
             <PressableScale
+              key={label}
               onPress={() => {
                 if (urgent) haptics.heavy();
                 router.push(go as never);
               }}
               accessibilityRole="button"
               accessibilityLabel={label}
-              scaleTo={0.96}
-              style={[styles.tile, urgent && styles.tileUrgent]}
+              scaleTo={0.99}
+              style={[styles.row, urgent && styles.rowUrgent]}
             >
-              <Icon size={24} color={urgent ? palette.sosIcon : palette.accent} strokeWidth={1.9} />
-              <Text style={styles.label}>{label}</Text>
-              <Text style={styles.detail} numberOfLines={1}>
-                {detail}
-              </Text>
+              <View style={styles.icon}>
+                {urgent ? <Pulse color={palette.sos} radius={radii.pill}>{icon}</Pulse> : icon}
+              </View>
+              <View style={styles.text}>
+                <Text style={[styles.label, urgent && styles.labelUrgent]}>{label}</Text>
+                <Text style={styles.detail} numberOfLines={1}>
+                  {detail}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={palette.textMuted} strokeWidth={1.8} />
             </PressableScale>
-          );
-          return (
-            <View key={label} style={styles.cell}>
-              {urgent ? <Pulse color={palette.sos} radius={radii.lg}>{tile}</Pulse> : tile}
-            </View>
           );
         })}
       </View>
@@ -50,18 +52,23 @@ export function NeedTiles({ router }: { router: ReturnType<typeof useRouter> }) 
   );
 }
 
+// Open rows separated by hairlines (no boxes).
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  cell: { width: '48%', flexGrow: 1 },
-  tile: {
-    minHeight: 116,
-    padding: spacing.lg,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+  list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 64,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
-  tileUrgent: { borderColor: palette.sos, backgroundColor: palette.sosSoftBg },
-  label: { ...typography.bodyMedium, color: palette.textPrimary, marginTop: spacing.md },
+  // SOS keeps its urgency with a thin edge instead of a red box.
+  rowUrgent: { borderLeftWidth: 2, borderLeftColor: palette.sos, paddingLeft: spacing.md },
+  icon: { width: 28, alignItems: 'center' },
+  text: { flex: 1 },
+  label: { ...typography.bodyMedium, color: palette.textPrimary },
+  labelUrgent: { color: palette.sosIcon },
   detail: { ...typography.label, color: palette.textMuted, marginTop: 2 },
 });

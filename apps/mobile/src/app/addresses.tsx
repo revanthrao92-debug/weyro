@@ -20,7 +20,7 @@ import {
   BackButton,
 } from '@/components/ui';
 import { LocationField, LocationPicker, type PickedLocation } from '@/maps';
-import { palette, spacing, radii, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { notice } from '@/lib/confirm';
 
 export default function AddressesScreen() {
@@ -197,13 +197,11 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.canvas },
   skeletonCard: { marginBottom: spacing.md },
   addCard: {
-    backgroundColor: palette.surface,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
     gap: spacing.md,
     marginBottom: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   addTitle: {
     ...typography.label,

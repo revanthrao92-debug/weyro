@@ -14,7 +14,6 @@ import { useVehicles } from '@/hooks/useProfile';
 import {
   palette,
   spacing,
-  radii,
   typography,
   displayFamily,
   fontFamilyMono,
@@ -119,7 +118,6 @@ const styles = StyleSheet.create({
   hero: {
     width: '100%',
     height: 210,
-    borderRadius: radii.md,
     backgroundColor: palette.surfaceAlt,
   },
   title: {

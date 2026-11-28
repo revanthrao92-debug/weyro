@@ -910,61 +910,6 @@ export class SparePartsService {
     };
   }
 
-  async findAdminOrders(params: { status?: string; fulfillmentStatus?: string; cursor?: string; limit?: number }) {
-    const boundedLimit = Math.min(50, Math.max(1, params.limit || 20));
-    const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
-    const where: any = {
-      deletedAt: null,
-      ...buildCursorWhere(cursorTuple),
-    };
-
-    if (params.status) {
-      where.status = params.status;
-    }
-    if (params.fulfillmentStatus) {
-      where.fulfillmentStatus = params.fulfillmentStatus;
-    }
-
-    const items = await this.prisma.sparePartOrder.findMany({
-      where,
-      take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        ref: true,
-        id: true,
-        quantity: true,
-        unitPrice: true,
-        totalAmount: true,
-        currency: true,
-        status: true,
-        gatewayOrderId: true,
-        gatewayPaymentId: true,
-        paidAt: true,
-        createdAt: true,
-        sparePart: {
-          select: { id: true, name: true, partNumber: true },
-        },
-        customer: {
-          select: { firstName: true, lastName: true },
-        },
-        provider: {
-          select: { businessName: true },
-        },
-      },
-    });
-
-    return {
-      items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
-    };
-  }
-
   async findOrderDetail(
     orderId: string,
     user: { role: string; customerProfileId?: string | null; providerProfileId?: string | null },

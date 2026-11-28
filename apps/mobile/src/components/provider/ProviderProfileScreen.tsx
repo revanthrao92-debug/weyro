@@ -13,7 +13,7 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useProviderProfile } from '@/hooks/useProfile';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 
 function Row({ label, value, last }: { label: string; value: string; last?: boolean }) {
   return (
@@ -201,11 +201,9 @@ const styles = StyleSheet.create({
   shop: {
     flexDirection: 'row',
     gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   avatar: {
     width: 52,

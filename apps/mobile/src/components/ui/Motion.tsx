@@ -80,10 +80,15 @@ export function PressableScale({
   const reducedMotion = useReducedMotion();
   const pressed = useSharedValue(0);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 - pressed.value * (1 - scaleTo) }],
-    opacity: 1 - pressed.value * 0.06,
-  }));
+  // The animated opacity is applied last, so it must include the disabled fade itself; otherwise it
+  // overrides the caller's disabled style and a disabled control looks active.
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ scale: 1 - pressed.value * (1 - scaleTo) }],
+      opacity: (disabled ? 0.5 : 1) * (1 - pressed.value * 0.06),
+    }),
+    [disabled, scaleTo],
+  );
 
   return (
     <AnimatedPressable

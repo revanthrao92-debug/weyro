@@ -6,7 +6,7 @@ import { EarningsChart } from '@/components/dealer/EarningsChart';
 import { useDriverEarnings } from '@/hooks/useDriverGo';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { money } from './driverFormat';
 import { TripRow } from './TripCards';
 
@@ -125,11 +125,9 @@ const styles = StyleSheet.create({
   totalLabel: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
   ranges: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.md },
   card: {
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   forecast: {
     ...typography.caption,

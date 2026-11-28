@@ -1,8 +1,10 @@
-import { Global, Inject, Module, OnApplicationShutdown, Provider } from '@nestjs/common';
+import { Global, Inject, Logger, Module, OnApplicationShutdown, Provider } from '@nestjs/common';
 import Redis from 'ioredis';
 import { env } from '../../config/env.config';
 import { CacheService } from './cache.service';
 import { REDIS_CLIENT } from './redis.constants';
+
+const logger = new Logger('Redis');
 
 // Re-exported for callers that still import the token from this module. New
 // code should import from `./redis.constants` so it never joins the
@@ -37,13 +39,13 @@ const redisProvider: Provider = {
     });
 
     client.on('error', (err: Error) => {
-      console.warn(`[Redis] connection error: ${err.message}`);
+      logger.warn(`connection error: ${err.message}`);
     });
     client.on('connect', () => {
-      console.log('[Redis] connected');
+      logger.log('connected');
     });
     client.on('close', () => {
-      console.warn('[Redis] connection closed');
+      logger.warn('connection closed');
     });
 
     return client;

@@ -152,18 +152,6 @@ export const RefreshTokenSchema = z
   .strict();
 
 // Vehicle validation
-export const CreateVehicleSchema = z
-  .object({
-    make: z.string().min(1),
-    model: z.string().min(1),
-    year: z.number().int().min(1980).max(new Date().getFullYear() + 1),
-    registrationNumber: z.string().min(4).max(20),
-    vinNumber: z.string().optional(),
-    fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
-    color: z.string().optional(),
-  })
-  .strict();
-
 // Service Request validation
 export const CreateServiceRequestSchema = z
   .object({
@@ -372,7 +360,6 @@ export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
 export type RefreshTokenInput = z.infer<typeof RefreshTokenSchema>;
-export type CreateVehicleInput = z.infer<typeof CreateVehicleSchema>;
 export type CreateServiceRequestInput = z.infer<typeof CreateServiceRequestSchema>;
 export type CreateQuotationInput = z.infer<typeof CreateQuotationSchema>;
 export type AcceptQuotationInput = z.infer<typeof AcceptQuotationSchema>;

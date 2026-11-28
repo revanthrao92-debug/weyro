@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, Plus, X } from 'lucide-react-native';
 import { uploadImage, type UploadFolder, type UploadedImage } from '@/services/uploads';
-import { palette, spacing, radii, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { notice } from '@/lib/confirm';
 
 export interface PhotoPickerProps {
@@ -159,7 +159,6 @@ const styles = StyleSheet.create({
   tile: {
     width: TILE,
     height: TILE,
-    borderRadius: radii.md,
     overflow: 'hidden',
     backgroundColor: palette.surfaceAlt,
   },
@@ -178,7 +177,6 @@ const styles = StyleSheet.create({
   addTile: {
     width: TILE,
     height: TILE,
-    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: palette.borderStrong,
     backgroundColor: palette.surface,

@@ -488,24 +488,6 @@ describe('SparePartsService order flow', () => {
     });
   });
 
-  it('admin order list includes gateway reconciliation fields', async () => {
-    mockPrisma.sparePartOrder.findMany.mockResolvedValue([
-      {
-        id: 'o1',
-        gatewayOrderId: 'order_gw',
-        gatewayPaymentId: 'pay_1',
-        createdAt: new Date('2024-01-01T00:00:00Z'),
-      },
-    ]);
-    const result = await service.findAdminOrders({});
-
-    const args = mockPrisma.sparePartOrder.findMany.mock.calls[0][0];
-    expect(args.where).not.toHaveProperty('providerId');
-    expect(args.select).toHaveProperty('gatewayOrderId', true);
-    expect(args.select).toHaveProperty('gatewayPaymentId', true);
-    expect(result.items[0].gatewayPaymentId).toBe('pay_1');
-  });
-
   describe('cancel and refund', () => {
     const pendingOrder = {
       id: 'order-1',

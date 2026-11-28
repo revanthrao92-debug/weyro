@@ -677,6 +677,9 @@ export class DamageRequestsService {
         }
       : null;
 
+    // The app reads photos from damagePhotos (keys, signed on the way out by MediaUrlInterceptor).
+    const damagePhotos = (found.media ?? []).map((m) => m.url);
+
     if (!isOwnerOrAdmin && !hasAcceptedBooking) {
       const {
         latitude: _latitude,
@@ -694,6 +697,7 @@ export class DamageRequestsService {
         vehicle: sanitizedVehicle,
         customer: sanitizedCustomer,
         quotations,
+        damagePhotos,
       };
     }
 
@@ -705,10 +709,11 @@ export class DamageRequestsService {
         vehicle: sanitizedVehicle,
         customer: sanitizedCustomer,
         quotations,
+        damagePhotos,
       };
     }
 
-    return { ...found, vehicle: resolvedVehicle, quotations };
+    return { ...found, vehicle: resolvedVehicle, quotations, damagePhotos };
   }
 
   private maskDetailAddress(fullAddress: string): string {

@@ -121,9 +121,9 @@ export function AdBanner({ placement, visible = true }: AdBannerProps) {
 
 const styles = StyleSheet.create({
   wrap: {
-    borderRadius: radii.md,
     overflow: 'hidden',
-    height: 96, // generous reserved ad space
+    height: 96,
+    // generous reserved ad space
     backgroundColor: palette.header,
   },
   image: {
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   },
   ctaPill: {
     backgroundColor: palette.accent,
-    borderRadius: 999,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },

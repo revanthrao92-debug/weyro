@@ -1,7 +1,7 @@
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import type { ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { palette, spacing, radii } from '@/theme';
+import { palette, spacing } from '@/theme';
 
 export interface ScreenContainerProps {
   children: ReactNode;
@@ -63,18 +63,17 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
     paddingVertical: spacing.lg,
   },
+  // Open: a block between hairlines, no box.
   panel: {
-    backgroundColor: palette.surface,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
   },
+  // The one live block: an accent edge on the left, no box.
   rail: {
-    backgroundColor: palette.surfaceAlt,
     borderLeftWidth: 2,
     borderLeftColor: palette.accent,
-    borderRadius: radii.lg,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
   },

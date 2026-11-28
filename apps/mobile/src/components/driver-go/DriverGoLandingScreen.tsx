@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   featureIcon: {
     width: 34,
     height: 34,
-    borderRadius: 8,
+    borderRadius: radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.surfaceAlt,
@@ -199,9 +199,6 @@ const styles = StyleSheet.create({
   pilotNote: {
     marginTop: spacing.lg,
     padding: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
     backgroundColor: palette.surface,
   },
   pilotTitle: {

@@ -151,7 +151,8 @@ export const PAYMENT_TRANSITIONS: TransitionRule<PaymentStatus>[] = [
  * starts; every other code path reads this constant.
  */
 export type PaymentRequiredBefore = 'IN_PROGRESS' | 'COMPLETED';
-export const PAYMENT_REQUIRED_BEFORE: PaymentRequiredBefore = 'COMPLETED';
+// The customer pays right after accepting a quote; the provider can travel but can't start work until paid.
+export const PAYMENT_REQUIRED_BEFORE: PaymentRequiredBefore = 'IN_PROGRESS';
 
 const PAID_PAYMENT_STATUSES: readonly PaymentStatus[] = ['CAPTURED', 'RELEASED'];
 

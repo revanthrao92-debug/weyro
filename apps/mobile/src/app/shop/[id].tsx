@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSparePart, useCreateSparePartOrder } from '@/hooks/useParts';
+import { usePay } from '@/hooks/usePayment';
 import {
   ScreenContainer,
   BackButton,
@@ -34,6 +35,7 @@ export default function PartDetailScreen() {
   const router = useRouter();
   const { data: part, isLoading, isError, error, refetch } = useSparePart(id || '');
   const createOrder = useCreateSparePartOrder();
+  const pay = usePay();
   const [ordering, setOrdering] = useState(false);
   const [shippingName, setShippingName] = useState('');
   const [shippingPhone, setShippingPhone] = useState('');
@@ -88,7 +90,7 @@ export default function PartDetailScreen() {
     }
     setOrdering(true);
     try {
-      await createOrder.mutateAsync({
+      const order = await createOrder.mutateAsync({
         partId: part.id,
         quantity,
         shippingName: shippingName.trim(),
@@ -97,8 +99,12 @@ export default function PartDetailScreen() {
         shippingCity: shippingCity.trim(),
         shippingPincode: shippingPincode.trim(),
       });
-      // The order exists now; it appears in Orders with its payment state.
-      router.replace('/my-orders');
+      // Pay straight away (the tap on Buy lets the browser open the payment page). If the customer
+      // backs out, the order stays Pending and can be paid from the order page.
+      const outcome = await pay.mutateAsync({ sparePartOrderId: order.orderId });
+      if (outcome === 'paid') notice('Payment received', 'The dealer has been told to pack your order.');
+      else if (outcome === 'failed') notice("Payment didn't go through", 'No money was taken. You can pay from your order.');
+      router.replace(`/order/${order.orderId}`);
     } catch (e: any) {
       notice('Failed', e.message || 'Unable to create order');
     } finally {
@@ -268,7 +274,6 @@ const styles = StyleSheet.create({
   hero: {
     width: '100%',
     height: 200,
-    borderRadius: radii.md,
     backgroundColor: palette.surfaceAlt,
   },
   heroEmpty: { alignItems: 'center', justifyContent: 'center', gap: 4 },

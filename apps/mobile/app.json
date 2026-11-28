@@ -89,7 +89,8 @@
       "expo-font",
       "@sentry/react-native",
       "expo-image",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "reactCompiler": true

@@ -1,16 +1,16 @@
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { ClipboardCheck, Package } from 'lucide-react-native';
+import { Package } from 'lucide-react-native';
 import type { useRouter } from 'expo-router';
 import { PressableScale, SectionHead } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { PACKAGES } from './shared';
 import { formatRupees } from '@/utils/format';
 
 const CARD_W = 220;
 
 type Item =
-  | { kind: 'package'; key: string; title: string; detail: string; go: string }
+  | { kind: 'package'; key: string; title: string; detail: string; go: string; image: number }
   | { kind: 'part'; key: string; title: string; detail: string; go: string; imageUrl?: string | null };
 
 /** One swipeable row for "things you can buy": service packages, then shop parts. */
@@ -25,6 +25,7 @@ export function PopularRow({ router, parts }: {
       title: pkg.title,
       detail: pkg.detail,
       go: `/requests/create?category=${pkg.category}&title=${encodeURIComponent(pkg.title)}`,
+      image: pkg.image,
     })),
     ...parts.map((part) => ({
       kind: 'part' as const,
@@ -55,15 +56,13 @@ export function PopularRow({ router, parts }: {
             scaleTo={0.97}
             style={styles.card}
           >
-            {item.kind === 'part' && item.imageUrl ? (
+            {item.kind === 'package' ? (
+              <Image source={item.image} style={styles.thumb} contentFit="cover" />
+            ) : item.imageUrl ? (
               <Image source={{ uri: item.imageUrl }} style={styles.thumb} contentFit="cover" />
             ) : (
               <View style={[styles.thumb, styles.thumbIcon]}>
-                {item.kind === 'package' ? (
-                  <ClipboardCheck size={26} color={palette.accent} strokeWidth={1.7} />
-                ) : (
-                  <Package size={26} color={palette.accent} strokeWidth={1.7} />
-                )}
+                <Package size={26} color={palette.accent} strokeWidth={1.7} />
               </View>
             )}
             <Text style={styles.kind}>{item.kind === 'package' ? 'Service package' : 'Spare part'}</Text>
@@ -82,15 +81,9 @@ export function PopularRow({ router, parts }: {
 
 const styles = StyleSheet.create({
   row: { gap: spacing.md, paddingRight: spacing.lg },
-  card: {
-    width: CARD_W,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
-  },
-  thumb: { height: 96, borderRadius: radii.md, backgroundColor: palette.surfaceAlt },
+  // No frame: a square-cornered picture with the text under it.
+  card: { width: CARD_W },
+  thumb: { height: 112, backgroundColor: palette.surfaceAlt },
   thumbIcon: { alignItems: 'center', justifyContent: 'center' },
   kind: { ...typography.label, color: palette.textMuted, marginTop: spacing.md },
   title: { ...typography.bodyMedium, color: palette.textPrimary, marginTop: 2 },

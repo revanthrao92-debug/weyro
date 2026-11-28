@@ -30,28 +30,6 @@ export interface CustomerProfile {
   savedAddresses?: SavedAddress[];
 }
 
-export interface UpdateCustomerProfileInput {
-  firstName?: string;
-  lastName?: string;
-  avatarUrl?: string | null;
-}
-
-export interface VehicleInput {
-  make: string;
-  model: string;
-  year: number;
-  registrationNumber: string;
-  vinNumber?: string;
-  fuelType?: FuelType;
-  color?: string;
-}
-
-export interface AuthTokens {
-  accessToken: string;
-  refreshToken: string;
-  user: User;
-}
-
 // Vehicles
 export type FuelType = 'PETROL' | 'DIESEL' | 'ELECTRIC' | 'HYBRID' | 'CNG';
 
@@ -218,8 +196,6 @@ export type ServiceRequestStatus =
   | 'COMPLETED'
   | 'CANCELLED'
   | 'EXPIRED';
-
-export type BroadcastScope = 'LOCAL_RADIUS' | 'BROADCAST_ALL';
 
 export interface ServiceRequest {
   id: string;
@@ -412,58 +388,6 @@ export interface AdminProviderDetail extends ProviderVerificationRecord {
   };
 }
 
-/** Marketing-safe provider projection returned to customers. */
-export interface PublicProvider {
-  id: string;
-  businessName: string;
-  providerType: ProviderType;
-  description: string | null;
-  serviceRadiusKm: number | null;
-  avgRating: number;
-  totalReviews: number;
-  completedJobs: number;
-  isAvailable: boolean;
-  badge: ProviderBadge;
-  towingVehicleTypes?: TowingVehicleType[];
-  maxVehicleWeightKg?: number | null;
-  towingBaseFee?: number | null;
-  towingPerKmFee?: number | null;
-}
-
-export interface PublicCustomer {
-  id: string;
-  firstName: string;
-  lastName: string;
-  avatarUrl: string | null;
-}
-
-export interface PaymentSummary {
-  id: string;
-  status: PaymentStatus;
-  amount: number;
-  currency: string;
-  method: PaymentMethod | null;
-  paidAt: string | null;
-  releasedAt: string | null;
-}
-
-export interface ProviderReview {
-  id: string;
-  rating: number;
-  comment?: string;
-  createdAt: string;
-  customerName: string;
-}
-
-export interface NotificationItem {
-  id: string;
-  userId: string;
-  title: string;
-  body: string;
-  data?: Record<string, unknown> | null;
-  readAt?: string | null;
-  createdAt: string;
-}
 export * from './sentry-scrub';
 export * from './ref';
 export * from './training-scrub';

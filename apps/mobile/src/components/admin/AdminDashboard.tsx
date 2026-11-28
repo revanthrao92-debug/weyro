@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { useAdminActivity, useAdminActivityStats, useAdminOverview } from '@/hooks/useAdmin';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 import { formatRupees as money } from '@/utils/format';
 import { ActivityChart } from './ActivityChart';
 import { actionLabel, whenShort } from './activityFormat';
@@ -166,11 +166,9 @@ const styles = StyleSheet.create({
   meta: { ...typography.caption, color: palette.textMuted, marginTop: spacing.xs },
   card: {
     marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardAfterHead: { marginTop: 0 },
   cardLabel: { ...typography.caption, color: palette.textMuted },

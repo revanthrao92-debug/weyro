@@ -314,7 +314,6 @@ const styles = StyleSheet.create({
   thumb: {
     width: 72,
     height: 48,
-    borderRadius: radii.sm,
     backgroundColor: palette.surfaceAlt,
   },
   itemContent: { flex: 1 },

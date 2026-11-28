@@ -64,8 +64,8 @@ export type { AdSlotProps } from './AdSlot';
 export type { AdBannerProps, AdPlacement } from './AdBanner';
 
 export { CountUp, FadeSlideIn, FlashBorder, PopIn, PressableScale, Pulse } from './Motion';
-export { MetallicEdge, SideFade, Surface } from './Metallic';
-export type { MetallicEdgeProps, SideFadeProps, SurfaceProps } from './Metallic';
+export { MetallicEdge, SideFade } from './Metallic';
+export type { MetallicEdgeProps, SideFadeProps } from './Metallic';
 export { Section } from './Section';
 export { SectionHead } from './SectionHead';
 export type { SectionHeadProps } from './SectionHead';
@@ -73,3 +73,4 @@ export type { SectionProps } from './Section';
 export type { FadeSlideInProps, PressableScaleProps } from './Motion';
 export { AppearancePicker } from './AppearancePicker';
 export { SwitchRow } from './SwitchRow';
+export { PhotoStrip } from './PhotoStrip';

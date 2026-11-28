@@ -472,6 +472,28 @@ describe('DamageRequestsService', () => {
       expect(result.address).toBe('Bengaluru');
       expect((result.customer as any).user).toBeUndefined();
     });
+
+    it('returns the photos as damagePhotos to the customer and to a browsing provider', async () => {
+      const request = {
+        id: 'req-1',
+        customerId: 'cust-1',
+        category: 'REPAIR',
+        status: 'OPEN',
+        isBroadcast: true,
+        address: 'Road 1, Kukatpally, Hyderabad',
+        customer: { id: 'cust-1', firstName: 'A', lastName: 'B', avatarUrl: null, user: {} },
+        media: [{ url: 'damage-requests/usr-1/a.jpg', fileType: 'image/jpeg' }],
+        quotations: [],
+      };
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue(request);
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ providerType: 'MECHANIC', verificationStatus: 'VERIFIED' });
+
+      const asProvider = await service.findOne('req-1', { role: 'PROVIDER', sub: 'usr-prov', providerProfileId: 'prov-1' } as any);
+      const asOwner = await service.findOne('req-1', { role: 'CUSTOMER', sub: 'usr-1', customerProfileId: 'cust-1' } as any);
+
+      expect(asProvider.damagePhotos).toEqual(['damage-requests/usr-1/a.jpg']);
+      expect(asOwner.damagePhotos).toEqual(['damage-requests/usr-1/a.jpg']);
+    });
   });
 });
 

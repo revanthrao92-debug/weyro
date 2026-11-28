@@ -4,7 +4,7 @@ import { Chip, ErrorState, PageHeader, ScreenContainer, Skeleton } from '@/compo
 import { EarningsChart } from '@/components/dealer/EarningsChart';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
 import { formatRupees as money } from '@/utils/format';
 
@@ -182,11 +182,9 @@ const styles = StyleSheet.create({
   ranges: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
   card: {
     marginBottom: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardLabel: { ...typography.caption, color: palette.textMuted },
   big: { ...typography.title, color: palette.textPrimary, marginTop: 2, fontVariant: ['tabular-nums'] },

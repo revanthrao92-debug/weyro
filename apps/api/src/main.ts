@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import express from 'express';
+import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 
 import pinoHttp from 'pino-http';
 import { AppModule } from './app.module';
@@ -128,16 +129,19 @@ async function bootstrap() {
     .map((o) => o.trim())
     .filter(Boolean);
 
-  app.enableCors({
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-        callback(null, true);
-      } else {
-        callback(new Error(`Origin ${origin} is not allowed by CORS policy`));
-      }
-    },
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
+  // Razorpay's checkout posts the payment result to this route as a plain form submission, from its
+  // own site (or with Origin "null" under our no-referrer policy). CORS only guards cross-site
+  // *reads*; this route is protected by its signed link and Razorpay's signature, and returns a
+  // redirect. So it skips the origin allowlist; every other route keeps it.
+  const CHECKOUT_CALLBACK = '/api/v1/payments/checkout-callback';
+  app.enableCors((req: express.Request, done: (err: Error | null, options: CorsOptions) => void) => {
+    const base: CorsOptions = { methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS', credentials: true };
+    if (req.path === CHECKOUT_CALLBACK) return done(null, { ...base, origin: false });
+    const origin = req.header('Origin');
+    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      return done(null, { ...base, origin: true });
+    }
+    return done(new Error(`Origin ${origin} is not allowed by CORS policy`), { origin: false });
   });
 
   // Development-only local storage driver: accept raw image bytes before the

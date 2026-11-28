@@ -13,7 +13,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react-native';
 import { Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale, ErrorState } from '@/components/ui';
-import { palette, spacing, typography } from '@/theme';
+import { palette, radii, spacing, typography } from '@/theme';
 import { Image } from 'expo-image';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { formatRupees } from '@/utils/format';
@@ -254,7 +254,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: palette.surfaceAlt,
-    borderRadius: 6,
     borderLeftWidth: 2,
     borderLeftColor: palette.accent,
     padding: spacing.lg,
@@ -274,7 +273,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.accent,
-    borderRadius: 4,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
   },
@@ -296,7 +295,6 @@ const styles = StyleSheet.create({
   partPhoto: {
     width: 64,
     height: 64,
-    borderRadius: 6,
     backgroundColor: palette.surfaceAlt,
   },
   partPhotoEmpty: { alignItems: 'center', justifyContent: 'center' },

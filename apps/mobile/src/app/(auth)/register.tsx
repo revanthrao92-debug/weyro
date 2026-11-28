@@ -495,13 +495,12 @@ const styles = StyleSheet.create({
   },
   signupBtn: {
     height: 54,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     backgroundColor: palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: spacing.xl,
   },
-  signupBtnPressed: { backgroundColor: palette.accentPressed },
   signupBtnLoading: { opacity: 0.7 },
   signupText: {
     fontFamily: displayFamily,

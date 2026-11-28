@@ -28,9 +28,9 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useProviderDashboard } from '@/hooks/useProviderDashboard';
 import { useUpdateProviderProfile } from '@/hooks/useProfile';
-import { displayFamily, palette, radii, spacing, typography } from '@/theme';
+import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { formatDate, labelize, formatRupees as money } from '@/utils/format';
+import { formatDate, labelize, formatRupees as money, verificationStatusTone } from '@/utils/format';
 
 
 const stagger = (i: number) => 60 + i * 70;
@@ -116,12 +116,7 @@ export function DealerDashboard() {
   const verified = data.provider.verificationStatus === 'VERIFIED';
   const name =
     data.provider.businessName || providerProfile?.businessName || user?.email?.split('@')[0] || 'Dealer';
-  const verificationTone =
-    data.provider.verificationStatus === 'VERIFIED'
-      ? 'success'
-      : data.provider.verificationStatus === 'PENDING'
-        ? 'warning'
-        : 'danger';
+  const verificationTone = verificationStatusTone(data.provider.verificationStatus);
 
   const attention = [
     {
@@ -420,14 +415,11 @@ const styles = StyleSheet.create({
   meta: { ...typography.caption, color: palette.textMuted },
   card: {
     marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   cardAfterHead: { marginTop: 0 },
-  cardTitle: { ...typography.bodyMedium, color: palette.textPrimary },
   cardDetail: { ...typography.caption, color: palette.textSecondary, marginTop: 2 },
   notice: { ...typography.caption, color: palette.warning, marginTop: spacing.sm },
   error: { ...typography.caption, color: palette.danger, marginTop: spacing.sm },

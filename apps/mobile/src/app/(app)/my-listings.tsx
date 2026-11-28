@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { Minus, MoreHorizontal, Package, Plus } from 'lucide-react-native';
 import { useMyParts, useDeleteSparePart, useUpdateSparePart, type SparePart } from '@/hooks/useParts';
 import { Button, Chip, EmptyState, PageHeader, PressableScale, ScreenContainer, Skeleton, StatusPill } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { labelize, formatRupees as money } from '@/utils/format';
 import { notice } from '@/lib/confirm';
 
@@ -255,7 +255,11 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   main: { flex: 1, flexDirection: 'row', gap: spacing.md },
-  thumb: { width: 64, height: 64, borderRadius: radii.md, backgroundColor: palette.surfaceAlt },
+  thumb: {
+    width: 64,
+    height: 64,
+    backgroundColor: palette.surfaceAlt,
+  },
   thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1 },
   name: { ...typography.bodyMedium, color: palette.textPrimary },
@@ -277,11 +281,8 @@ const styles = StyleSheet.create({
   step: {
     width: 44,
     height: 44,
-    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.borderStrong,
     backgroundColor: palette.surface,
   },
   stepDisabled: { opacity: 0.4 },

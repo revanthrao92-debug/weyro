@@ -8,7 +8,7 @@ import {
   PressableScale,
   Section,
 } from '@/components/ui';
-import { palette, spacing, radii, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { WorkshopBand } from '@/components/home/customer/WorkshopBand';
 import { AssuranceSection } from '@/components/home/customer/AssuranceSection';
 
@@ -136,10 +136,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   links: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: palette.border,
     overflow: 'hidden',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   linkRow: {
     flexDirection: 'row',
