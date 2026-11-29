@@ -1,5 +1,7 @@
 # Service-specific request flows
 
+Detail of the app's request wizard. The whole-system view is `docs/SYSTEM_MAP.md`.
+
 One route, six flows. `/requests/create` now renders a single config-driven
 wizard instead of the old generic form.
 
@@ -92,9 +94,7 @@ reporting on them:
 | Inspection type, preferred slot | Description |
 | Lockout / other roadside | Description; no `roadsideKind` enum value or tariff |
 
-`create` with `vehicleId` still trusts the id without an ownership check — an
-existing backend concern, not changed here. The app only offers the customer’s
-own vehicles.
+`create` with `vehicleId` checks that the vehicle belongs to the customer (404 otherwise).
 
 ## Validation
 

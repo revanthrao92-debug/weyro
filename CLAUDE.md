@@ -2,6 +2,14 @@
 
 See `AGENTS.md` for the Expo rules (check the SDK docs before touching Expo APIs).
 
+## Read first, every session
+1. `docs/SYSTEM_MAP.md`: what the system does, the rules it enforces, the user's decisions, open
+   problems and how to run it. Trust it and the code over older docs (`docs/archive/` is history).
+2. Look code up in the graph instead of guessing: `graphify query "<question>"`,
+   `graphify explain "<name>"`, `graphify-out/GRAPH_REPORT.md`.
+3. After changing behaviour: update the matching part of `SYSTEM_MAP.md` in the same commit, and run
+   `graphify update .` so the graph stays current.
+
 ## Setup gotchas (each of these cost real time once)
 - The API consumes `@weyro/database`, `@weyro/validation` and `@weyro/api-contracts` from their
   built `dist/`. After editing `packages/*`, run `npm run build:packages` or the API will
