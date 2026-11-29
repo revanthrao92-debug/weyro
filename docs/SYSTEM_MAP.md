@@ -187,8 +187,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
   floats on a soft radial "studio light" (no hard edges). Repair/Spare parts/Roadside = transparent
   cut-outs of the hero picture; Car service (oil can) and Towing (stickers painted out) = free
-  Unsplash photos, subject lifted out; Driver Go = drawn illustration in the theme accent colour
-  (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
+  Unsplash photos, subject lifted out; Driver Go = original drawing of a man in a T-shirt (theme accent colour) driving a car,
+  seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
   Open issue: the hero picture still shows Toyota logos; replace before launch.
 - Suspension rule: §4.7.
 - Hosting: **AWS Mumbai only**. Railway is the live production until the switch-over in

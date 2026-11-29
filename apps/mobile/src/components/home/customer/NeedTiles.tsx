@@ -52,7 +52,7 @@ export function NeedTiles({ router }: { router: ReturnType<typeof useRouter> }) 
                 {/* Own layer above the light: on the web an absolutely placed layer otherwise covers it. */}
                 <View style={styles.subject}>
                   {service.illustration ? (
-                    <DriverIllustration size={Math.round(tile * 0.98)} />
+                    <DriverIllustration size={Math.round(tile * 0.88)} />
                   ) : (
                     <Image
                       source={service.image}
