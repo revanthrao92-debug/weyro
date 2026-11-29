@@ -112,7 +112,7 @@ export class ChatService {
     limit: number = 20,
   ) {
     const boundedLimit = Math.min(50, Math.max(1, limit));
-    const where: any = {};
+    const where: any = { deletedAt: null };
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
     if (user.role === 'ADMIN') {
@@ -225,8 +225,8 @@ export class ChatService {
   }
 
   async verifyParticipant(threadId: string, user: AuthUserPayload) {
-    const thread = await this.prisma.thread.findUnique({
-      where: { id: threadId },
+    const thread = await this.prisma.thread.findFirst({
+      where: { id: threadId, deletedAt: null },
       include: {
         customer: {
           select: { id: true, userId: true, firstName: true, lastName: true },
@@ -264,7 +264,7 @@ export class ChatService {
     const boundedLimit = Math.min(50, Math.max(1, limit));
 
     const items = await this.prisma.message.findMany({
-      where: { threadId },
+      where: { threadId, deletedAt: null },
       take: boundedLimit,
       skip: cursor ? 1 : 0,
       cursor: cursor ? { id: cursor } : undefined,

@@ -233,7 +233,8 @@ export class AdminService {
 
   async getProviders(status?: string): Promise<ProviderVerificationRecord[]> {
     const providers = await this.prisma.providerProfile.findMany({
-      where: status ? { verificationStatus: status as any } : undefined,
+      // Deleted businesses leave the review queue (their detail page still opens for history).
+      where: { deletedAt: null, ...(status ? { verificationStatus: status as any } : {}) },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -253,8 +254,8 @@ export class AdminService {
     dto: VerifyProviderDto,
     adminUserId?: string,
   ): Promise<ProviderVerificationRecord> {
-    const provider = await this.prisma.providerProfile.findUnique({
-      where: { id },
+    const provider = await this.prisma.providerProfile.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!provider) {

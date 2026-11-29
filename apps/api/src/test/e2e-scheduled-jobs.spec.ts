@@ -116,5 +116,24 @@ describe('Scheduled jobs across replicas (E2E)', () => {
       expect(row.lastError).toBe('push provider down');
       expect(row.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
     });
+
+    it('counts a delivery that crashed the process, and gives up after maxAttempts', async () => {
+      const type = `test.${suffix}.crashing`;
+      // Claimed maxAttempts times already, each time the process died before recording anything.
+      const event = await prisma.outboxEvent.create({
+        data: { type, payload: {}, attempts: 3, maxAttempts: 3, nextAttemptAt: new Date(Date.now() - 1000) },
+      });
+      let calls = 0;
+      const outbox = new OutboxService(prisma, async (e) => {
+        if (e.type === type) calls += 1;
+      });
+      await outbox.drain(100);
+
+      expect(calls).toBe(0);
+      const row = await prisma.outboxEvent.findUniqueOrThrow({ where: { id: event.id } });
+      expect(row.failedAt).not.toBeNull();
+      expect(row.sentAt).toBeNull();
+      expect(row.lastError).toBe('gave up: delivery never finished');
+    });
   });
 });

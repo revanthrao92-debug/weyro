@@ -19,6 +19,7 @@ import {
   PresignedUrlParams,
   PresignedUrlResult,
   StorageService,
+  cleanedKey,
 } from '../interfaces/storage.interface';
 import { env } from '../../../config/env.config';
 import {
@@ -191,9 +192,14 @@ export class S3StorageService implements StorageService {
     key: string;
     contentType: string;
   }): Promise<FinalizeImageResult> {
-    const head = await this.s3Client.send(
-      new HeadObjectCommand({ Bucket: this.bucket, Key: params.key }),
-    );
+    const head = await this.s3Client
+      .send(new HeadObjectCommand({ Bucket: this.bucket, Key: params.key }))
+      .catch((error: any) => {
+        if (error?.name === 'NotFound' || error?.$metadata?.httpStatusCode === 404) {
+          throw new BadRequestException('Uploaded object is empty or missing');
+        }
+        throw error;
+      });
     if (
       typeof head.ContentLength === 'number' &&
       head.ContentLength > MAX_UPLOAD_FILE_SIZE
@@ -221,24 +227,27 @@ export class S3StorageService implements StorageService {
     );
 
     const cleaned = await this.imageProcessor.stripExif(Buffer.from(bytes));
+    const key = cleanedKey(params.key);
 
     await this.s3Client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
-        Key: params.key,
+        Key: key,
         Body: cleaned,
         ContentType: params.contentType,
         CacheControl: 'private, max-age=0',
       }),
     );
+    // The raw upload still has GPS/EXIF data; nothing references it once the clean copy exists.
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: params.key }));
 
-    this.logger.log(`Sanitized image metadata for key: ${params.key}`);
+    this.logger.log(`Sanitized image metadata: ${params.key} -> ${key}`);
 
     return {
-      key: params.key,
+      key,
       previewUrl: this.isPublicBucket
-        ? `${this.publicUrl}/${params.key}`
-        : await this.createDownloadUrl(params.key, MEDIA_PREVIEW_TTL_SECONDS),
+        ? `${this.publicUrl}/${key}`
+        : await this.createDownloadUrl(key, MEDIA_PREVIEW_TTL_SECONDS),
     };
   }
 }

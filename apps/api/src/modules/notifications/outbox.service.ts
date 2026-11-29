@@ -36,8 +36,10 @@ type ClaimedEvent = {
   type: string;
   channel: string;
   payload: unknown;
+  /** Already includes this claim. */
   attempts: number;
   maxAttempts: number;
+  failedAt?: Date | null;
 };
 
 @Injectable()
@@ -103,13 +105,18 @@ export class OutboxService {
    * Atomically claim up to `limit` due events. `FOR UPDATE SKIP LOCKED` keeps
    * concurrent replicas off the same rows, and pushing `nextAttemptAt` forward
    * leases them: if this process dies mid-delivery, they become due again after
-   * CLAIM_LEASE and are retried (at-least-once delivery).
+   * CLAIM_LEASE and are retried (at-least-once delivery). The attempt is counted at claim time,
+   * so an event that crashes the process still runs out of attempts instead of looping forever.
    */
   private claim(limit: number): Promise<ClaimedEvent[]> {
     // nextAttemptAt is TIMESTAMP (no zone) holding UTC, as Prisma writes it.
     return this.prisma.$queryRaw<ClaimedEvent[]>`
       UPDATE "outbox_events"
-      SET "nextAttemptAt" = (now() AT TIME ZONE 'UTC') + ${CLAIM_LEASE}::interval
+      SET "nextAttemptAt" = (now() AT TIME ZONE 'UTC') + ${CLAIM_LEASE}::interval,
+          "attempts" = "attempts" + 1,
+          -- Out of attempts (the last claim died mid-delivery): mark failed in the same write.
+          "failedAt" = CASE WHEN "attempts" >= "maxAttempts" THEN now() AT TIME ZONE 'UTC' END,
+          "lastError" = CASE WHEN "attempts" >= "maxAttempts" THEN 'gave up: delivery never finished' ELSE "lastError" END
       WHERE "id" IN (
         SELECT "id" FROM "outbox_events"
         WHERE "sentAt" IS NULL AND "failedAt" IS NULL
@@ -118,8 +125,8 @@ export class OutboxService {
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING "id", "type", "channel", "payload", "attempts", "maxAttempts"
-    `;
+      RETURNING "id", "type", "channel", "payload", "attempts", "maxAttempts", "failedAt"
+    `.then((rows) => rows.filter((row) => !row.failedAt));
   }
 
   /** Deliver one claimed event; on failure schedule a retry with backoff. Returns true if sent. */
@@ -132,13 +139,12 @@ export class OutboxService {
       });
       return true;
     } catch (err: any) {
-      const attempts = event.attempts + 1;
+      const attempts = event.attempts; // counted when claimed
       const terminal = attempts >= event.maxAttempts;
       const backoffMs = 30_000 * 2 ** Math.min(5, attempts - 1); // 30s…480s
       await this.prisma.outboxEvent.update({
         where: { id: event.id },
         data: {
-          attempts,
           lastError: String(err?.message ?? err),
           ...(terminal
             ? { failedAt: new Date() }

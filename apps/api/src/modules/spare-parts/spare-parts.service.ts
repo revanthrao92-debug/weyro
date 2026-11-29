@@ -100,7 +100,8 @@ export class SparePartsService {
     const where: any = {
       isActive: true,
       deletedAt: null,
-      provider: { verificationStatus: 'VERIFIED' },
+      // A deleted dealer's listings disappear with it.
+      provider: { verificationStatus: 'VERIFIED', deletedAt: null },
     };
     const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
 
@@ -183,7 +184,7 @@ export class SparePartsService {
         id,
         isActive: true,
         deletedAt: null,
-        provider: { verificationStatus: 'VERIFIED' },
+        provider: { verificationStatus: 'VERIFIED', deletedAt: null },
       },
       include: {
         provider: {
@@ -381,7 +382,7 @@ export class SparePartsService {
     dto: CreateSparePartOrderDto,
   ) {
     const part = await this.prisma.sparePart.findFirst({
-      where: { id: partId, isActive: true, deletedAt: null },
+      where: { id: partId, isActive: true, deletedAt: null, provider: { deletedAt: null } },
       include: {
         provider: {
           select: { verificationStatus: true, isAvailable: true },

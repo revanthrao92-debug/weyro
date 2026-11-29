@@ -126,10 +126,11 @@ describe('HTTP E2E flows (Postgres)', () => {
       .set('Authorization', `Bearer ${session.accessToken}`)
       .send({ key, contentType: 'image/png' });
     expect(res.status).toBe(201);
-    expect(res.body.key).toBe(key);
+    // BUG-31: the cleaned copy gets its own key; callers store the key finalize returns.
+    expect(res.body.key).toBe(key.replace(/\.png$/, '_clean.png'));
     expect(res.body).not.toHaveProperty('fileUrl');
     expect(res.body.previewUrl).toContain('local-file?key=');
-    return key;
+    return res.body.key as string;
   };
 
 

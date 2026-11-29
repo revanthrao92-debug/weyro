@@ -60,7 +60,7 @@ describe('AdminService.verifyProvider', () => {
   beforeEach(() => {
     prisma = {
       providerProfile: {
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
         update: jest.fn(),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
@@ -69,7 +69,7 @@ describe('AdminService.verifyProvider', () => {
   });
 
   it('records approval with reviewer and audit trail', async () => {
-    prisma.providerProfile.findUnique.mockResolvedValue({
+    prisma.providerProfile.findFirst.mockResolvedValue({
       id: 'provider-1',
       businessName: 'Deccan Auto Care',
       providerType: 'GARAGE',
@@ -115,7 +115,7 @@ describe('AdminService.verifyProvider', () => {
   });
 
   it('rejects a missing provider', async () => {
-    prisma.providerProfile.findUnique.mockResolvedValue(null);
+    prisma.providerProfile.findFirst.mockResolvedValue(null);
 
     await expect(
       service.verifyProvider('missing', { status: 'VERIFIED' }, 'admin-1'),

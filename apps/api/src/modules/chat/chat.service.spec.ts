@@ -128,7 +128,7 @@ describe('ChatService', () => {
 
   describe('verifyParticipant', () => {
     it('throws NotFoundException if thread does not exist', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue(null);
+      mockPrisma.thread.findFirst.mockResolvedValue(null);
 
       await expect(
         service.verifyParticipant('non-existent', customerUser),
@@ -136,7 +136,7 @@ describe('ChatService', () => {
     });
 
     it('throws ForbiddenException if user is not customer or provider in the thread', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -150,7 +150,7 @@ describe('ChatService', () => {
     });
 
     it('allows verified customer participant', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -163,7 +163,7 @@ describe('ChatService', () => {
     });
 
     it('allows verified provider participant', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -178,7 +178,7 @@ describe('ChatService', () => {
 
   describe('sendMessage', () => {
     it('creates message, updates lastMessageAt, and sends push notification to recipient', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -216,7 +216,7 @@ describe('ChatService', () => {
 
   describe('markMessagesRead', () => {
     it('marks unread messages not sent by current user as read', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',

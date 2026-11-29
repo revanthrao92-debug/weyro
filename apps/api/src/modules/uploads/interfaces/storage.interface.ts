@@ -56,3 +56,12 @@ export interface StorageService {
 }
 
 export const STORAGE_SERVICE = Symbol('STORAGE_SERVICE');
+
+/**
+ * Where finalize stores the cleaned image. It differs from the upload key, so the 5-minute upload
+ * link (signed for the upload key only) can never overwrite bytes that already passed validation.
+ * Same folder and owner prefix, so ownership checks on the key still hold.
+ */
+export function cleanedKey(uploadKey: string): string {
+  return uploadKey.replace(/(\.[a-z0-9]+)?$/i, (ext) => `_clean${ext}`);
+}

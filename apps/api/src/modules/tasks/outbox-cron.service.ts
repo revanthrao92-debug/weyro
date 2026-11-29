@@ -27,9 +27,13 @@ export class OutboxCronService {
     }
   }
 
+  /** One drain at a time per process: a slow run must not overlap the next 10 s tick. */
+  private running = false;
+
   @Cron(CronExpression.EVERY_10_SECONDS)
   async drain(): Promise<void> {
-    if (!this.outbox) return;
+    if (!this.outbox || this.running) return;
+    this.running = true;
     try {
       // Budget under the 10 s tick, so runs on one replica don't pile up.
       const delivered = await this.outbox.drain(50, 8_000);
@@ -38,6 +42,8 @@ export class OutboxCronService {
       }
     } catch (err: any) {
       this.logger.error(`Outbox drain errored: ${err?.message ?? err}`);
+    } finally {
+      this.running = false;
     }
   }
 }
