@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateSparePartDto,
@@ -763,6 +764,9 @@ export class SparePartsService {
       !!user.providerProfileId && order.providerId === user.providerProfileId;
     if (!isAdmin && !isDealer) {
       throw new ForbiddenException('You do not have access to this order');
+    }
+    if (!isAdmin) {
+      await assertProviderNotSuspended(this.prisma, order.providerId);
     }
 
     if (order.status !== 'PAID') {

@@ -214,6 +214,30 @@ describe('ChatService', () => {
     });
   });
 
+  describe('sendMessage by a suspended business (BUG-16/18)', () => {
+    const thread = {
+      id: 't-1',
+      customerId: 'cust-1',
+      providerId: 'prov-1',
+      customer: { userId: 'user-c', firstName: 'A', lastName: 'B' },
+      provider: { userId: 'user-p', businessName: 'AutoFix' },
+    };
+    beforeEach(() => {
+      mockPrisma.thread.findFirst.mockResolvedValue(thread);
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ id: 'prov-1', userId: 'user-p', verificationStatus: 'SUSPENDED' });
+      mockPrisma.message.create.mockResolvedValue({ id: 'msg-1' });
+    });
+
+    it('refuses messages from the suspended business', async () => {
+      await expect(service.sendMessage('t-1', providerUser, 'hi')).rejects.toThrow('suspended');
+      expect(mockPrisma.message.create).not.toHaveBeenCalled();
+    });
+
+    it('still lets the customer write (e.g. to ask about a refund)', async () => {
+      await expect(service.sendMessage('t-1', customerUser, 'hi')).resolves.toBeDefined();
+    });
+  });
+
   describe('markMessagesRead', () => {
     it('marks unread messages not sent by current user as read', async () => {
       mockPrisma.thread.findFirst.mockResolvedValue({

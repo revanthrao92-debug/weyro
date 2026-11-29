@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -298,6 +299,9 @@ export class ChatService {
         : user.sub === thread.provider.userId
           ? 'PROVIDER'
           : 'ADMIN';
+    if (senderRole === 'PROVIDER') {
+      await assertProviderNotSuspended(this.prisma, thread.providerId);
+    }
 
     const message = await this.prisma.$transaction(async (tx) => {
       const msg = await tx.message.create({

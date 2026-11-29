@@ -114,6 +114,30 @@ describe('AdminService.verifyProvider', () => {
     expect(result.verificationStatus).toBe('VERIFIED');
   });
 
+  it('suspending: cuts sessions, refreshes the public profile, and tells each affected customer once', async () => {
+    const row = {
+      id: 'provider-1', userId: 'usr-p', businessName: 'Deccan Auto Care', providerType: 'GARAGE',
+      phone: '', address: '', verificationStatus: 'VERIFIED', createdAt: new Date(),
+    };
+    prisma.providerProfile.findFirst.mockResolvedValue(row);
+    prisma.providerProfile.update.mockResolvedValue({ ...row, verificationStatus: 'SUSPENDED' });
+    prisma.booking = { findMany: jest.fn().mockResolvedValue([{ customer: { userId: 'c1' } }, { customer: { userId: 'c2' } }]) };
+    prisma.driverBooking = { findMany: jest.fn().mockResolvedValue([]) };
+    prisma.sparePartOrder = { findMany: jest.fn().mockResolvedValue([{ customer: { userId: 'c1' } }]) };
+    prisma.outboxEvent = { createMany: jest.fn().mockResolvedValue({ count: 2 }) };
+    const revocation = { revokeUser: jest.fn() };
+    const cache = { del: jest.fn() };
+    service = new AdminService(prisma, {} as PaymentsService, undefined, revocation as any, cache as any);
+
+    await service.verifyProvider('provider-1', { status: 'SUSPENDED' }, 'admin-1');
+
+    expect(revocation.revokeUser).toHaveBeenCalledWith('usr-p');
+    expect(cache.del).toHaveBeenCalledWith('provider:public:provider-1');
+    const sent = prisma.outboxEvent.createMany.mock.calls[0][0].data;
+    expect(sent.map((e: any) => e.payload.userId)).toEqual(['c1', 'c2']);
+    expect(sent[0].payload.title).toBe('Deccan Auto Care is paused on Weyro');
+  });
+
   it('rejects a missing provider', async () => {
     prisma.providerProfile.findFirst.mockResolvedValue(null);
 

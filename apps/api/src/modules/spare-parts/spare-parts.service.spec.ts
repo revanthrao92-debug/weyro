@@ -1009,3 +1009,20 @@ describe('spare-parts routes (BUG-21)', () => {
     expect(roles).toEqual(expect.arrayContaining(['PROVIDER', 'BOTH']));
   });
 });
+
+describe('SparePartsService.updateFulfillment – suspended dealer (BUG-16)', () => {
+  it('a suspended dealer cannot ship or advance a paid order', async () => {
+    const prisma: any = {
+      sparePartOrder: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'o1', providerId: 'prov-1', status: 'PAID', deletedAt: null }),
+        updateMany: jest.fn(),
+      },
+      providerProfile: { findUnique: jest.fn().mockResolvedValue({ verificationStatus: 'SUSPENDED' }) },
+    };
+    const service = new SparePartsService(prisma, {} as PaymentGateway, {} as any, {} as any);
+    await expect(
+      service.updateFulfillment('o1', { role: 'PROVIDER', providerProfileId: 'prov-1' }, { fulfillmentStatus: 'SHIPPED' } as any),
+    ).rejects.toThrow('suspended');
+    expect(prisma.sparePartOrder.updateMany).not.toHaveBeenCalled();
+  });
+});

@@ -40,6 +40,15 @@ describe('DriverGoService.decline (BUG-23)', () => {
     expect(notify.mock.calls[0][1]).toBe('Driver cancelled');
   });
 
+  it('a suspended driver can still cancel (frees the customer), but cannot move the trip on', async () => {
+    (service as any).driverFor.mockResolvedValue({ id: 'drv-1', businessName: 'Ravi', verificationStatus: 'SUSPENDED' });
+    job.status = 'CONFIRMED';
+    await expect(service.updateStatus(user, 'job-1', { status: 'DRIVER_EN_ROUTE' } as any)).rejects.toThrow('suspended');
+    await expect(service.verifyStartOtp(user, 'job-1', '123456')).rejects.toThrow('suspended');
+    await service.decline(user, 'job-1', {});
+    expect(job.status).toBe('CANCELLED');
+  });
+
   it.each(['IN_PROGRESS', 'COMPLETED', 'CANCELLED'])('refuses a %s trip', async (status) => {
     job.status = status;
     await expect(service.decline(user, 'job-1', {})).rejects.toBeInstanceOf(ConflictException);

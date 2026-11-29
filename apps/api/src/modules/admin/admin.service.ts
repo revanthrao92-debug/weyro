@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { CacheService } from '../../common/redis/cache.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { VerifyProviderDto } from './dto/verify-provider.dto';
 import { recordDetail } from './record-detail';
@@ -40,6 +41,8 @@ export class AdminService {
     private readonly storage?: StorageService,
     @Optional()
     private readonly revocation?: SessionRevocationService,
+    @Optional()
+    private readonly cache?: CacheService,
   ) {}
 
   async getOverview(): Promise<AdminOverviewMetrics> {
@@ -287,9 +290,13 @@ export class AdminService {
       },
     });
 
+    // Customers must see the new status (badge, suspension) now, not after the 5-minute cache.
+    await this.cache?.del(`provider:public:${id}`);
+
     // M10: suspension must take effect NOW, not when the access token expires.
     if (dto.status === 'SUSPENDED' && provider.verificationStatus !== 'SUSPENDED') {
       await this.revocation?.revokeUser(provider.userId);
+      await this.notifyCustomersOfSuspension(provider.id, provider.businessName);
     }
 
     return {
@@ -302,6 +309,40 @@ export class AdminService {
       auditorNotes: dto.auditorNotes,
       createdAt: updated.createdAt.toISOString(),
     };
+  }
+
+  /**
+   * Customers with unfinished work from a business that was just suspended hear it from us, once
+   * each, instead of waiting on a business that can no longer act. Delivered through the outbox.
+   */
+  private async notifyCustomersOfSuspension(providerId: string, businessName: string): Promise<void> {
+    const [bookings, trips, orders] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { providerId, deletedAt: null, status: { in: ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'] } },
+        select: { customer: { select: { userId: true } } },
+      }),
+      this.prisma.driverBooking.findMany({
+        where: { driverId: providerId, deletedAt: null, status: { in: ['REQUESTED', 'CONFIRMED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'] } },
+        select: { customer: { select: { userId: true } } },
+      }),
+      this.prisma.sparePartOrder.findMany({
+        where: { providerId, deletedAt: null, status: 'PAID', fulfillmentStatus: { not: 'DELIVERED' } },
+        select: { customer: { select: { userId: true } } },
+      }),
+    ]);
+    const userIds = [...new Set([...bookings, ...trips, ...orders].map((row) => row.customer.userId))];
+    if (userIds.length === 0) return;
+    await this.prisma.outboxEvent.createMany({
+      data: userIds.map((userId) => ({
+        type: 'provider.suspended',
+        payload: {
+          userId,
+          title: `${businessName} is paused on Weyro`,
+          body: "They can't continue your booking or order right now. If the work hasn't started you can cancel it for a full refund; otherwise Weyro support will contact you.",
+          data: { type: 'PROVIDER_SUSPENDED', providerId, route: '/bookings' },
+        },
+      })),
+    });
   }
 
   async getEscrowLedger(): Promise<EscrowLedgerEntry[]> {

@@ -9,6 +9,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -182,6 +183,9 @@ export class BookingsService {
         : 'CUSTOMER';
 
     validateBookingTransition(booking.status, newStatus as any, actorRole);
+    if (actorRole === 'PROVIDER' && newStatus !== 'CANCELLED') {
+      await assertProviderNotSuspended(this.prisma, booking.providerId);
+    }
 
     // M3: a booking cannot complete (or, if the policy is switched, start)
     // without a CAPTURED payment. Admins may override with an audited reason.

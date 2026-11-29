@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SUSPENDED_MESSAGE } from '../../common/guards/verified-provider.guard';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { verifyDriverStartOtp } from './driver-otp';
@@ -381,6 +382,7 @@ export class DriverGoService {
 
   async updateStatus(user: AuthUserPayload, id: string, dto: DriverJobStatusDto) {
     const provider = await this.driverFor(user);
+    if (provider.verificationStatus === 'SUSPENDED') throw new ForbiddenException(SUSPENDED_MESSAGE);
     const job = await this.prisma.driverBooking.findFirst({
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,
@@ -452,6 +454,7 @@ export class DriverGoService {
 
   async verifyStartOtp(user: AuthUserPayload, id: string, code: string) {
     const provider = await this.driverFor(user);
+    if (provider.verificationStatus === 'SUSPENDED') throw new ForbiddenException(SUSPENDED_MESSAGE);
     const job = await this.prisma.driverBooking.findFirst({
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,

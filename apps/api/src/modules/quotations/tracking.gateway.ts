@@ -7,7 +7,9 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
+import { SessionRevocationService } from '../../common/auth/session-revocation.service';
+import { startSocketSession, stopSocketSession } from '../../common/auth/socket-session';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { z } from 'zod';
@@ -62,6 +64,7 @@ export class TrackingGateway
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly revocation?: SessionRevocationService,
   ) {}
 
   async handleConnection(client: Socket) {
@@ -92,6 +95,7 @@ export class TrackingGateway
       if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         throw new Error('Token has expired');
       }
+      await startSocketSession(client, this.revocation, payload.sub, (payload as { iat?: number }).iat);
       client.data.user = payload;
       client.data.expiresAt = expiresAt;
       // A socket must not outlive the access token that authenticated it.
@@ -107,6 +111,7 @@ export class TrackingGateway
   }
 
   handleDisconnect(client: Socket) {
+    stopSocketSession(client);
     this.logger.debug(`Tracking socket disconnected: ${client.id}`);
   }
 

@@ -225,4 +225,30 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       );
     });
   });
+
+  describe('suspended business (BUG-16)', () => {
+    beforeEach(() => {
+      prisma.providerProfile.findUnique.mockResolvedValue({ userId: 'usr-p', verificationStatus: 'SUSPENDED' });
+    });
+
+    it.each([
+      ['CONFIRMED', 'IN_PROGRESS'],
+      ['IN_PROGRESS', 'COMPLETED'],
+    ])('cannot move a %s job to %s', async (from, to) => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow(from, 'CAPTURED'));
+      await expect(service.updateStatus('book-1', provider, to)).rejects.toThrow('suspended');
+      expect(prisma.booking.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('can still cancel, which refunds the customer', async () => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
+      await service.updateStatus('book-1', provider, 'CANCELLED');
+      expect(payments.refundCapturedBookingPayment).toHaveBeenCalled();
+    });
+
+    it('does not affect the customer side', async () => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
+      await expect(service.updateStatus('book-1', customer, 'CANCELLED')).resolves.toBeDefined();
+    });
+  });
 });
