@@ -54,7 +54,7 @@ export class BookingsService {
       },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
@@ -79,7 +79,7 @@ export class BookingsService {
     status?: string,
     active?: boolean,
   ) {
-    const where: any = {};
+    const where: any = { deletedAt: null };
     if (status) {
       where.status = status;
     }
@@ -160,7 +160,7 @@ export class BookingsService {
       },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
@@ -190,6 +190,30 @@ export class BookingsService {
     // M3: a booking cannot complete (or, if the policy is switched, start)
     // without a CAPTURED payment. Admins may override with an audited reason.
     const latestPayment = booking.payments?.[0];
+
+    // P0: money already paid out cannot be clawed back automatically. Refuse the
+    // cancellation instead of recording one that silently keeps the customer's
+    // money with the provider, and leave an audit trail for the payout reversal.
+    if (newStatus === 'CANCELLED' && latestPayment?.status === 'RELEASED') {
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: user.sub,
+          actorRole: user.role,
+          action: 'payment.clawback_required',
+          entityType: 'Payment',
+          entityId: latestPayment.id,
+          newValues: {
+            bookingId: booking.id,
+            amount: Number(latestPayment.amount),
+            payoutReference: latestPayment.payoutReference ?? null,
+            reason: 'cancel_after_release',
+          },
+        },
+      });
+      throw new ConflictException(
+        'This payment was already released to the provider. Reverse the payout first, then cancel the booking. The attempt has been logged.',
+      );
+    }
     const paymentGate = assertPaymentSatisfied({
       targetStatus: newStatus as any,
       paymentStatus: latestPayment?.status as any,
@@ -490,9 +514,10 @@ export class BookingsService {
   ) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
+      include: { provider: { select: { userId: true } } },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
 
@@ -501,6 +526,12 @@ export class BookingsService {
       (!user.customerProfileId || booking.customerId !== user.customerProfileId)
     ) {
       throw new ForbiddenException('Only the booking customer can leave a review');
+    }
+
+    // Same principal on both sides (a BOTH account): a self-review would inflate
+    // the provider's public rating and completed-job count.
+    if (booking.provider?.userId && booking.provider.userId === user.sub) {
+      throw new ForbiddenException('You cannot review your own work');
     }
 
     if (booking.status !== 'COMPLETED' && user.role !== 'ADMIN') {

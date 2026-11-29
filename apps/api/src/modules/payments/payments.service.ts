@@ -803,6 +803,29 @@ export class PaymentsService {
       };
     }
 
+    // P0: a refund issued on the gateway (including a partial refund from the
+    // Razorpay dashboard) is not visible in `payment.amount`. Releasing the full
+    // captured amount would pay the provider money we no longer hold.
+    const refunds = await this.prisma.refund.aggregate({
+      where: {
+        paymentId: payment.id,
+        status: { in: ['PENDING', 'PROCESSED'] },
+      },
+      _sum: { amount: true },
+    });
+    const refunded = Number(refunds._sum.amount ?? 0);
+    if (refunded > 0) {
+      const capturable = Number(payment.amount);
+      const releasable = Math.max(0, capturable - refunded);
+      this.logger.warn(
+        `Refusing release of payment ${payment.id}: ₹${refunded} of ₹${capturable} was refunded`,
+      );
+      throw new ConflictException(
+        `This payment has ₹${refunded} refunded; only ₹${releasable} may be released. ` +
+          'Release the remaining net amount through the gateway/manual payout and record that reference, or cancel the refund first.',
+      );
+    }
+
     const updatedPayment = await this.prisma.$transaction(async (tx) => {
       // H3: conditional claim — only a CAPTURED payment can transition to
       // RELEASED, enforced by the WHERE precondition so a concurrent release

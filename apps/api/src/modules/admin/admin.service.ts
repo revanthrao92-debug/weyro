@@ -68,16 +68,20 @@ export class AdminService {
       this.prisma.booking.count({ where: { ...live, status: 'COMPLETED' } }),
       this.prisma.providerProfile.count({ where: { ...live, verificationStatus: 'PENDING' } }),
       this.prisma.providerProfile.count({ where: { ...live, verificationStatus: 'VERIFIED' } }),
-      // Totals are summed in the database, not by loading every row.
+      // Collected money only: AUTHORIZED is just a hold, REFUND_PENDING is on
+      // its way out. RELEASED is still money we collected (it simply moved to
+      // the provider), so excluding it made the total drop to ₹0 after a payout.
       this.prisma.payment.aggregate({
-        // Collected money only: AUTHORIZED is just a hold on the customer's card.
-        where: { ...live, status: 'CAPTURED' },
+        where: { ...live, status: { in: ['CAPTURED', 'RELEASED'] } },
         _sum: { amount: true },
       }),
       this.prisma.sparePartOrder.aggregate({
         where: { ...live, paidAt: { not: null }, refundedAt: null },
         _sum: { totalAmount: true },
       }),
+      // Driver Go is settled directly with the driver (no payment row exists),
+      // so the recorded Driver Go total is gross trip value, not collected
+      // money. It is surfaced as its own line and must not be read as revenue.
       this.prisma.driverBooking.aggregate({
         where: { ...live, status: 'COMPLETED' },
         _sum: { totalAmount: true },
