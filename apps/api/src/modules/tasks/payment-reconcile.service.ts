@@ -269,7 +269,9 @@ export class PaymentReconcileService {
     const stale = await this.prisma.sparePartOrder.findMany({
       where: {
         // FAILED too: a later attempt on the same Razorpay order can still succeed.
-        status: { in: ['PENDING', 'FAILED'] },
+        // CANCELLED too: a capture can land after the order was cancelled (lost
+        // webhook, stale checkout tab) and then nothing would ever refund it.
+        status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
         gatewayOrderId: { not: null },
         updatedAt: { lt: cutoff },
         // Abandoned checkouts pile up; a real payment is confirmed long before
@@ -280,6 +282,7 @@ export class PaymentReconcileService {
       take: batchSize,
       select: {
         id: true,
+        status: true,
         sparePartId: true,
         quantity: true,
         totalAmount: true,
@@ -304,6 +307,26 @@ export class PaymentReconcileService {
           )
           .sort((a, b) => (a.status === 'captured' ? 0 : 1) - (b.status === 'captured' ? 0 : 1))[0];
         if (!paid) continue;
+
+        // Cancelled order with money collected: refund it, never settle it.
+        if (order.status === 'CANCELLED') {
+          if (paid.status !== 'captured' || !this.paymentGateway) continue;
+          await refundCancelledSpareOrder(this.prisma, this.paymentGateway, {
+            orderId: order.id,
+            gatewayPaymentId: paid.id,
+            amount: order.totalAmount,
+            reason: 'cancelled_after_capture',
+          });
+          await this.audit(
+            order.id,
+            'CANCELLED',
+            'refund→requested',
+            'capture arrived after cancellation',
+            'SparePartOrder',
+          );
+          continue;
+        }
+
         let captured;
         try {
           captured = await ensureCaptured(this.gateway(), paid, expected, String(order.currency));

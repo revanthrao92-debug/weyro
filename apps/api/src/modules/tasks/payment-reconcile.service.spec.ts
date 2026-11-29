@@ -251,7 +251,9 @@ describe('PaymentReconcileService', () => {
 
     await reconcile.reconcile();
 
-    expect(prisma.sparePartOrder.findMany.mock.calls[0][0].where.status).toEqual({ in: ['PENDING', 'FAILED'] });
+    expect(prisma.sparePartOrder.findMany.mock.calls[0][0].where.status).toEqual({
+      in: ['PENDING', 'FAILED', 'CANCELLED'],
+    });
     expect(capturePayment).toHaveBeenCalledWith('pay_sp_2', 50000, 'INR');
     expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'PAID', gatewayPaymentId: 'pay_sp_2' }) }),
@@ -400,6 +402,7 @@ describe('PaymentReconcileService', () => {
       advisoryLock as unknown as AdvisoryLockService,
       { fetchPayment: gatewayFetch, fetchOrderPayments: jest.fn().mockResolvedValue([]) } as unknown as PaymentGateway,
     );
+
     await withOrderPayments.reconcile();
     const where = prisma.sparePartOrder.findMany.mock.calls[0][0].where;
     expect(where.createdAt.gt.getTime()).toBeGreaterThan(Date.now() - 7 * 86_400_000 - 5000);
@@ -407,5 +410,51 @@ describe('PaymentReconcileService', () => {
       where: { id: 'spo_1', status: 'PENDING' },
       data: { updatedAt: expect.any(Date) },
     });
+  });
+
+  it('refunds a cancelled parts order whose payment captured later', async () => {
+    const refundPayment = jest
+      .fn()
+      .mockResolvedValue({ refundId: 'rfnd_late', status: 'processed' });
+    const withRefunds = new PaymentReconcileService(
+      prisma,
+      advisoryLock as unknown as AdvisoryLockService,
+      {
+        fetchPayment: gatewayFetch,
+        fetchOrderPayments: jest.fn().mockResolvedValue([
+          {
+            id: 'pay_late',
+            order_id: 'order_cancelled',
+            amount: 50000,
+            currency: 'INR',
+            status: 'captured',
+          },
+        ]),
+        findRefund: jest.fn().mockResolvedValue(null),
+        refundPayment,
+      } as unknown as PaymentGateway,
+    );
+    prisma.sparePartOrder.findMany.mockResolvedValue([
+      {
+        id: 'spo_cancelled',
+        status: 'CANCELLED',
+        sparePartId: 'p1',
+        quantity: 1,
+        totalAmount: 500,
+        currency: 'INR',
+        gatewayOrderId: 'order_cancelled',
+      },
+    ]);
+
+    await withRefunds.reconcile();
+
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentId: 'pay_late', amountInPaise: 50000 }),
+    );
+    expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 'spo_cancelled', status: 'CANCELLED' }),
+      }),
+    );
   });
 });
