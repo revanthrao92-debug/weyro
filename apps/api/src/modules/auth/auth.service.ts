@@ -914,7 +914,21 @@ export class AuthService {
   private sanitizeUser(user: any) {
     // exclusions for token/secret columns — kept explicit for future dates
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, refreshTokens, ...sanitized } = user;
-    return sanitized;
+    const { passwordHash, refreshTokens, providerProfile, ...sanitized } = user;
+
+    if (!providerProfile) {
+      return sanitized;
+    }
+
+    // KYC object keys and the reviewer's identity/notes are internal. They used
+    // to travel in every auth response (login, refresh, verify-otp, /auth/me).
+    const {
+      verificationDocuments: _verificationDocuments,
+      verifiedBy: _verifiedBy,
+      auditorNotes: _auditorNotes,
+      ...publicProvider
+    } = providerProfile;
+
+    return { ...sanitized, providerProfile: publicProvider };
   }
 }

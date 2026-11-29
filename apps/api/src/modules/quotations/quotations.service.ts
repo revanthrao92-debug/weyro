@@ -58,6 +58,7 @@ export class QuotationsService {
     const providerProfile = await this.prisma.providerProfile.findUnique({
       where: { id: providerId },
       select: {
+        userId: true,
         providerType: true,
         towingVehicleTypes: true,
         maxVehicleWeightKg: true,
@@ -65,6 +66,16 @@ export class QuotationsService {
         towingPerKmFee: true,
       },
     });
+
+    // A BOTH account must not bid on its own request: it could accept its own
+    // quote and, later, review its own work (rating/badge inflation).
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      providerProfile.userId === request.customer.userId
+    ) {
+      throw new ForbiddenException('You cannot quote on your own request');
+    }
 
     // Enforce category / equipment / capacity matching before quoting.
     if (providerProfile) {
@@ -422,7 +433,10 @@ export class QuotationsService {
           customerId: quote.request.customerId,
           providerId: quote.providerId,
           status: 'CONFIRMED',
-          scheduledAt: dto.scheduledDate ? new Date(dto.scheduledDate) : new Date(),
+          // The booking starts when the quote promised, not when it was accepted.
+          scheduledAt: dto.scheduledDate
+            ? new Date(dto.scheduledDate)
+            : (quote.startsAt ?? new Date()),
           completionNotes: dto.notes || dto.deliveryAddress,
         },
         include: {

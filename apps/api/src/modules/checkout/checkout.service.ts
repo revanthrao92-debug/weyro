@@ -194,7 +194,36 @@ ${body}
       return withStatus(claims.returnUrl, 'paid', claims);
     } catch (err) {
       this.logger.warn(`Checkout verify failed for ${claims.kind} ${claims.id}: ${(err as Error).message}`);
-      return withStatus(claims.returnUrl, 'failed', claims);
+      // The charge may already be captured even though this response failed
+      // (DB hiccup, settlement race). Never tell the customer "failed" while
+      // their money is held: re-read the record and send them to "paid".
+      const settled = await this.settledDespiteError(claims);
+      return withStatus(claims.returnUrl, settled ? 'paid' : 'failed', claims);
+    }
+  }
+
+  private async settledDespiteError(claims: CheckoutClaims): Promise<boolean> {
+    try {
+      if (claims.kind === 'booking') {
+        const payment = await this.prisma.payment.findFirst({
+          where: { bookingId: claims.id },
+          orderBy: { createdAt: 'desc' },
+          select: { status: true },
+        });
+        return (
+          !!payment &&
+          ['CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'RELEASED'].includes(
+            payment.status,
+          )
+        );
+      }
+      const order = await this.prisma.sparePartOrder.findUnique({
+        where: { id: claims.id },
+        select: { status: true },
+      });
+      return order?.status === 'PAID' || order?.status === 'REFUNDED';
+    } catch {
+      return false;
     }
   }
 }

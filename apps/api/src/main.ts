@@ -58,8 +58,14 @@ async function bootstrap() {
     );
   }
 
-  // Security headers with helmet
-  app.use(helmet());
+  // Security headers with helmet. The hosted checkout page is opened in a
+  // popup and must be able to talk back to the opener (payment-result.tsx);
+  // the default `same-origin` severs window.opener and hangs the pay flow.
+  app.use(
+    helmet({
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    }),
+  );
 
   // Structured HTTP request logging with pino (includes request ID correlation)
   app.use(

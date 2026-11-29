@@ -430,10 +430,14 @@ export class DamageRequestsService {
 
     const feedCursor = await this.resolveFeedCursor(params.cursor);
 
-    // Never trust caller-supplied coordinates: use the provider's registered
-    // location so a provider cannot scan another city's targeted requests.
-    const providerLat = provider?.latitude ?? params.providerLat;
-    const providerLng = provider?.longitude ?? params.providerLng;
+    // Never trust caller-supplied coordinates when a provider profile exists:
+    // use the registered location, and fall back to the non-geo feed (no
+    // distance filter) if it has none yet. This closes the "scan another
+    // city's feed by passing lat/lng" path without breaking onboarding.
+    const providerLat =
+      provider?.latitude ?? (provider ? undefined : params.providerLat);
+    const providerLng =
+      provider?.longitude ?? (provider ? undefined : params.providerLng);
 
     if (typeof providerLat === "number" && typeof providerLng === "number") {
       const query = getProviderFeedQuery({
