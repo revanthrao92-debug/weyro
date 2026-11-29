@@ -916,6 +916,22 @@ describe('SparePartsService order flow', () => {
       expect(detail).not.toHaveProperty('provider');
     });
 
+    it('BUG-24: says seller or buyer from ownership, so a provider who bought a part gets the buyer screen', async () => {
+      const seller = await service.findOrderDetail('order-1', {
+        role: 'BOTH',
+        customerProfileId: 'cust-other',
+        providerProfileId: 'prov-1',
+      });
+      const buyer = await service.findOrderDetail('order-1', {
+        role: 'BOTH',
+        customerProfileId: 'cust-1',
+        providerProfileId: 'prov-other',
+      });
+
+      expect((seller as any).viewer).toBe('seller');
+      expect((buyer as any).viewer).toBe('buyer');
+    });
+
     it('admin gets the full reconciliation record including customer contact', async () => {
       const detail = await service.findOrderDetail('order-1', {
         role: 'ADMIN',
@@ -980,5 +996,16 @@ describe('SparePartsService stock + / − buttons (stockDelta)', () => {
   it('refuses a stock change on a service package', async () => {
     prisma.sparePart.findFirst.mockResolvedValue({ id: 'p1', providerId: 'prov-1', kind: 'PACKAGE' });
     await expect(service.update('p1', dealer, { stockDelta: 1 } as any)).rejects.toThrow('no stock');
+  });
+});
+
+describe('spare-parts routes (BUG-21)', () => {
+  it('lets a BOTH account (verified dealer who also buys) create a listing, like edit and delete', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SparePartsController } = require('./spare-parts.controller');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ROLES_KEY } = require('../../common/decorators/roles.decorator');
+    const roles = Reflect.getMetadata(ROLES_KEY, SparePartsController.prototype.create);
+    expect(roles).toEqual(expect.arrayContaining(['PROVIDER', 'BOTH']));
   });
 });

@@ -75,9 +75,10 @@ export async function refreshTokenSingleFlight(): Promise<string | null> {
   }
   if (!refreshInFlight) {
     refreshInFlight = tokenRefresher()
-      .catch(() => {
-        // Refresh failed → the session is unrecoverable. Surface once.
-        void sessionExpiredHandler?.();
+      .catch((error: unknown) => {
+        // Only a server that REJECTS the session ends it (once). No network or a server error
+        // keeps the session: this request fails, the next one tries the refresh again.
+        if (isSessionRejected(error)) void sessionExpiredHandler?.();
         return null as string | null;
       })
       .finally(() => {
@@ -85,6 +86,15 @@ export async function refreshTokenSingleFlight(): Promise<string | null> {
       });
   }
   return refreshInFlight;
+}
+
+/**
+ * True only when the server says the session is no longer valid (401/403), or there is no saved
+ * session at all. Network failures (status 0), timeouts and 5xx are NOT a rejection: logging
+ * someone out because their signal dropped loses their session for nothing.
+ */
+export function isSessionRejected(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
 }
 
 /** Hard ceiling for any single API call. */

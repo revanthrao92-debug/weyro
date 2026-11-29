@@ -332,18 +332,36 @@ export class DriverGoService {
     return this.shapeJob(job);
   }
 
+  /** Declines a new request, or cancels an accepted trip that has not started yet. */
   async decline(user: AuthUserPayload, id: string, dto: DeclineDriverJobDto) {
     const provider = await this.driverFor(user);
+    const current = await this.prisma.driverBooking.findFirst({
+      where: { id, driverId: provider.id, deletedAt: null },
+      select: { status: true },
+    });
+    if (!current) throw new NotFoundException('Trip not found.');
+    const status = current.status as DriverJobStatus;
+    // Once the start code is used the trip is running: it can only be completed or disputed.
+    if (status === 'IN_PROGRESS' || !canTransitionDriverJob(status, 'CANCELLED')) {
+      throw new ConflictException(
+        status === 'IN_PROGRESS'
+          ? 'This trip has started, so it can no longer be cancelled. Contact support.'
+          : 'This trip is no longer available.',
+      );
+    }
+    const accepted = status !== 'REQUESTED';
+    // Compare-and-set on the status we checked, so a customer cancel or a start in between wins.
     const result = await this.prisma.driverBooking.updateMany({
-      where: { id, driverId: provider.id, status: 'REQUESTED', deletedAt: null },
+      where: { id, driverId: provider.id, status: status as never, deletedAt: null },
       data: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
-        cancellationReason: dto.reason?.trim() || 'Declined by driver',
+        cancellationReason:
+          dto.reason?.trim() || (accepted ? 'Cancelled by driver' : 'Declined by driver'),
       },
     });
     if (result.count === 0) {
-      throw new ConflictException('This trip is no longer available.');
+      throw new ConflictException('This trip just changed. Refresh and try again.');
     }
     const job = await this.prisma.driverBooking.findUniqueOrThrow({
       where: { id },
@@ -351,9 +369,11 @@ export class DriverGoService {
     });
     await this.notify(
       job.customer?.userId,
-      'Driver unavailable',
-      'Your Driver Go request was declined. Please choose another driver.',
-      { type: 'DRIVER_JOB_DECLINED', driverBookingId: id },
+      accepted ? 'Driver cancelled' : 'Driver unavailable',
+      accepted
+        ? `${provider.businessName} cancelled your Driver Go trip. Please book another driver.`
+        : 'Your Driver Go request was declined. Please choose another driver.',
+      { type: accepted ? 'DRIVER_JOB_CANCELLED' : 'DRIVER_JOB_DECLINED', driverBookingId: id },
       job.ref,
     );
     return this.shapeJob(job);

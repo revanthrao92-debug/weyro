@@ -86,13 +86,13 @@ describe('H6 — single-flight token refresh', () => {
     expect(c).toBe('new_token');
   });
 
-  it('a failed refresh logs the user out via the session-expired handler exactly once per batch', async () => {
+  it('a refresh the server REJECTS logs the user out via the session-expired handler exactly once per batch', async () => {
     let expiredCalls = 0;
     setSessionExpiredHandler(() => {
       expiredCalls += 1;
     });
     setTokenRefresher(async () => {
-      throw new Error('refresh failed');
+      throw new ApiError(401, 'refresh token revoked');
     });
 
     const [a, b] = await Promise.all([
@@ -103,6 +103,19 @@ describe('H6 — single-flight token refresh', () => {
     expect(a).toBeNull();
     expect(b).toBeNull();
     expect(expiredCalls).toBe(1);
+  });
+
+  it('BUG-19/20: a refresh that fails for lack of network keeps the session (no logout)', async () => {
+    let expiredCalls = 0;
+    setSessionExpiredHandler(() => {
+      expiredCalls += 1;
+    });
+    setTokenRefresher(async () => {
+      throw new ApiError(0, 'Network request failed');
+    });
+
+    expect(await refreshTokenSingleFlight()).toBeNull();
+    expect(expiredCalls).toBe(0);
   });
 
   it('apiClient retries the original request exactly once after a 401+refresh', async () => {

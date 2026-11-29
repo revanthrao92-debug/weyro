@@ -139,7 +139,8 @@ export class SparePartsController {
   }
 
   @Post()
-  @Roles('PROVIDER', 'ADMIN')
+  // BOTH too, like edit and delete: a verified dealer who also buys parts must be able to list.
+  @Roles('PROVIDER', 'BOTH', 'ADMIN')
   @UseGuards(VerifiedProviderGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async create(

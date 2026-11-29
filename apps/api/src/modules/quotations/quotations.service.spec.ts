@@ -153,7 +153,9 @@ describe('QuotationsService authorization and state regressions', () => {
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         quotation: {
+          findUnique: jest.fn().mockResolvedValue(null), // no earlier quote from this provider
           create: jest.fn().mockResolvedValue(createdQuote),
+          update: jest.fn().mockResolvedValue(createdQuote),
         },
       };
 
@@ -162,6 +164,29 @@ describe('QuotationsService authorization and state regressions', () => {
       );
       return tx;
     }
+
+    it('BUG-22: a provider who withdrew can quote again; the old row is reopened with the new terms', async () => {
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue({
+        id: 'req-1',
+        status: 'QUOTES_RECEIVED',
+        category: 'REPAIR',
+        expiresAt: new Date(Date.now() + 60_000),
+        customer: { userId: 'usr-c' },
+      });
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ providerType: 'MECHANIC' });
+      const tx = setupTransaction('QUOTES_RECEIVED', { id: 'q-old', status: 'PENDING', provider: {} });
+      tx.quotation.findUnique.mockResolvedValue({ id: 'q-old', status: 'WITHDRAWN' });
+
+      await service.create('req-1', 'prov-1', { labourCost: 2500, partsCost: 0 } as any);
+
+      expect(tx.quotation.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'q-old' },
+          data: expect.objectContaining({ status: 'PENDING', labourCost: 2500, totalCost: 2500 }),
+        }),
+      );
+      expect(tx.quotation.create).not.toHaveBeenCalled();
+    });
 
     it('maps a duplicate quote unique-constraint error to 409', async () => {
       mockPrisma.serviceRequest.findUnique.mockResolvedValue({
@@ -186,6 +211,8 @@ describe('QuotationsService authorization and state regressions', () => {
           updateMany: jest.fn(),
         },
         quotation: {
+          // A concurrent duplicate: no withdrawn row to reopen, so the create hits the unique index.
+          findUnique: jest.fn().mockResolvedValue(null),
           create: jest.fn().mockRejectedValue(duplicate),
         },
       };

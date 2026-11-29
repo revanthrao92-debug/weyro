@@ -131,6 +131,12 @@ export function DriverBookingScreen() {
       else router.replace('/driver-jobs');
     });
   };
+  // Accepted but not started: the driver can still back out (the customer is told to rebook).
+  const canCancel = ['CONFIRMED', 'DRIVER_EN_ROUTE', 'ARRIVED'].includes(job.status);
+  const cancelTrip = async () => {
+    if (!(await confirmAction('Cancel this trip?', 'The customer will be told to book another driver.', 'Cancel trip'))) return;
+    await run(() => declineJob.mutateAsync({ id: job.id }));
+  };
   const step = nextTripStep(job.status);
   const advance = async () => {
     if (step?.next) return run(() => updateStatus.mutateAsync({ id: job.id, status: step.next! }));
@@ -298,6 +304,16 @@ export function DriverBookingScreen() {
 
           {step && job.status !== 'ARRIVED' ? (
             <Button title={step.title} onPress={() => void advance()} loading={updateStatus.isPending} />
+          ) : null}
+
+          {canCancel ? (
+            <Button
+              title="Cancel trip"
+              variant="secondary"
+              onPress={() => void cancelTrip()}
+              loading={declineJob.isPending}
+              disabled={pending}
+            />
           ) : null}
         </View>
       </ScrollView>

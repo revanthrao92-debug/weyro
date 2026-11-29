@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { Platform as RNPlatform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { apiClient, setAccessToken, setTokenRefresher, setSessionExpiredHandler } from '@/services/api-client';
+import { ApiError, apiClient, isSessionRejected, setAccessToken, setTokenRefresher, setSessionExpiredHandler } from '@/services/api-client';
 import {
   roleMatches,
   roleMismatchMessage,
@@ -63,7 +63,8 @@ export async function performTokenRefresh(): Promise<{
 }> {
   const refreshToken = await tokenStorage.getRefreshToken();
   if (!refreshToken) {
-    throw new Error('No refresh token');
+    // No saved session: treated like a rejected one.
+    throw new ApiError(401, 'No refresh token');
   }
 
   const res = await apiClient<{
@@ -116,13 +117,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       setAccessToken(token);
-      const me = await apiClient<AuthUser>('/auth/me');
+      // A weak signal at start-up must not log anyone out: retry, and only clear the saved login
+      // when the server actually rejects it.
+      let me: AuthUser | null = null;
+      for (let attempt = 0; attempt < 3 && !me; attempt += 1) {
+        try {
+          me = await apiClient<AuthUser>('/auth/me');
+        } catch (error) {
+          if (isSessionRejected(error)) throw error;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
+      if (!me) return; // still unreachable: keep the saved login for the next start
       setUser(me);
 
       // Auto-register push token if stored locally
       await registerStoredPushToken();
     } catch {
-      // Token invalid or expired — clear and stay unauthenticated
+      // The server rejected the saved login: clear it and stay unauthenticated.
       await tokenStorage.clearAll();
       setAccessToken(null);
     } finally {
@@ -266,14 +278,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Module-level registration so the api-client's 401 interceptor can use
   // the same single-flight refresh and force clean logout on failure.
   useEffect(() => {
-    setTokenRefresher(async () => {
-      try {
-        const res = await performTokenRefresh();
-        return res.accessToken;
-      } catch {
-        return null;
-      }
-    });
+    // Errors are NOT swallowed here: the api-client decides whether the failure ends the session
+    // (server rejected it) or not (no network). Returning null for every error meant the
+    // "session expired" step never ran and the user saw endless 401s.
+    setTokenRefresher(async () => (await performTokenRefresh()).accessToken);
   }, []);
 
   useEffect(() => {

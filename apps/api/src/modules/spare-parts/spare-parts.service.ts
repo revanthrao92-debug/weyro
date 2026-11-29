@@ -1008,6 +1008,8 @@ export class SparePartsService {
       };
       return {
         ...dealerView,
+        // The app picks the seller or buyer screen from this, not from the role (BOTH accounts are both).
+        viewer: 'seller' as const,
         customer: {
           firstName: order.customer.firstName,
           lastName: order.customer.lastName,
@@ -1028,6 +1030,7 @@ export class SparePartsService {
       // from the provider/ops context beyond names
       return {
         ...customerView,
+        viewer: 'buyer' as const,
         customer: {
           firstName: order.customer.firstName,
           lastName: order.customer.lastName,

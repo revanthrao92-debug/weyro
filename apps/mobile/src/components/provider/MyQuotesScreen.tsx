@@ -21,7 +21,7 @@ import { quoteTimeText } from '@/utils/quotes';
 import { QuoteComposer } from '@/components/dealer/QuoteComposer';
 import { palette, spacing, typography } from '@/theme';
 import { formatDate, titleize as labelize, quotationStatusTone as statusTone, formatRupees } from '@/utils/format';
-import { notice } from '@/lib/confirm';
+import { confirmAction, notice } from '@/lib/confirm';
 
 const FILTERS = ['ALL', 'PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'];
 
@@ -49,6 +49,12 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   const showFilters = quotes.length > 0 || statusFilter !== 'ALL';
 
   const handleWithdraw = async (id: string) => {
+    const ok = await confirmAction(
+      'Withdraw this quote?',
+      'The customer will no longer see it. You can send a new quote while the request is still open.',
+      'Withdraw',
+    );
+    if (!ok) return;
     try {
       await withdrawQuotation.mutateAsync(id);
       await refetch();

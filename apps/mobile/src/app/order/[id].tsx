@@ -13,7 +13,6 @@ import {
   type FulfillmentStatus,
   type SparePartOrder,
 } from '@/hooks/useParts';
-import { useAuth } from '@/hooks/useAuth';
 import {
   AppHeader,
   BackButton,
@@ -62,10 +61,10 @@ function tone(status: string): StatusTone {
 
 export default function OrderDetailScreen() {
   const router = useRouter();
-  const { role } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: order, isLoading, isError } = useSparePartOrder(id ?? '');
-  const isDealer = role === 'PROVIDER' || role === 'BOTH';
+  // Ownership, not role: a provider can also buy parts, and must then see the buyer's screen.
+  const isDealer = order?.viewer === 'seller';
   const updateFulfillment = useUpdateFulfillment();
   const [carrierName, setCarrierName] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');

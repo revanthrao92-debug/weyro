@@ -68,6 +68,8 @@ export type SparePartOrder = {
   gatewayPaymentId?: string | null;
   paidAt?: string | null;
   createdAt: string;
+  /** Order detail only: whether the signed-in account sold or bought this order. */
+  viewer?: 'seller' | 'buyer';
   /** Joined by the API on dealer/customer order lists */
   sparePart?: {
     id: string;

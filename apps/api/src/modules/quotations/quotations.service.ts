@@ -161,27 +161,30 @@ export class QuotationsService {
           );
         }
 
-        const created = await tx.quotation.create({
-          data: {
-            requestId,
-            providerId,
-            partsCost: parts,
-            labourCost: labour,
-            shippingCost: shipping,
-            totalCost,
-            partCondition: (dto.partCondition as any) || 'OEM',
-            warrantyDays: dto.warrantyDays || 30,
-            etaDescription: timing?.etaDescription ?? dto.etaDescription ?? '',
-            startsAt: timing?.startsAt,
-            durationHours: timing?.durationHours,
-            deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
-            notes: dto.notes,
-            status: 'PENDING',
-          },
-          include: {
-            provider: true,
-          },
+        // One quote per provider per request (unique index). A provider who WITHDREW may quote again
+        // while the request is taking quotes: their old row is reopened with the new terms.
+        const previous = await tx.quotation.findUnique({
+          where: { requestId_providerId: { requestId, providerId } },
+          select: { id: true, status: true },
         });
+        const terms = {
+          partsCost: parts,
+          labourCost: labour,
+          shippingCost: shipping,
+          totalCost,
+          partCondition: (dto.partCondition as any) || 'OEM',
+          warrantyDays: dto.warrantyDays || 30,
+          etaDescription: timing?.etaDescription ?? dto.etaDescription ?? '',
+          startsAt: timing?.startsAt ?? null,
+          durationHours: timing?.durationHours ?? null,
+          deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
+          notes: dto.notes ?? null,
+          status: 'PENDING' as const,
+        };
+        const created =
+          previous?.status === 'WITHDRAWN'
+            ? await tx.quotation.update({ where: { id: previous.id }, data: terms, include: { provider: true } })
+            : await tx.quotation.create({ data: { requestId, providerId, ...terms }, include: { provider: true } });
 
         if (current.status === 'OPEN') {
           await tx.serviceRequest.updateMany({
