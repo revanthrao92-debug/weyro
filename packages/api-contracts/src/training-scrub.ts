@@ -34,14 +34,18 @@ const PAN = /\b[A-Z]{5}\d{4}[A-Z]\b/gi;
  * Bump whenever the cleaning rules change. The nightly dataset task then re-cleans all stored
  * text, replaces older copies and rewrites the affected day files (apps/api tasks/dataset.service.ts).
  */
-export const TRAINING_TEXT_CLEANER_VERSION = 2;
+export const TRAINING_TEXT_CLEANER_VERSION = 3;
 
-export function scrubTrainingText(text: string | null | undefined): string | null {
+/**
+ * `names`: the people and businesses on this record (customer first/last name, business name). We
+ * know them, so they are removed exactly; names typed for anyone else can't be detected reliably.
+ */
+export function scrubTrainingText(text: string | null | undefined, names: (string | null | undefined)[] = []): string | null {
   if (text === null || text === undefined) return null;
   // Order matters: emails, then UPI IDs (which can contain a phone number), then phone numbers
   // (scrubString), and only then 12-digit Aadhaar, PAN and vehicle numbers, so "+919876543210"
   // is removed as a phone number rather than half-matched as an Aadhaar number.
-  const cleaned = scrubString(
+  let cleaned = scrubString(
     text
       .replace(LABELLED_ADDRESS, (_m, label: string) => `${label}: [address]`)
       .replace(EMAIL, '[email]')
@@ -52,5 +56,12 @@ export function scrubTrainingText(text: string | null | undefined): string | nul
     .replace(VEHICLE, '[vehicle-number]')
     .replace(/\s+/g, ' ')
     .trim();
+  // Names last, so emails/UPI IDs that contain a name are already removed whole.
+  for (const name of names) {
+    const n = name?.trim();
+    if (!n || n.length < 3) continue; // "Al" etc. would hit ordinary words
+    const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    cleaned = cleaned.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu'), '[name]');
+  }
   return cleaned || null;
 }

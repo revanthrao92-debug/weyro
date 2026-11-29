@@ -38,6 +38,9 @@ import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { seedRegisterOtp } from './otp-helper';
 import { STORAGE_SERVICE } from '../modules/uploads/interfaces/storage.interface';
+import { PaymentsService } from '../modules/payments/payments.service';
+import { QuotationsService } from '../modules/quotations/quotations.service';
+import { UploadsCleanupService } from '../modules/uploads/uploads-cleanup.service';
 
 jest.setTimeout(120_000);
 
@@ -1343,10 +1346,11 @@ describe('HTTP E2E flows (Postgres)', () => {
     let p: Session;
 
     const makeBooking = async (title: string): Promise<{ bookingId: string; paymentId: string }> => {
-      const created = await http()
-        .post(`${API}/damage-requests`)
-        .set('Authorization', `Bearer ${c.accessToken}`)
-        .send({
+      // Created through the service, not HTTP: this block makes more requests than the
+      // 10-per-minute create limit allows, and that limit is tested elsewhere.
+      const created = await app.get(DamageRequestsService).create(
+        c.profileId,
+        {
           vehicleMake: 'Skoda',
           vehicleModel: 'Kushaq',
           vehicleYear: 2022,
@@ -1359,21 +1363,23 @@ describe('HTTP E2E flows (Postgres)', () => {
           urgency: 'NORMAL',
           mediaUrls: [],
           damagePhotos: [],
-        });
-      expect(created.status).toBe(201);
-      extraRequestIds.push(created.body.id);
+        } as any,
+        c.userId,
+      );
+      extraRequestIds.push(created.id);
       const quote = await http()
-        .post(`${API}/damage-requests/${created.body.id}/quotations`)
+        .post(`${API}/damage-requests/${created.id}/quotations`)
         .set('Authorization', `Bearer ${p.accessToken}`)
         .send({ partsCost: 1000, labourCost: 500, warrantyDays: 30, etaDescription: '1 day' });
       expect(quote.status).toBe(201);
-      const accepted = await http()
-        .post(`${API}/quotations/${quote.body.id}/accept`)
-        .set('Authorization', `Bearer ${c.accessToken}`)
-        .send({});
-      expect(accepted.status).toBe(201);
-      const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId: accepted.body.id } });
-      return { bookingId: accepted.body.id, paymentId: payment.id };
+      // Accepting is rate-limited per minute too; the HTTP accept path is covered by H6 above.
+      const accepted: any = await app.get(QuotationsService).accept(
+        quote.body.id,
+        { sub: c.userId, role: 'CUSTOMER', customerProfileId: c.profileId } as any,
+        {} as any,
+      );
+      const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId: accepted.id } });
+      return { bookingId: accepted.id, paymentId: payment.id };
     };
 
     const setStatus = (session: Session, bookingId: string, body: Record<string, unknown>) =>
@@ -1468,9 +1474,95 @@ describe('HTTP E2E flows (Postgres)', () => {
         });
         const winner = start.status === 200 ? 'IN_PROGRESS' : 'CANCELLED';
         expect(booking.status).toBe(winner);
-        // The linked request tracks the booking: IN_PROGRESS only if the job started.
-        expect(booking.quotation.request.status).toBe(winner === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'ACCEPTED');
+        // The linked request tracks the booking: started -> IN_PROGRESS, cancelled -> CANCELLED.
+        expect(booking.quotation.request.status).toBe(winner);
       }
+    });
+
+    it('hardening: cancelling a booking cancels its request; the request itself cannot be cancelled while booked', async () => {
+      const { bookingId } = await makeBooking('Hardening cancel moves request');
+      extraBookingIds.push(bookingId);
+      const { requestId } = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+
+      const direct = await http()
+        .post(`${API}/damage-requests/${requestId}/cancel`)
+        .set('Authorization', `Bearer ${c.accessToken}`)
+        .send({});
+      expect(direct.status).toBe(409);
+      expect(direct.body.message).toMatch(/Cancel the booking instead/);
+
+      expect((await setStatus(c, bookingId, { status: 'CANCELLED' })).status).toBe(200);
+      expect((await prisma.serviceRequest.findUniqueOrThrow({ where: { id: requestId! } })).status).toBe('CANCELLED');
+    });
+
+    it('hardening: a payment captured after the booking was cancelled is refunded once', async () => {
+      const { bookingId, paymentId } = await makeBooking('Hardening paid after cancel');
+      extraBookingIds.push(bookingId);
+      expect((await setStatus(c, bookingId, { status: 'CANCELLED' })).status).toBe(200);
+      // The checkout page was still open: the money lands after the cancellation.
+      await prisma.payment.update({ where: { id: paymentId }, data: { status: 'CAPTURED', gatewayPaymentId: 'pay_late_1' } });
+
+      const payments = app.get(PaymentsService);
+      expect(await payments.refundIfBookingCancelled()).toBeGreaterThanOrEqual(1);
+      const refunds = await prisma.refund.findMany({ where: { paymentId } });
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].reason).toBe('paid_after_cancel');
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe('REFUNDED');
+
+      // Never twice.
+      await payments.refundIfBookingCancelled(paymentId);
+      expect(await prisma.refund.count({ where: { paymentId } })).toBe(1);
+    });
+
+    it('hardening: two Pay taps at once on a booking without a payment row create exactly one payment', async () => {
+      const { bookingId, paymentId } = await makeBooking('Hardening one payment');
+      extraBookingIds.push(bookingId);
+      // A booking from before payments were created on accept.
+      await prisma.payment.delete({ where: { id: paymentId } });
+
+      const pay = () =>
+        http()
+          .post(`${API}/payments/create-order`)
+          .set('Authorization', `Bearer ${c.accessToken}`)
+          .send({ bookingId });
+      const [a, b] = await Promise.all([pay(), pay()]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(await prisma.payment.count({ where: { bookingId } })).toBe(1);
+      expect(a.body.orderId).toBe(b.body.orderId);
+    });
+
+    it('hardening: two "Message" taps at once open one chat, not two', async () => {
+      const open = () =>
+        http()
+          .post(`${API}/chat/threads`)
+          .set('Authorization', `Bearer ${c.accessToken}`)
+          .send({ providerId: p.profileId });
+      const results = await Promise.all([open(), open(), open()]);
+      expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+      expect(new Set(results.map((r) => r.body.id)).size).toBe(1);
+      expect(
+        await prisma.thread.count({ where: { customerId: c.profileId, providerId: p.profileId, requestId: null } }),
+      ).toBe(1);
+    });
+
+    it('hardening: a raw upload is deleted by the hourly cleanup a day later', async () => {
+      const presign = await http()
+        .get(`${API}/uploads/presigned-url`)
+        .query({ filename: 'abandoned.png', contentType: 'image/png', folder: 'damage-requests', fileSize: PNG.length })
+        .set('Authorization', `Bearer ${c.accessToken}`);
+      expect(presign.status).toBe(200);
+      const key = presign.body.key as string;
+      const storage = app.get(STORAGE_SERVICE) as any;
+      await storage.receiveLocalUpload(key, PNG); // uploaded, never finalised
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(1);
+
+      const cleanup = app.get(UploadsCleanupService);
+      await cleanup.cleanupUnfinalized(new Date()); // too fresh: kept
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(1);
+
+      await cleanup.cleanupUnfinalized(new Date(Date.now() + 25 * 3_600_000));
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(0);
+      await expect(storage.readLocalFile(key)).rejects.toThrow();
     });
 
     it('an admin can override an unpaid completion only with a reason, and it is audit-logged', async () => {

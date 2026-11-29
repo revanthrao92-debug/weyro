@@ -17,7 +17,10 @@ const TEXT_WINDOW_MS = 26 * 3_600_000;
 const MAX_DAYS_PER_RUN = 60;
 const CHUNK = 500;
 
-type TextRow = { ref: string; field: string; text: string | null; data?: Record<string, unknown> };
+/** `names`: the people and business on the record, removed from the text by the cleaner. */
+type TextRow = { ref: string; field: string; text: string | null; names?: (string | null)[]; data?: Record<string, unknown> };
+const PERSON = { select: { firstName: true, lastName: true } } as const;
+const person = (p?: { firstName: string | null; lastName: string | null } | null) => [p?.firstName ?? null, p?.lastName ?? null];
 type Recorded = { text: string; v: unknown; ids: string[]; days: Set<string> };
 const V = TRAINING_TEXT_CLEANER_VERSION;
 type EntityType = 'Request' | 'Quote' | 'Job' | 'DriverTrip' | 'Review';
@@ -50,7 +53,7 @@ export class DatasetService {
     @Inject(STORAGE_SERVICE) private readonly storage: StorageService,
   ) {}
 
-  // 02:30 India time, after the day is over.
+  // 03:00 India time (21:30 UTC), after the day is over.
   @Cron('30 21 * * *', { timeZone: 'UTC' })
   async nightly() {
     if (!(await this.advisoryLock.tryLock(LOCK))) return;
@@ -82,20 +85,29 @@ export class DatasetService {
       [
         'Request',
         async () =>
-          (await this.prisma.serviceRequest.findMany({ where: recent, select: { ref: true, title: true, description: true } })).flatMap(
-            (r) => [
-              { ref: r.ref, field: 'title', text: r.title },
-              { ref: r.ref, field: 'description', text: r.description },
-            ],
-          ),
+          (
+            await this.prisma.serviceRequest.findMany({
+              where: recent,
+              select: { ref: true, title: true, description: true, customer: PERSON },
+            })
+          ).flatMap((r) => [
+            { ref: r.ref, field: 'title', text: r.title, names: person(r.customer) },
+            { ref: r.ref, field: 'description', text: r.description, names: person(r.customer) },
+          ]),
       ],
       [
         'Quote',
         async () =>
-          (await this.prisma.quotation.findMany({ where: recent, select: { ref: true, notes: true } })).map((q) => ({
+          (
+            await this.prisma.quotation.findMany({
+              where: recent,
+              select: { ref: true, notes: true, provider: { select: { businessName: true } }, request: { select: { customer: PERSON } } },
+            })
+          ).map((q) => ({
             ref: q.ref,
             field: 'notes',
             text: q.notes,
+            names: [q.provider?.businessName ?? null, ...person(q.request?.customer)],
           })),
       ],
       [
@@ -105,9 +117,14 @@ export class DatasetService {
           (
             await this.prisma.booking.findMany({
               where: { ...recent, quotation: { request: { category: { not: 'SPARE_PART' } } } },
-              select: { ref: true, completionNotes: true },
+              select: { ref: true, completionNotes: true, customer: PERSON, provider: { select: { businessName: true } } },
             })
-          ).map((b) => ({ ref: b.ref, field: 'completionNotes', text: b.completionNotes })),
+          ).map((b) => ({
+            ref: b.ref,
+            field: 'completionNotes',
+            text: b.completionNotes,
+            names: [b.provider?.businessName ?? null, ...person(b.customer)],
+          })),
       ],
       [
         'Review',
@@ -115,17 +132,35 @@ export class DatasetService {
           (
             await this.prisma.review.findMany({
               where: recent,
-              select: { comment: true, rating: true, booking: { select: { ref: true } } },
+              select: {
+                comment: true,
+                rating: true,
+                booking: { select: { ref: true } },
+                customer: PERSON,
+                provider: { select: { businessName: true } },
+              },
             })
-          ).map((r) => ({ ref: r.booking.ref, field: 'review', text: r.comment, data: { rating: r.rating } })),
+          ).map((r) => ({
+            ref: r.booking.ref,
+            field: 'review',
+            text: r.comment,
+            names: [r.provider?.businessName ?? null, ...person(r.customer)],
+            data: { rating: r.rating },
+          })),
       ],
       [
         'DriverTrip',
         async () =>
-          (await this.prisma.driverBooking.findMany({ where: recent, select: { ref: true, cancellationReason: true } })).map((t) => ({
+          (
+            await this.prisma.driverBooking.findMany({
+              where: recent,
+              select: { ref: true, cancellationReason: true, customer: PERSON, driver: { select: { businessName: true } } },
+            })
+          ).map((t) => ({
             ref: t.ref,
             field: 'cancellationReason',
             text: t.cancellationReason,
+            names: [t.driver?.businessName ?? null, ...person(t.customer)],
           })),
       ],
     ];
@@ -134,7 +169,7 @@ export class DatasetService {
     const staleDays = new Set<string>();
     for (const [entityType, load] of sources) {
       const rows = (await load())
-        .map((row) => ({ ...row, text: scrubTrainingText(row.text) }))
+        .map(({ names, ...row }) => ({ ...row, text: scrubTrainingText(row.text, names) }))
         .filter((row): row is TextRow & { text: string } => Boolean(row.text));
       for (let i = 0; i < rows.length; i += CHUNK) {
         const chunk = rows.slice(i, i + CHUNK);

@@ -297,6 +297,15 @@ export class BookingsService {
 
       }
 
+      // A cancelled booking cancels its request too; otherwise it stays "Accepted" forever and the
+      // customer can't move on (the other quotes were rejected on accept).
+      if (newStatus === 'CANCELLED' && booking.quotation?.request) {
+        const request = booking.quotation.request;
+        if (request.status === 'ACCEPTED' || request.status === 'IN_PROGRESS') {
+          validateServiceRequestTransition(request.status, 'CANCELLED', 'SYSTEM');
+          await this.moveRequest(tx, request.id, request.status, 'CANCELLED');
+        }
+      }
       // Public "jobs completed" count on provider profiles. completedAt is only
       // unset on the first completion, so DISPUTED -> COMPLETED doesn't recount.
       // shortcut: a completed job later cancelled via DISPUTED stays counted; decrement there if admins start doing that.

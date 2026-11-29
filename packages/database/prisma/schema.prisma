@@ -806,6 +806,17 @@ model AuditLog {
 
 /// H4: every object that passed POST /uploads/finalize. Media references sent to
 /// the API are only accepted when the key is owned by the caller AND listed here.
+/// Every presigned upload key. The raw key is never used after finalize (the clean copy gets its own
+/// key), so the hourly cleanup deletes the stored object and the row after 24 h: abandoned uploads and
+/// raw files re-sent with a still-valid link both carry the original GPS/EXIF data.
+model PendingUpload {
+  key       String   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("pending_uploads")
+}
+
 model UploadedObject {
   id          String   @id @default(uuid())
   ownerId     String

@@ -29,6 +29,7 @@ describe('ChatService', () => {
         findUnique: jest.fn(),
       },
       $transaction: jest.fn((callback) => callback(mockPrisma)),
+      $executeRaw: jest.fn().mockResolvedValue(1),
     };
 
     mockNotifications = {

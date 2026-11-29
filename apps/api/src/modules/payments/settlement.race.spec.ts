@@ -26,6 +26,8 @@ type Harness = {
 function makeHarness(): Harness {
   const prisma: any = {
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -174,6 +176,8 @@ describe('STEP 1 — race matrix (booking payments)', () => {
       return cb({
         ...h.prisma,
         payment: {
+          // paid-after-cancel refund check: nothing to refund by default
+          findMany: jest.fn().mockResolvedValue([]),
           ...h.prisma.payment,
           updateMany: jest
             .fn()

@@ -312,6 +312,11 @@ export class DamageRequestsService {
       );
     }
 
+    // A request with a booking is cancelled through the booking (which also refunds and tells the
+    // business); cancelling only the request would leave the booking running.
+    if (request.status === "ACCEPTED" || request.status === "IN_PROGRESS") {
+      throw new ConflictException("This request has a booking. Cancel the booking instead.");
+    }
     validateServiceRequestTransition(request.status, "CANCELLED", user.role);
 
     // M2: compare-and-set — if the request was accepted (or cancelled) while we

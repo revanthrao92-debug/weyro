@@ -28,7 +28,10 @@ export const SERVICE_REQUEST_TRANSITIONS: TransitionRule<ServiceRequestStatus>[]
   { from: 'QUOTES_RECEIVED', to: 'EXPIRED', allowedActors: ['SYSTEM', 'ADMIN'] },
   { from: 'ACCEPTED', to: 'IN_PROGRESS', allowedActors: ['PROVIDER', 'BOTH', 'SYSTEM', 'ADMIN'] },
   { from: 'IN_PROGRESS', to: 'COMPLETED', allowedActors: ['PROVIDER', 'BOTH', 'SYSTEM', 'ADMIN'] },
-  { from: 'IN_PROGRESS', to: 'CANCELLED', allowedActors: ['ADMIN'] },
+  { from: 'IN_PROGRESS', to: 'CANCELLED', allowedActors: ['SYSTEM', 'ADMIN'] },
+  // Only as a consequence of the booking being cancelled (bookings.service), never by hand:
+  // cancelling the request directly would leave its booking active.
+  { from: 'ACCEPTED', to: 'CANCELLED', allowedActors: ['SYSTEM'] },
 ];
 
 export function validateServiceRequestTransition(

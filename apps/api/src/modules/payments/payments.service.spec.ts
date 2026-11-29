@@ -16,6 +16,8 @@ describe('PaymentsService', () => {
         findUnique: jest.fn(),
       },
       payment: {
+        // paid-after-cancel refund check: nothing to refund by default
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
         findUnique: jest.fn(),

@@ -64,37 +64,28 @@ export class ChatService {
       }
     }
 
-    const existing = await this.prisma.thread.findFirst({
-      where: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId || null,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
+    const include = { customer: true, provider: true, request: true } as const;
+    const requestId = dto.requestId || null;
+    const thread = await this.prisma.$transaction(async (tx) => {
+      // The unique index can't stop duplicates when requestId is empty (Postgres treats NULLs as
+      // all different), so two quick taps could open two chats. A per-pair lock makes the second
+      // caller wait and then find the first one's thread.
+      const pair = `thread:${customerId}:${dto.providerId}:${requestId ?? ''}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pair}))`;
+      const existing = await tx.thread.findFirst({
+        where: { customerId, providerId: dto.providerId, requestId },
+        include,
+      });
+      return (
+        existing ??
+        tx.thread.create({
+          data: { customerId, providerId: dto.providerId, requestId },
+          include,
+        })
+      );
     });
 
-    if (existing) {
-      return this.shapeThread(existing);
-    }
-
-    const created = await this.prisma.thread.create({
-      data: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
-    });
-
-    return this.shapeThread(created);
+    return this.shapeThread(thread);
   }
 
   /** Never expose the other party's phone/address/KYC through chat. */

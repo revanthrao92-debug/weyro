@@ -46,6 +46,19 @@ describe('scrubTrainingText (AI-training text cleaner)', () => {
     }
   });
 
+  it("removes the record's own people and business names, whole words only, case-insensitive", () => {
+    const names = ['Rohan', 'Sharma', 'Apex Auto Spares', null, 'Al'];
+    expect(scrubTrainingText('Rohan Sharma here, Apex  auto spares did a great job', names)).toBe(
+      '[name] [name] here, [name] did a great job',
+    );
+    // Inside other words, and names under 3 letters, are left alone.
+    expect(scrubTrainingText('Rohanpur alloy wheel', names)).toBe('Rohanpur alloy wheel');
+    // An email containing the name is removed whole, not half-replaced.
+    expect(scrubTrainingText('mail rohan.sharma@gmail.com', names)).toBe('mail [email]');
+    // Regex characters in a business name are matched literally.
+    expect(scrubTrainingText('Thanks A+ Motors (HYD)', ['A+ Motors (HYD)'])).toBe('Thanks [name]');
+  });
+
   it('empty or missing text stays empty', () => {
     expect(scrubTrainingText('   ')).toBeNull();
     expect(scrubTrainingText(null)).toBeNull();

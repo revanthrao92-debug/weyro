@@ -79,7 +79,9 @@ CONFIRMED → PROVIDER_EN_ROUTE / IN_PROGRESS / CANCELLED; EN_ROUTE → IN_PROGR
 or admin); IN_PROGRESS → COMPLETED (business) or DISPUTED (customer); DISPUTED is settled only by
 admin. **Payment gate: `PAYMENT_REQUIRED_BEFORE = 'IN_PROGRESS'`**: work can't start until the
 payment is CAPTURED (admin may override with an audited reason). Cancelling a paid booking starts a
-refund. Every write is compare-and-set on the status it read. Completing increments the business's
+refund. **Cancelling a booking also cancels its request** (otherwise it stays "Accepted" forever); a
+request with a booking can't be cancelled directly (409 "Cancel the booking instead"). Every write is
+compare-and-set on the status it read. Completing increments the business's
 `completedJobs`. The customer can review a completed booking once (`Review.bookingId` is unique).
 
 ### 4.3 Payments (Razorpay)
@@ -92,6 +94,11 @@ refund. Every write is compare-and-set on the status it read. Completing increme
   back to CAPTURED if the refund fails); CAPTURED → RELEASED (admin payout).
 - **One refund path:** `payments.refundCapturedBookingPayment` (cancellation and admin refund both).
   It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook or the reconcile job.
+- **One payment row per booking:** created on accept; `createOrder` only creates one for older
+  bookings, under a row lock on the booking. Verify uses the row that owns the gateway order.
+- **Paid after cancel:** a payment captured after its booking was cancelled (checkout page left open)
+  is refunded once (`refundIfBookingCancelled`): after verify, after the webhook, and every minute by
+  the reconcile job. Payments with a failed refund attempt are left for support (never retried).
 - **Reconcile job** (`payment-reconcile`, every minute, advisory lock) fixes payments whose webhook
   never arrived, including parts orders.
 - Locally `PAYMENT_GATEWAY=mock` (start.sh): the page shows "Simulate successful payment". The
@@ -117,14 +124,18 @@ refund. Every write is compare-and-set on the status it read. Completing increme
   can cancel while REQUESTED or CONFIRMED. No payment flow yet.
 
 ### 4.6 Chat, notifications, uploads, login
-- **Chat:** a customer opens a thread with a business (optionally tied to a request). REST plus the
+- **Chat:** a customer opens a thread with a business (optionally tied to a request). One thread
+  per customer + business + request, even for quick double taps (per-pair advisory lock; the unique
+  index alone lets NULL requestIds repeat). REST plus the
   `/chat` socket; rooms `thread_<id>`; participants only. Contact details are never shown in chat.
 - **Notifications:** business code writes outbox rows in the same transaction as the change; the
   outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) turns each into an
   in-app row (id = outbox id, so retries don't duplicate) plus Expo push. Deleted/inactive users are
   skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
 - **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
-  strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. The
+  strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
+  presigned key is recorded in `pending_uploads`; the hourly cleanup deletes the raw object a day
+  later (abandoned uploads, or a raw file re-sent with a still-valid link). The
   database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
 - **Login:** sign-up needs a phone OTP (`register` purpose). Password login only works for an
@@ -147,8 +158,11 @@ daily counter, and a Damm check digit. Assigned by a database trigger (`ref_coun
 formula is in `packages/api-contracts/src/ref.ts`. Admins find any record with `GET /admin/lookup`.
 
 ### 4.9 Scheduled jobs (`modules/tasks`, `uploads`)
-Outbox drain every 10 s; expiry every minute; payment reconcile every minute; upload cleanup hourly;
-anonymised dataset export nightly (03:00 IST). All are safe on several servers (locks or
+Outbox drain every 10 s; expiry every minute; payment reconcile (plus the paid-after-cancel refund
+sweep) every minute; raw-upload cleanup hourly; anonymised dataset export nightly (03:00 IST). The
+export scrubs phones, emails, UPI, ID and vehicle numbers, labelled addresses, and the record's own
+people and business names (cleaner v3). Names of anyone else and unlabelled addresses typed in free
+text are not detected. All are safe on several servers (locks or
 compare-and-set).
 
 ## 5. Data model (`packages/database/prisma/schema.prisma`)
@@ -156,7 +170,7 @@ User → CustomerProfile (vehicles, saved addresses, requests, bookings, orders,
 ProviderProfile (location, radius, verification, rating, `completedJobs`, `isAvailable`,
 DriverProfile + availability). ServiceRequest → RequestMedia, Quotation → Booking → Payment → Refund,
 Review. SparePart → SparePartOrder. DriverBooking. Thread → Message. Notification, PushToken,
-OutboxEvent, AuditLog, Event (activity history), UploadedObject, OTP/OtpSend, IdempotencyKey,
+OutboxEvent, AuditLog, Event (activity history), UploadedObject, PendingUpload, OTP/OtpSend, IdempotencyKey,
 RefreshToken, WebhookEvent, JobLock, RefCounter.
 - `location` / `dropoffLocation` are **generated by the database** from latitude/longitude. Never
   write them. GiST indexes are modelled in the schema, so `migrate diff` is clean.

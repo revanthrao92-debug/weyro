@@ -51,13 +51,16 @@ export class UploadsController {
     @Query(new ZodValidationPipe(presignedUrlQuerySchema))
     query: PresignedUrlQueryDto,
   ) {
-    return this.storageService.getPresignedUploadUrl({
+    const presigned = await this.storageService.getPresignedUploadUrl({
       filename: query.filename,
       contentType: query.contentType,
       folder: query.folder,
       fileSize: query.fileSize,
       ownerId: user.sub,
     });
+    // The raw key is deleted by the hourly cleanup a day later (see UploadsCleanupService).
+    await this.prisma.pendingUpload.create({ data: { key: presigned.key } });
+    return presigned;
   }
 
   @Throttle({ default: { limit: 20, ttl: 60000 } })

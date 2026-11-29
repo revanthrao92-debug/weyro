@@ -22,6 +22,8 @@ const basePaymentRecord = {
 function makeService(remoteOverride: Partial<GatewayPaymentInfo> = {}) {
   const mockPrisma: any = {
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
       findUnique: jest.fn(),
@@ -35,6 +37,8 @@ function makeService(remoteOverride: Partial<GatewayPaymentInfo> = {}) {
     // No refunds unless a test seeds one (release now refuses partial refunds).
     refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),

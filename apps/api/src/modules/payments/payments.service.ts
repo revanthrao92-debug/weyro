@@ -66,15 +66,27 @@ export class PaymentsService {
 
     let payment = booking.payments?.[0];
     if (!payment) {
-      // Create payment record if it does not exist
-      payment = await this.prisma.payment.create({
-        data: {
-          bookingId: booking.id,
-          amount: booking.quotation.totalCost,
-          currency: 'INR',
-          status: 'PENDING',
-          method: 'UPI',
-        },
+      // Two Pay attempts at once (two devices, a retry) must not create two payment rows: the
+      // second would hold a different gateway order, and paying the other one leaves the job stuck.
+      // Locking the booking row makes the second caller wait, then reuse the first one's row.
+      payment = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "bookings" WHERE "id" = ${booking.id} FOR UPDATE`;
+        const existing = await tx.payment.findFirst({
+          where: { bookingId: booking.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        return (
+          existing ??
+          tx.payment.create({
+            data: {
+              bookingId: booking.id,
+              amount: booking.quotation.totalCost,
+              currency: 'INR',
+              status: 'PENDING',
+              method: 'UPI',
+            },
+          })
+        );
       });
     }
 
@@ -157,7 +169,8 @@ export class PaymentsService {
       throw new ForbiddenException('Only the booking customer can verify payment');
     }
 
-    const payment = booking.payments?.[0];
+    const payment =
+      booking.payments?.find((p) => p.gatewayOrderId === dto.orderId) ?? booking.payments?.[0];
     if (!payment) {
       throw new NotFoundException(`Payment record for booking ${dto.bookingId} not found`);
     }
@@ -226,6 +239,11 @@ export class PaymentsService {
         gatewayOrderId: dto.orderId,
       }),
     );
+    if (await this.refundIfBookingCancelled(payment.id)) {
+      throw new ConflictException(
+        'This booking was cancelled before the payment finished, so your money is being refunded.',
+      );
+    }
 
     if (!settleResult.applied) {
       const settledRow = await this.prisma.payment.findUniqueOrThrow({
@@ -380,6 +398,7 @@ export class PaymentsService {
             );
             if (settled.applied) {
               this.logger.log(`Payment ${payment.id} transitioned to CAPTURED via webhook`);
+              await this.refundIfBookingCancelled(payment.id);
             } else {
               this.logger.warn(
                 `Webhook ${eventId}: payment ${payment.id} already transitioned concurrently — skipping capture`,
@@ -505,6 +524,31 @@ export class PaymentsService {
     }
 
     return { status: 'processed', eventId, eventType };
+  }
+
+  /**
+   * A payment can be captured after its booking was cancelled (the checkout page was still open,
+   * or the webhook arrived late). Refund those, once: only payments that never had a refund
+   * attempt, so a refund that failed stays with support instead of being retried forever.
+   * Called after every settlement and by the reconcile job. Returns how many it refunded.
+   */
+  async refundIfBookingCancelled(paymentId?: string): Promise<number> {
+    const rows = await this.prisma.payment.findMany({
+      where: {
+        ...(paymentId ? { id: paymentId } : {}),
+        status: 'CAPTURED',
+        deletedAt: null,
+        refunds: { none: {} },
+        booking: { status: 'CANCELLED' },
+      },
+      select: { id: true },
+      take: 20,
+    });
+    for (const row of rows) {
+      this.logger.warn(`Payment ${row.id} was captured after its booking was cancelled: refunding`);
+      await this.refundCapturedBookingPayment(row.id, { reason: 'paid_after_cancel' });
+    }
+    return rows.length;
   }
 
   /**

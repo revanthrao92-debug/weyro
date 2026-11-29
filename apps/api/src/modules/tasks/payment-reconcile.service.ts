@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { PaymentsService } from '../payments/payments.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { env } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -38,6 +39,8 @@ export class PaymentReconcileService {
     // Gateway is optional so tests can run with mock rows.
     @Inject(PAYMENT_GATEWAY)
     private readonly paymentGateway?: PaymentGateway,
+    @Optional()
+    private readonly payments?: PaymentsService,
   ) {}
 
   private gateway(): {
@@ -125,6 +128,10 @@ export class PaymentReconcileService {
       }
 
       await this.reconcileSparePartOrders(cutoff, batchSize);
+      // Paid after the booking was cancelled (any path): refund it.
+      await this.payments
+        ?.refundIfBookingCancelled()
+        .catch((err: any) => this.logger.error(`Paid-after-cancel refund sweep errored: ${err?.message ?? err}`));
     } finally {
       await this.advisoryLock.release(ACTION);
     }
