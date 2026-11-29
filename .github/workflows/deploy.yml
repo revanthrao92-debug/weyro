@@ -4,6 +4,9 @@
 #   "aws-production" GitHub environment.
 # - Staging: run by hand from the Actions tab, from any branch.
 # - Off until the repository variable AWS_DEPLOY_ENABLED is "true" (set once AWS is ready).
+# - Production additionally needs AWS_PRODUCTION_LIVE = "true", set only in the switch-over step
+#   (docs/DEPLOY_AWS.md §6) at the same time Railway stops deploying. Until then Railway is the one
+#   live production: two live targets would each migrate and write a different database.
 #
 # Each deploy: build the image → push it to ECR (tag = commit) → `cdk deploy` with that tag.
 # The new tasks run database migrations, then start; ECS keeps the old version serving and
@@ -36,7 +39,8 @@ jobs:
   deploy:
     if: >-
       vars.AWS_DEPLOY_ENABLED == 'true' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') &&
+      ((github.event.inputs.environment || 'production') != 'production' || vars.AWS_PRODUCTION_LIVE == 'true')
     name: Deploy to ${{ github.event.inputs.environment || 'production' }}
     runs-on: ubuntu-latest
     environment: aws-${{ github.event.inputs.environment || 'production' }}

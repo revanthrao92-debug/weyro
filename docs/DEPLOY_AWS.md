@@ -71,7 +71,7 @@ Confirm the SNS and budget emails AWS sends. Then:
    - The API refuses to start in production mode without them; empty values are ignored at start-up.
    - **Then:** ECS → `weyro-staging` → service → **Update → Force new deployment**.
 5. **Point a staging app build at it.** Use the `ApiUrl` stack output (`https://<id>.cloudfront.net/api/v1`) as `EXPO_PUBLIC_API_URL` in the `staging` profile of `apps/mobile/eas.json`.
-6. **Production:** repeat steps 3–5 with `production`. Use **live** Razorpay keys only when payments are switched on for real.
+6. **Production:** only as part of the switch-over in §6, never while Railway is still live. Use **live** Razorpay keys only when payments are switched on for real.
 
 ## 2. Everyday deploys
 
@@ -115,7 +115,24 @@ Confirm the SNS and budget emails AWS sends. Then:
 3. **Load test** against staging (see the plan in the project notes).
 4. **Privacy policy:** mention the anonymised activity history (docs/DATA.md).
 
-## 6. Switching off the old providers (owner, after production on AWS is verified)
+## 6. Switch-over: one live production at a time (owner)
+
+Railway is the live production until this section is done. AWS production deploys stay blocked until
+`AWS_PRODUCTION_LIVE=true`, so the two can never both deploy `main` and migrate different databases.
+Do these in order, in one sitting:
+
+1. **Staging on AWS verified** (§1 steps 3–5), with a staging app build tested end to end.
+2. **Stop Railway deploying:** Railway → `weyro-api` → Settings → turn off automatic deploys from GitHub.
+   Railway keeps serving the current version.
+3. **GitHub → Variables:** set `AWS_PRODUCTION_LIVE=true`, then Actions → "Deploy to AWS" → Run workflow →
+   `production` (§1 steps 3–4 with `production`).
+4. **Data:** production holds test data only today. If real data exists by then, copy it from Supabase
+   into the AWS database before step 5 (`pg_dump` / `pg_restore`), with the app paused.
+5. **Point the production app build at AWS** (`apps/mobile/eas.json`, `production` and `preview`
+   profiles) and publish it. Check `/api/v1/ready` on the new address.
+6. Only after a few days on AWS, switch off the old providers below.
+
+### Switching off the old providers
 
 1. **Supabase:**
    - production has test data only;
