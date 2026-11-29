@@ -183,7 +183,13 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - Payment UI is a hosted Razorpay page, not the native SDK.
 - Maps: Mapbox now, Google Maps before launch. All map code goes through `apps/mobile/src/maps`.
 - UI: open "lined rows" style, no rounded boxes; status tags are coloured text only. The Home top
-  photo is the user's car-parts picture shown clean (no dark shade), text below it.
+  photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
+- Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
+  floats on a soft radial "studio light" (no hard edges). Repair/Spare parts/Roadside = transparent
+  cut-outs of the hero picture; Car service (oil can) and Towing (stickers painted out) = free
+  Unsplash photos, subject lifted out; Driver Go = drawn illustration in the theme accent colour
+  (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
+  Open issue: the hero picture still shows Toyota logos; replace before launch.
 - Suspension rule: §4.7.
 - Hosting: **AWS Mumbai only**. Railway is the live production until the switch-over in
   `docs/DEPLOY_AWS.md` §6; the AWS production deploy needs `AWS_PRODUCTION_LIVE=true`. The user asked

@@ -18,6 +18,57 @@ export function requestTone(status: string): StatusTone {
 
 
 export const HERO_IMAGE = require('../../../../assets/images/hero-primary.jpg');
+/** The hero picture's own size (keeps its shape on every screen). */
+export const HERO_SIZE = { width: 1672, height: 941 };
+
+/**
+ * The six Home tiles ("What do you need?"). Repair, Spare parts and Roadside are parts of the hero
+ * picture; Car service and Towing are free Unsplash photos (licence allows commercial use, no credit
+ * needed), subject lifted out, logos removed. Driver Go is an illustration in the highlight colour.
+ */
+export type HomeService = { label: string; detail: string; go: string; urgent?: boolean } & (
+  | { image: number; illustration?: never }
+  | { illustration: 'driver'; image?: never }
+);
+export const SERVICES: HomeService[] = [
+  {
+    label: 'Repair',
+    detail: 'Engine, dents',
+    go: '/requests/create?category=REPAIR',
+    image: require('../../../../assets/images/service-repair.webp'),
+  },
+  {
+    label: 'Car service',
+    detail: 'Oil, filters, AC',
+    go: '/requests/create?category=MAINTENANCE',
+    image: require('../../../../assets/images/service-car-service.webp'),
+  },
+  {
+    label: 'Spare parts',
+    detail: 'Genuine, used',
+    go: '/shop',
+    image: require('../../../../assets/images/service-parts.webp'),
+  },
+  {
+    label: 'Towing',
+    detail: 'Flatbed, crane',
+    go: '/requests/create?category=TOWING',
+    image: require('../../../../assets/images/service-towing.webp'),
+  },
+  {
+    label: 'Roadside SOS',
+    detail: 'Battery, tyre, fuel',
+    go: '/sos',
+    urgent: true,
+    image: require('../../../../assets/images/service-roadside.webp'),
+  },
+  {
+    label: 'Driver Go',
+    detail: 'Hire a driver',
+    go: '/driver-go',
+    illustration: 'driver',
+  },
+];
 // Workshop band: Unsplash (photo-1615906655593-ad0386982a0f), cropped + graded
 // locally; Unsplash license allows commercial use without attribution.
 

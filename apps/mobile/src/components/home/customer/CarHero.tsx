@@ -12,10 +12,10 @@ import { PressableScale } from '@/components/ui';
 import { haptics } from '@/lib/haptics';
 import { palette, radii, spacing, typography, displayFamily } from '@/theme';
 import type { Vehicle } from '@/hooks/useProfile';
-import { HERO_IMAGE } from './shared';
+import { HERO_IMAGE, HERO_SIZE } from './shared';
 
-// The top image keeps its own shape (1672 x 941) on every screen, so nothing is cropped; capped for wide windows.
-const HERO_RATIO = 941 / 1672;
+// The top image keeps its own shape on every screen, so nothing is cropped; capped for wide windows.
+const HERO_RATIO = HERO_SIZE.height / HERO_SIZE.width;
 const HERO_MAX_HEIGHT = 420;
 
 /**
@@ -42,16 +42,18 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
     <View style={styles.wrap}>
       <View style={[styles.photo, { height }]}>
         <Animated.View style={[StyleSheet.absoluteFill, image]}>
-          <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" />
+          {/* contain: the whole picture on every screen, centred on its own studio white. */}
+          <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="contain" accessible={false} />
         </Animated.View>
-        <View style={[StyleSheet.absoluteFill, styles.scrim]} />
-        <View style={styles.text}>
-          <Text style={styles.kicker}>{vehicle ? 'Your car' : 'Add your car to get started'}</Text>
-          <Text style={styles.name} numberOfLines={1}>
-            {vehicle ? `${vehicle.make} ${vehicle.model}` : 'Your vehicle'}
-          </Text>
-          {vehicle ? <Text style={styles.plate}>{vehicle.registrationNumber}</Text> : null}
-        </View>
+      </View>
+
+      {/* Below the photo, not on it: no shade needed, so the picture shows every detail. */}
+      <View>
+        <Text style={styles.kicker}>{vehicle ? 'Your car' : 'Add your car to get started'}</Text>
+        <Text style={styles.name} numberOfLines={1}>
+          {vehicle ? `${vehicle.make} ${vehicle.model}` : 'Your vehicle'}
+        </Text>
+        {vehicle ? <Text style={styles.plate}>{vehicle.registrationNumber}</Text> : null}
       </View>
 
       <PressableScale
@@ -88,12 +90,11 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
 const styles = StyleSheet.create({
   wrap: { marginHorizontal: spacing.lg, gap: spacing.md },
   // Edge to edge (cancels the side margin), square corners.
-  photo: { marginHorizontal: -spacing.lg, overflow: 'hidden', backgroundColor: palette.surfaceAlt },
-  scrim: { backgroundColor: palette.scrim },
-  text: { flex: 1, justifyContent: 'flex-end', padding: spacing.lg },
-  kicker: { ...typography.captionMedium, color: palette.onPhotoMuted },
-  name: { fontFamily: displayFamily, fontSize: 28, lineHeight: 34, color: palette.onPhoto, marginTop: 2 },
-  plate: { ...typography.caption, color: palette.onPhotoMuted, letterSpacing: 1, marginTop: 2 },
+  // Studio white in both themes: the picture's own background, so wide screens show no seams.
+  photo: { marginHorizontal: -spacing.lg, overflow: 'hidden', backgroundColor: '#FFFFFF' },
+  kicker: { ...typography.captionMedium, color: palette.textMuted },
+  name: { fontFamily: displayFamily, fontSize: 28, lineHeight: 34, color: palette.textPrimary, marginTop: 2 },
+  plate: { ...typography.caption, color: palette.textMuted, letterSpacing: 1, marginTop: 2 },
   location: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
   locationText: { ...typography.caption, color: palette.textSecondary, flex: 1 },
   cta: {
