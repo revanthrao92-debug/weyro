@@ -92,7 +92,7 @@ export type EscrowEntry = {
   customerName: string;
   providerName: string;
   amount: number;
-  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
+  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'REFUND_IN_PROGRESS' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
   bookingStatus?: string;
   payoutReference?: string;
   confirmedAt: string;

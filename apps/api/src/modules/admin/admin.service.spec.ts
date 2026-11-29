@@ -1,105 +1,55 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { formatRef } from '@weyro/api-contracts';
 import { AdminService } from './admin.service';
-import type { PaymentGateway } from '../payments/interfaces/payment-gateway.interface';
+import type { PaymentsService } from '../payments/payments.service';
 
-describe('AdminService.refundBooking', () => {
+describe('AdminService.refundBooking (one refund path with cancellations)', () => {
   let service: AdminService;
   let prisma: any;
-  let gateway: { refundPayment: jest.Mock };
+  let payments: { refundCapturedBookingPayment: jest.Mock<any> };
 
   beforeEach(() => {
-    prisma = {
-      booking: { findUnique: jest.fn() },
-      payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    prisma = { booking: { findUnique: jest.fn() } };
+    payments = {
+      refundCapturedBookingPayment: jest.fn<any>().mockResolvedValue({ status: 'REFUND_PENDING', refundId: 'refund-1' }),
     };
-    gateway = {
-      refundPayment: jest
-        .fn()
-        .mockResolvedValue({ refundId: 'rfnd_1', status: 'processed' }),
-    };
-    service = new AdminService(
-      prisma,
-      gateway as unknown as PaymentGateway,
-    );
+    service = new AdminService(prisma, payments as unknown as PaymentsService);
   });
 
   const booking = (status: string) => ({
     id: 'bk-1',
     deletedAt: null,
-    payments: [
-      {
-        id: 'pay-1',
-        status,
-        amount: 4200,
-        gatewayPaymentId: 'pay_gw_1',
-      },
-    ],
+    payments: [{ id: 'pay-1', status, amount: 4200, gatewayPaymentId: 'pay_gw_1' }],
   });
 
-  it('refuses to refund a RELEASED payment', async () => {
+  it('refunds a captured payment through the shared refund path, as the admin', async () => {
+    prisma.booking.findUnique.mockResolvedValue(booking('CAPTURED'));
+    const result = await service.refundBooking('bk-1', 'admin-1');
+    expect(payments.refundCapturedBookingPayment).toHaveBeenCalledWith('pay-1', {
+      reason: 'admin_refund',
+      actorId: 'admin-1',
+      actorRole: 'ADMIN',
+    });
+    expect(result).toMatchObject({ status: 'REFUND_PENDING', refundId: 'refund-1' });
+  });
+
+  it('BUG-08: never starts a second refund while one is in progress', async () => {
+    prisma.booking.findUnique.mockResolvedValue(booking('REFUND_PENDING'));
+    const result = await service.refundBooking('bk-1', 'admin-1');
+    expect(payments.refundCapturedBookingPayment).not.toHaveBeenCalled();
+    expect(result.status).toBe('REFUND_PENDING');
+  });
+
+  it('refuses a payment already paid out to the provider (RELEASED)', async () => {
     prisma.booking.findUnique.mockResolvedValue(booking('RELEASED'));
-
-    await expect(service.refundBooking('bk-1', 'admin-1')).rejects.toThrow(
-      'Illegal Payment status transition',
-    );
-    expect(gateway.refundPayment).not.toHaveBeenCalled();
+    await expect(service.refundBooking('bk-1', 'admin-1')).rejects.toThrow('Only a captured payment can be refunded');
+    expect(payments.refundCapturedBookingPayment).not.toHaveBeenCalled();
   });
 
-  it('claims the payment atomically before calling the gateway', async () => {
+  it('reports a refund Razorpay refused, leaving the payment unchanged', async () => {
     prisma.booking.findUnique.mockResolvedValue(booking('CAPTURED'));
-
-    const result = await service.refundBooking('bk-1', 'admin-1');
-
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', status: 'CAPTURED' },
-      data: { status: 'REFUNDED' },
-    });
-    expect(gateway.refundPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ paymentId: 'pay_gw_1' }),
-    );
-    expect(prisma.auditLog.create).toHaveBeenCalled();
-    expect(result).toMatchObject({ status: 'REFUNDED', refundId: 'rfnd_1' });
-  });
-
-  it('reuses an existing gateway refund after a timeout', async () => {
-    prisma.booking.findUnique.mockResolvedValue(booking('CAPTURED'));
-    (gateway as any).findRefund = jest.fn().mockResolvedValue({
-      refundId: 'rfnd_existing',
-      status: 'processed',
-    });
-
-    const result = await service.refundBooking('bk-1', 'admin-1');
-
-    expect(gateway.refundPayment).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      status: 'REFUNDED',
-      refundId: 'rfnd_existing',
-    });
-  });
-
-  it('does not call the gateway when the claim loses a race', async () => {
-    prisma.booking.findUnique.mockResolvedValue(booking('CAPTURED'));
-    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
-
-    await expect(service.refundBooking('bk-1', 'admin-1')).rejects.toThrow(
-      'Payment is no longer refundable',
-    );
-    expect(gateway.refundPayment).not.toHaveBeenCalled();
-  });
-
-  it('reverts the claim when the gateway refund fails', async () => {
-    prisma.booking.findUnique.mockResolvedValue(booking('CAPTURED'));
-    gateway.refundPayment.mockRejectedValue(new Error('gateway down'));
-
-    await expect(service.refundBooking('bk-1', 'admin-1')).rejects.toThrow(
-      'gateway down',
-    );
-    expect(prisma.payment.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'pay-1', status: 'REFUNDED' },
-      data: { status: 'CAPTURED' },
-    });
+    payments.refundCapturedBookingPayment.mockResolvedValue({ status: 'FAILED', refundId: 'refund-1' });
+    await expect(service.refundBooking('bk-1', 'admin-1')).rejects.toThrow('Razorpay refused the refund');
   });
 });
 
@@ -115,7 +65,7 @@ describe('AdminService.verifyProvider', () => {
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
-    service = new AdminService(prisma, {} as PaymentGateway);
+    service = new AdminService(prisma, {} as PaymentsService);
   });
 
   it('records approval with reviewer and audit trail', async () => {
@@ -186,7 +136,7 @@ describe('AdminService.lookup by Weyro reference number', () => {
     payment: { findUnique: any() },
     refund: { findUnique: any() },
   };
-  const service = new AdminService(prisma, {} as PaymentGateway);
+  const service = new AdminService(prisma, {} as PaymentsService);
 
   it('refuses a mistyped number before touching the database', async () => {
     const good = ref('J');
@@ -234,13 +184,13 @@ describe('AdminService.getOverview money in', () => {
 
   it('counts paid parts orders and finished trips, not just job payments (was "₹0 collected")', async () => {
     const prisma = prismaWith();
-    const r = await new AdminService(prisma, {} as PaymentGateway).getOverview();
+    const r = await new AdminService(prisma, {} as PaymentsService).getOverview();
     expect(r.moneyIn).toEqual({ total: 6950 + 43852 + 598, jobs: 6950, parts: 43852, trips: 598 });
   });
 
   it('leaves out refunded and deleted orders, and deleted records in every count', async () => {
     const prisma = prismaWith();
-    await new AdminService(prisma, {} as PaymentGateway).getOverview();
+    await new AdminService(prisma, {} as PaymentsService).getOverview();
     expect(prisma.sparePartOrder.aggregate.mock.calls[0][0].where).toMatchObject({ deletedAt: null, refundedAt: null, paidAt: { not: null } });
     for (const model of ['serviceRequest', 'quotation', 'booking', 'providerProfile']) {
       for (const [args] of prisma[model].count.mock.calls) expect(args.where.deletedAt).toBeNull();
@@ -249,7 +199,7 @@ describe('AdminService.getOverview money in', () => {
 
   it('adds up in the database instead of loading every payment', async () => {
     const prisma = prismaWith();
-    await new AdminService(prisma, {} as PaymentGateway).getOverview();
+    await new AdminService(prisma, {} as PaymentsService).getOverview();
     expect(prisma.payment.aggregate).toHaveBeenCalledTimes(1);
     expect(prisma.payment.findMany).toBeUndefined();
   });

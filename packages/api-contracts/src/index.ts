@@ -368,7 +368,7 @@ export interface EscrowLedgerEntry {
   providerName: string;
   amount: number;
   /** AWAITING_PAYMENT: the customer hasn't paid yet, so nothing is held. */
-  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
+  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'REFUND_IN_PROGRESS' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
   bookingStatus?: BookingStatus;
   payoutReference?: string;
   confirmedAt: string;

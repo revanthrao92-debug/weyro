@@ -74,7 +74,10 @@ export class CheckoutService {
       if (order.customerId !== user.customerProfileId) {
         throw new ForbiddenException('You can only pay for your own orders');
       }
-      if (order.status !== 'PENDING') throw new ConflictException(`This order is ${order.status.toLowerCase()}`);
+      // FAILED stays payable: Razorpay allows another attempt on the same order.
+      if (order.status !== 'PENDING' && order.status !== 'FAILED') {
+        throw new ConflictException(`This order is ${order.status.toLowerCase()}`);
+      }
       if (!order.gatewayOrderId) throw new ConflictException('This order has no payment started');
       claims = {
         kind: 'part',

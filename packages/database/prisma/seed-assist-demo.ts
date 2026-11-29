@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 
@@ -22,14 +23,7 @@ const ROADSIDE_TITLES = [
 ];
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   const passwordHash = await bcrypt.hash('WeyroDev@2026', 12);
 

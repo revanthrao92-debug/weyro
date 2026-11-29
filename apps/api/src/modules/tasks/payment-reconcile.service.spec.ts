@@ -196,6 +196,68 @@ describe('PaymentReconcileService', () => {
     );
   });
 
+  it('BUG-01: captures an AUTHORIZED payment for the exact amount before recording it as paid', async () => {
+    prisma.payment.findMany.mockResolvedValue([seedRow()]);
+    const authorized = { id: 'pay_rzp_1', order_id: 'order_rec_1', amount: 10000, currency: 'INR', status: 'authorized' };
+    gatewayFetch.mockResolvedValue(authorized);
+    const capturePayment = jest.fn().mockResolvedValue({ ...authorized, status: 'captured' });
+    reconcile = new PaymentReconcileService(
+      prisma,
+      advisoryLock as unknown as AdvisoryLockService,
+      { fetchPayment: gatewayFetch, capturePayment } as unknown as PaymentGateway,
+    );
+
+    await reconcile.reconcile();
+
+    expect(capturePayment).toHaveBeenCalledWith('pay_rzp_1', 10000, 'INR');
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'CAPTURED' }) }),
+    );
+  });
+
+  it('BUG-01: never records a hold as paid when the capture fails', async () => {
+    prisma.payment.findMany.mockResolvedValue([seedRow()]);
+    gatewayFetch.mockResolvedValue({ id: 'pay_rzp_1', order_id: 'order_rec_1', amount: 10000, currency: 'INR', status: 'authorized' });
+    const capturePayment = jest.fn().mockRejectedValue(new Error('gateway down'));
+    reconcile = new PaymentReconcileService(
+      prisma,
+      advisoryLock as unknown as AdvisoryLockService,
+      { fetchPayment: gatewayFetch, capturePayment } as unknown as PaymentGateway,
+    );
+
+    await reconcile.reconcile();
+
+    expect(prisma.payment.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'CAPTURED' }) }),
+    );
+  });
+
+  it('BUG-02/03: rescues a FAILED parts order whose later attempt was only authorized, by capturing it first', async () => {
+    prisma.payment.findMany.mockResolvedValue([]);
+    prisma.sparePartOrder.findMany = jest.fn().mockResolvedValue([
+      { id: 'spo_f1', sparePartId: 'part_1', quantity: 1, totalAmount: 500, currency: 'INR', gatewayOrderId: 'order_sp_f1' },
+    ]);
+    const authorized = { id: 'pay_sp_2', order_id: 'order_sp_f1', amount: 50000, currency: 'INR', status: 'authorized' };
+    const fetchOrderPayments = jest.fn().mockResolvedValue([
+      { id: 'pay_sp_1', order_id: 'order_sp_f1', amount: 50000, currency: 'INR', status: 'failed' },
+      authorized,
+    ]);
+    const capturePayment = jest.fn().mockResolvedValue({ ...authorized, status: 'captured' });
+    reconcile = new PaymentReconcileService(
+      prisma,
+      advisoryLock as unknown as AdvisoryLockService,
+      { fetchPayment: gatewayFetch, fetchOrderPayments, capturePayment } as unknown as PaymentGateway,
+    );
+
+    await reconcile.reconcile();
+
+    expect(prisma.sparePartOrder.findMany.mock.calls[0][0].where.status).toEqual({ in: ['PENDING', 'FAILED'] });
+    expect(capturePayment).toHaveBeenCalledWith('pay_sp_2', 50000, 'INR');
+    expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'PAID', gatewayPaymentId: 'pay_sp_2' }) }),
+    );
+  });
+
   it('marks rows FAILED when the gateway reports the order failed', async () => {
     prisma.payment.findMany.mockResolvedValue([seedRow()]);
     gatewayFetch.mockResolvedValue({

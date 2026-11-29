@@ -8,6 +8,7 @@ import {
   PaymentGateway,
   PAYMENT_GATEWAY,
 } from '../payments/interfaces/payment-gateway.interface';
+import { ensureCaptured } from '../payments/ensure-captured';
 
 /**
  * STEP 2 — Payment reconciliation.
@@ -56,6 +57,7 @@ export class PaymentReconcileService {
         status: string;
       }[]
     >;
+    capturePayment: PaymentGateway['capturePayment'];
   } {
     if (!this.paymentGateway) {
       throw new Error('Reconciliation requires a configured PaymentGateway');
@@ -159,6 +161,20 @@ export class PaymentReconcileService {
     switch (remote.status) {
       case 'captured':
       case 'authorized': {
+        // `authorized` only reserves the money: capture it for the exact amount first. If that
+        // fails, leave the row as it is for the next run (never record a hold as paid).
+        let captured;
+        try {
+          captured = await ensureCaptured(
+            this.gateway(),
+            remote,
+            Math.round(Number(row.amount) * 100),
+            String(row.currency),
+          );
+        } catch (err: any) {
+          this.logger.warn(`Reconcile ${row.id}: not settled, ${err?.message ?? 'capture failed'}`);
+          return;
+        }
         const r = await this.prisma.$transaction((tx) =>
           settleBookingPayment(
             tx,
@@ -170,7 +186,7 @@ export class PaymentReconcileService {
           ),
         );
         if (r.applied) {
-          await this.audit(row.id, row.status, `settled→${remote.status}`);
+          await this.audit(row.id, row.status, `settled→${captured.status}`);
         }
         return;
       }
@@ -252,7 +268,8 @@ export class PaymentReconcileService {
 
     const stale = await this.prisma.sparePartOrder.findMany({
       where: {
-        status: 'PENDING',
+        // FAILED too: a later attempt on the same Razorpay order can still succeed.
+        status: { in: ['PENDING', 'FAILED'] },
         gatewayOrderId: { not: null },
         updatedAt: { lt: cutoff },
         // Abandoned checkouts pile up; a real payment is confirmed long before
@@ -278,13 +295,22 @@ export class PaymentReconcileService {
           order.gatewayOrderId as string,
         );
         const expected = Math.round(Number(order.totalAmount) * 100);
-        const captured = payments.find(
-          (payment) =>
-            payment.status === 'captured' &&
-            Number(payment.amount) === expected &&
-            payment.currency === order.currency,
-        );
-        if (!captured) continue;
+        const paid = payments
+          .filter(
+            (payment) =>
+              (payment.status === 'captured' || payment.status === 'authorized') &&
+              Number(payment.amount) === expected &&
+              payment.currency === order.currency,
+          )
+          .sort((a, b) => (a.status === 'captured' ? 0 : 1) - (b.status === 'captured' ? 0 : 1))[0];
+        if (!paid) continue;
+        let captured;
+        try {
+          captured = await ensureCaptured(this.gateway(), paid, expected, String(order.currency));
+        } catch (err: any) {
+          this.logger.warn(`Reconcile part order ${order.id}: not settled, ${err?.message ?? 'capture failed'}`);
+          continue;
+        }
 
         const settled = await this.prisma.$transaction((tx) =>
           settleSparePartOrderPayment(

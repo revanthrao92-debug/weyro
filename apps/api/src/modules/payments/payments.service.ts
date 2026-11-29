@@ -26,6 +26,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { refundCancelledSpareOrder, settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
 import { notifyOrderPaid } from '../spare-parts/spare-part-notifications';
 import { env } from '../../config/env.config';
+import { ensureCaptured } from './ensure-captured';
 
 @Injectable()
 export class PaymentsService {
@@ -208,25 +209,12 @@ export class PaymentsService {
           'Gateway payment amount or order does not match this record',
         );
       }
-      // M4: `authorized` is NOT paid. Capture it ourselves for exactly the
-      // amount we expect, and only settle once the gateway reports `captured`.
-      if (remote.status === 'authorized') {
-        try {
-          remote = await this.gateway.capturePayment(
-            dto.paymentId,
-            localMinor,
-            payment.currency,
-          );
-        } catch (err: any) {
-          throw new BadRequestException(
-            `Unable to capture the authorized payment: ${err?.message ?? 'capture failed'}`,
-          );
-        }
-      }
-      if (remote.status !== 'captured') {
-        throw new BadRequestException(
-          `Gateway payment is not captured (status: ${remote.status})`,
-        );
+      // M4: `authorized` is NOT paid. Capture it for exactly the amount we expect,
+      // and only settle once the gateway reports `captured`.
+      try {
+        remote = await ensureCaptured(this.gateway, remote, localMinor, payment.currency);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message ?? 'Gateway payment is not captured');
       }
     }
 
@@ -427,7 +415,8 @@ export class PaymentsService {
               );
             }
 
-            if (sparePartOrder && sparePartOrder.status === 'PENDING') {
+            // FAILED too: a later attempt on the same Razorpay order can still capture.
+            if (sparePartOrder && (sparePartOrder.status === 'PENDING' || sparePartOrder.status === 'FAILED')) {
               const settled = await this.prisma.$transaction((tx) =>
                 settleSparePartOrderPayment(
                   tx,
@@ -594,6 +583,21 @@ export class PaymentsService {
       return { status: 'REFUND_PENDING', refundId: refundRow.id };
     } catch (error) {
       const message = (error as Error).message;
+      // A timeout can come AFTER Razorpay made the refund. Only roll back when Razorpay confirms no
+      // refund exists; otherwise stay REFUND_PENDING for the webhook. Rolling back a refund that
+      // happened would allow a second refund, or paying the provider money already returned.
+      const made =
+        payment.gatewayPaymentId &&
+        (await this.gateway.findRefund?.(payment.gatewayPaymentId, amountInPaise).catch(() => 'unknown' as const));
+      if (made) {
+        if (made !== 'unknown') {
+          await this.prisma.refund.update({ where: { id: refundRow.id }, data: { gatewayRefundId: made.refundId } });
+        }
+        this.logger.warn(
+          `Refund for payment ${payment.id} errored (${message}) but ${made === 'unknown' ? 'Razorpay could not be checked' : 'Razorpay has it'}; left REFUND_PENDING`,
+        );
+        return { status: 'REFUND_PENDING', refundId: refundRow.id };
+      }
       await this.failRefund(refundRow.id, payment.id, message, opts);
       return { status: 'FAILED', refundId: refundRow.id };
     }

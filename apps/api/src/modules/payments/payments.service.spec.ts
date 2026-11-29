@@ -626,6 +626,22 @@ describe('PaymentsService', () => {
           expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('manual follow-up'));
         });
 
+        it('BUG-06: a timeout AFTER Razorpay made the refund keeps REFUND_PENDING (no rollback, so no second refund or payout)', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockGateway.findRefund!
+            .mockResolvedValueOnce(null) // before: no refund yet
+            .mockResolvedValueOnce({ refundId: 'rfnd_made', status: 'pending' }); // after the timeout: it exists
+          mockGateway.refundPayment.mockRejectedValue(new Error('ETIMEDOUT'));
+
+          const result = await service.refundCapturedBookingPayment('pay-1', { reason: 'admin_refund' });
+
+          expect(result).toEqual({ status: 'REFUND_PENDING', refundId: 'rf-1' });
+          expect(mockPrisma.refund.update).toHaveBeenCalledWith({ where: { id: 'rf-1' }, data: { gatewayRefundId: 'rfnd_made' } });
+          expect(mockPrisma.payment.updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: { status: 'CAPTURED' } }),
+          );
+        });
+
         it('skips payments that are not CAPTURED, and loses gracefully to a concurrent claim', async () => {
           mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('PENDING'));
           expect(await service.refundCapturedBookingPayment('pay-1', { reason: 'x' })).toEqual({ status: 'SKIPPED' });

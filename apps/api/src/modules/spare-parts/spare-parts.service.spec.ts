@@ -366,6 +366,56 @@ describe('SparePartsService order flow', () => {
     );
   });
 
+  it('BUG-02/03: a FAILED order paid by a later, only-authorized attempt is captured first, then marked paid', async () => {
+    mockPrisma.sparePartOrder.findUnique.mockResolvedValue({
+      id: 'order-1', status: 'FAILED', customerId: 'cust-1', gatewayOrderId: 'order_gw_1',
+      totalAmount: 2999, currency: 'INR', quantity: 1, sparePartId: 'part-1',
+    });
+    (mockGateway.verifyPaymentSignature as jest.Mock).mockReturnValue(true);
+    (mockGateway.fetchPayment as jest.Mock).mockResolvedValueOnce({
+      id: 'pay_9', order_id: 'order_gw_1', amount: 299900, currency: 'INR', status: 'authorized',
+    });
+    const capturePayment = jest.fn().mockResolvedValue({
+      id: 'pay_9', order_id: 'order_gw_1', amount: 299900, currency: 'INR', status: 'captured',
+    });
+    (mockGateway as any).capturePayment = capturePayment;
+    const tx = {
+      sparePart: { findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      sparePartOrder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'order-1', status: 'PAID', gatewayPaymentId: 'pay_9' }),
+        update: jest.fn().mockResolvedValue({ id: 'order-1', status: 'PAID' }),
+      },
+    };
+    mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+    const result = await service.verifyOrderPayment('order-1', 'cust-1', {
+      razorpayOrderId: 'order_gw_1', razorpayPaymentId: 'pay_9', razorpaySignature: 'validsignature123',
+    });
+
+    expect(capturePayment).toHaveBeenCalledWith('pay_9', 299900, 'INR');
+    expect(result.status).toBe('PAID');
+  });
+
+  it('BUG-03: an authorized payment that cannot be captured is refused and nothing is settled', async () => {
+    mockPrisma.sparePartOrder.findUnique.mockResolvedValue({
+      id: 'order-1', status: 'PENDING', customerId: 'cust-1', gatewayOrderId: 'order_gw_1',
+      totalAmount: 2999, currency: 'INR', quantity: 1, sparePartId: 'part-1',
+    });
+    (mockGateway.verifyPaymentSignature as jest.Mock).mockReturnValue(true);
+    (mockGateway.fetchPayment as jest.Mock).mockResolvedValueOnce({
+      id: 'pay_9', order_id: 'order_gw_1', amount: 299900, currency: 'INR', status: 'authorized',
+    });
+    (mockGateway as any).capturePayment = jest.fn().mockRejectedValue(new Error('gateway down'));
+
+    await expect(
+      service.verifyOrderPayment('order-1', 'cust-1', {
+        razorpayOrderId: 'order_gw_1', razorpayPaymentId: 'pay_9', razorpaySignature: 'validsignature123',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('packages are booked once regardless of requested quantity', async () => {
     mockPrisma.sparePart.findFirst.mockResolvedValue({
       id: 'pkg-1',

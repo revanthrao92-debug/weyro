@@ -6,18 +6,12 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   console.log('🌱 Starting Weyro database seeding for Indian market (INR / UPI / +91)...');
 
@@ -32,11 +26,8 @@ async function main() {
 
   const adminUser = await prisma.user.upsert({
     where: { email: adminEmail },
-    update: {
-      passwordHash: adminPasswordHash,
-      role: 'ADMIN',
-      isActive: true,
-    },
+    // Never rewrite an existing admin's password (or role/status): the seed only creates a missing admin.
+    update: {},
     create: {
       email: adminEmail,
       phone: adminPhone,

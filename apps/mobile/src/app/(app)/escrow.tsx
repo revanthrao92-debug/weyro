@@ -17,7 +17,7 @@ import { formatDate, titleize, formatRupees as money } from '@/utils/format';
 import { palette, spacing, typography, type StatusTone } from '@/theme';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 
-const FILTERS = ['ALL', 'HELD_IN_ESCROW', 'RELEASED_TO_PROVIDER', 'REFUNDED_TO_CUSTOMER', 'AWAITING_PAYMENT'] as const;
+const FILTERS = ['ALL', 'HELD_IN_ESCROW', 'REFUND_IN_PROGRESS', 'RELEASED_TO_PROVIDER', 'REFUNDED_TO_CUSTOMER', 'AWAITING_PAYMENT'] as const;
 type Filter = (typeof FILTERS)[number];
 
 
@@ -31,6 +31,7 @@ function statusTone(status: string): StatusTone {
 function statusLabel(status: string) {
   if (status === 'HELD_IN_ESCROW') return 'Held';
   if (status === 'RELEASED_TO_PROVIDER') return 'Released';
+  if (status === 'REFUND_IN_PROGRESS') return 'Refund in progress';
   if (status === 'REFUNDED_TO_CUSTOMER') return 'Refunded';
   if (status === 'AWAITING_PAYMENT') return 'Not paid yet';
   return titleize(status);

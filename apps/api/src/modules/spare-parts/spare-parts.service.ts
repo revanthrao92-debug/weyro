@@ -39,6 +39,7 @@ import {
   encodeCursor,
 } from '../../common/utils/cursor';
 import { env } from '../../config/env.config';
+import { ensureCaptured } from '../payments/ensure-captured';
 
 @Injectable()
 export class SparePartsService {
@@ -514,7 +515,8 @@ export class SparePartsService {
       return { orderId: order.id, status: 'ALREADY_PAID' };
     }
 
-    if (order.status !== 'PENDING') {
+    // FAILED stays payable: Razorpay allows another attempt on the same order after a failed one.
+    if (order.status !== 'PENDING' && order.status !== 'FAILED') {
       throw new ConflictException('Order is no longer payable');
     }
 
@@ -556,6 +558,12 @@ export class SparePartsService {
         throw new BadRequestException(
           'Gateway payment amount, currency, order or status does not match this record',
         );
+      }
+      // `authorized` only reserves the money: capture it before the order counts as paid.
+      try {
+        remote = await ensureCaptured(this.gateway, remote, localMinor, order.currency);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message ?? 'Gateway payment is not captured');
       }
     }
 

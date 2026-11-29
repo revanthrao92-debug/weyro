@@ -9,7 +9,6 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { validatePaymentTransition } from '../../common/state-machines/state-machines';
 import { VerifyProviderDto } from './dto/verify-provider.dto';
 import { recordDetail } from './record-detail';
 import {
@@ -24,13 +23,10 @@ import {
   encodeCursor,
 } from '../../common/utils/cursor';
 import {
-  PAYMENT_GATEWAY,
-  PaymentGateway,
-} from '../payments/interfaces/payment-gateway.interface';
-import {
   STORAGE_SERVICE,
   StorageService,
 } from '../uploads/interfaces/storage.interface';
+import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
 export class AdminService {
@@ -38,7 +34,7 @@ export class AdminService {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
+    private readonly payments: PaymentsService,
     @Optional()
     @Inject(STORAGE_SERVICE)
     private readonly storage?: StorageService,
@@ -71,7 +67,8 @@ export class AdminService {
       this.prisma.providerProfile.count({ where: { ...live, verificationStatus: 'VERIFIED' } }),
       // Totals are summed in the database, not by loading every row.
       this.prisma.payment.aggregate({
-        where: { ...live, status: { in: ['AUTHORIZED', 'CAPTURED'] } },
+        // Collected money only: AUTHORIZED is just a hold on the customer's card.
+        where: { ...live, status: 'CAPTURED' },
         _sum: { amount: true },
       }),
       this.prisma.sparePartOrder.aggregate({
@@ -194,100 +191,44 @@ export class AdminService {
     };
   }
 
+  /**
+   * Admin refund of a booking payment. Uses the same refund path as cancellations
+   * (PaymentsService.refundCapturedBookingPayment): REFUND_PENDING + a Refund row, confirmed by the
+   * gateway webhook. A refund already in progress is never started twice.
+   */
   async refundBooking(bookingId: string, adminUserId?: string) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: {
-        payments: { orderBy: { createdAt: 'desc' } },
-      },
+      include: { payments: { orderBy: { createdAt: 'desc' } } },
     });
-
     if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
-
     const payment = booking.payments[0];
     if (!payment) {
       throw new ConflictException('Booking has no payment to refund');
     }
-    if (payment.status === 'REFUNDED') {
-      return {
-        bookingId,
-        paymentId: payment.id,
-        status: 'REFUNDED',
-        refundId: null,
-      };
+    if (payment.status === 'REFUNDED' || payment.status === 'REFUND_PENDING') {
+      return { bookingId, paymentId: payment.id, status: payment.status, refundId: null };
     }
-    if (!payment.gatewayPaymentId) {
-      throw new ConflictException('Payment has no gateway reference to refund');
-    }
-
-    validatePaymentTransition(payment.status, 'REFUNDED', 'ADMIN');
-
-    // Claim the payment before touching the gateway so concurrent or retried
-    // admin requests cannot both initiate a refund.
-    const claimed = await this.prisma.payment.updateMany({
-      where: { id: payment.id, status: payment.status },
-      data: { status: 'REFUNDED' },
-    });
-    if (claimed.count === 0) {
-      throw new ConflictException('Payment is no longer refundable');
-    }
-
-    const amountInPaise = Math.round(Number(payment.amount) * 100);
-    let refund;
-    try {
-      // A timeout after gateway success can leave local state CAPTURED.
-      // Reuse the existing gateway refund instead of issuing a second one.
-      refund =
-        (await this.gateway.findRefund?.(
-          payment.gatewayPaymentId,
-          amountInPaise,
-        )) ??
-        (await this.gateway.refundPayment({
-          paymentId: payment.gatewayPaymentId,
-          amountInPaise,
-          notes: { bookingId, reason: 'admin_refund' },
-        }));
-    } catch (error) {
-      // Only a failed gateway call may release the claim. Reverting after a
-      // successful refund would allow a second refund or a provider payout.
-      await this.prisma.payment.updateMany({
-        where: { id: payment.id, status: 'REFUNDED' },
-        data: { status: payment.status as any },
-      });
-      throw error;
-    }
-
-    try {
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: adminUserId ?? null,
-          actorRole: 'ADMIN',
-          action: 'payment.refund',
-          entityType: 'Payment',
-          entityId: payment.id,
-          oldValues: { status: payment.status },
-          newValues: {
-            status: 'REFUNDED',
-            refundId: refund.refundId,
-            bookingId,
-          },
-        },
-      });
-    } catch (error) {
-      // The money is already refunded; never undo the state for an audit write.
-      this.logger.error(
-        `Refund ${refund.refundId} succeeded but audit logging failed: ${(error as Error).message}`,
+    if (payment.status !== 'CAPTURED') {
+      throw new ConflictException(
+        `Only a captured payment can be refunded (this one is ${payment.status.toLowerCase()})`,
       );
     }
 
-    return {
-      bookingId,
-      paymentId: payment.id,
-      status: 'REFUNDED',
-      refundId: refund.refundId,
-    };
+    const result = await this.payments.refundCapturedBookingPayment(payment.id, {
+      reason: 'admin_refund',
+      actorId: adminUserId,
+      actorRole: 'ADMIN',
+    });
+    if (result.status === 'SKIPPED') {
+      throw new ConflictException('Payment is no longer refundable');
+    }
+    if (result.status === 'FAILED') {
+      throw new ConflictException('Razorpay refused the refund; the payment is unchanged. Try again or check Razorpay.');
+    }
+    return { bookingId, paymentId: payment.id, status: result.status, refundId: result.refundId ?? null };
   }
 
   async getProviders(status?: string): Promise<ProviderVerificationRecord[]> {
@@ -365,7 +306,7 @@ export class AdminService {
   async getEscrowLedger(): Promise<EscrowLedgerEntry[]> {
     const payments = await this.prisma.payment.findMany({
       where: {
-        status: { in: ['PENDING', 'AUTHORIZED', 'CAPTURED', 'REFUNDED', 'RELEASED'] },
+        status: { in: ['PENDING', 'AUTHORIZED', 'CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'RELEASED'] },
       },
       include: {
         booking: {
@@ -394,9 +335,11 @@ export class AdminService {
           ? 'REFUNDED_TO_CUSTOMER'
           : payment.status === 'RELEASED'
             ? 'RELEASED_TO_PROVIDER'
-            : payment.status === 'PENDING'
-              ? 'AWAITING_PAYMENT' // not paid yet: nothing is held
-              : 'HELD_IN_ESCROW',
+            : payment.status === 'REFUND_PENDING'
+              ? 'REFUND_IN_PROGRESS' // leaving: requested from Razorpay, not yet confirmed
+              : payment.status === 'PENDING' || payment.status === 'AUTHORIZED'
+                ? 'AWAITING_PAYMENT' // not collected: a hold is not money
+                : 'HELD_IN_ESCROW',
       bookingStatus: payment.booking?.status,
       payoutReference: payment.payoutReference ?? undefined,
       releasedAt:
