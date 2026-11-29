@@ -3,6 +3,7 @@ import { apiClient } from '@/services/api-client';
 import {
   enqueueMutation,
   isNetworkFailure,
+  randomId,
 } from '@/services/offline-queue';
 
 export type ServiceRequest = {
@@ -174,10 +175,14 @@ export function useCreateServiceRequest() {
 
   return useMutation({
     mutationFn: async (data: CreateServiceRequest) => {
+      // Same key on the first attempt and on any queued retry: if the server saved the request but
+      // the answer was lost, the retry returns that request instead of creating a duplicate.
+      const idempotencyKey = randomId();
       try {
         return await apiClient<ServiceRequest>('/damage-requests', {
           method: 'POST',
           body: JSON.stringify(data),
+          headers: { 'Idempotency-Key': idempotencyKey },
         });
       } catch (error) {
         // A request is safe to queue: the server assigns the id and the
@@ -187,6 +192,7 @@ export function useCreateServiceRequest() {
             endpoint: '/damage-requests',
             method: 'POST',
             body: data,
+            idempotencyKey,
           });
           return { queued: true as const };
         }

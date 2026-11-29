@@ -361,6 +361,21 @@ describe('DamageRequestsService', () => {
       expect(result.items[0].damagePhotos).toEqual(['https://img.com/1.jpg']);
     });
 
+    it('BUG-11: masks the tow drop-off address too, not only the pickup', async () => {
+      mockPrisma.$queryRaw.mockResolvedValue([
+        {
+          id: 'req-tow',
+          title: 'Tow to garage',
+          address: 'Flat 9, Road 12, Banjara Hills, Hyderabad',
+          dropoffAddress: 'Plot 44, Cyber Towers, HITEC City, Hyderabad',
+          distanceKm: 4,
+        },
+      ]);
+      const result = await service.getBroadcastFeed({ providerLat: 17.41, providerLng: 78.43 });
+      expect(result.items[0].address).toBe('Banjara Hills, Hyderabad');
+      expect(result.items[0].dropoffAddress).toBe('HITEC City, Hyderabad');
+    });
+
     it('uses PostGIS query when provider coordinates are provided', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([
         {
@@ -445,6 +460,7 @@ describe('DamageRequestsService', () => {
         category: 'REPAIR',
         status: 'OPEN',
         isBroadcast: true,
+        expiresAt: new Date(Date.now() + 86_400_000),
         address: '123 Tech Park, Whitefield, Bengaluru',
         customer: {
           id: 'cust-1',
@@ -473,6 +489,29 @@ describe('DamageRequestsService', () => {
       expect((result.customer as any).user).toBeUndefined();
     });
 
+    it('BUG-10: another garage can still open a request after the first quote, until quoting closes', async () => {
+      const base = {
+        id: 'req-q',
+        customerId: 'cust-1',
+        category: 'REPAIR',
+        status: 'QUOTES_RECEIVED',
+        isBroadcast: true,
+        address: 'Road 1, Kukatpally, Hyderabad',
+        customer: { id: 'cust-1', firstName: 'A', lastName: 'B', avatarUrl: null, user: {} },
+        media: [],
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        quotations: [{ id: 'q-1', providerId: 'prov-first', provider: null }],
+      };
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ providerType: 'MECHANIC', verificationStatus: 'VERIFIED' });
+      const secondGarage = { role: 'PROVIDER', sub: 'usr-2', providerProfileId: 'prov-second' } as any;
+
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue({ ...base, quotesUntil: new Date(Date.now() + 3_600_000) });
+      await expect(service.findOne('req-q', secondGarage)).resolves.toMatchObject({ id: 'req-q' });
+
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue({ ...base, quotesUntil: new Date(Date.now() - 1000) });
+      await expect(service.findOne('req-q', secondGarage)).rejects.toThrow('not found');
+    });
+
     it('returns the photos as damagePhotos to the customer and to a browsing provider', async () => {
       const request = {
         id: 'req-1',
@@ -480,6 +519,7 @@ describe('DamageRequestsService', () => {
         category: 'REPAIR',
         status: 'OPEN',
         isBroadcast: true,
+        expiresAt: new Date(Date.now() + 86_400_000),
         address: 'Road 1, Kukatpally, Hyderabad',
         customer: { id: 'cust-1', firstName: 'A', lastName: 'B', avatarUrl: null, user: {} },
         media: [{ url: 'damage-requests/usr-1/a.jpg', fileType: 'image/jpeg' }],

@@ -16,15 +16,7 @@ export type Booking = {
   completedAt?: string;
   completionNotes?: string;
   createdAt: string;
-  payment?: {
-    id: string;
-    status: string;
-    amount: number;
-    currency: string;
-    method: string | null;
-    paidAt: string | null;
-    releasedAt: string | null;
-  };
+  /** Newest first. The API sends `payments` only (there is no single `payment` field). */
   payments?: {
     id: string;
     status: string;

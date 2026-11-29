@@ -53,7 +53,8 @@ function notify(items: QueuedMutation[]) {
   listeners.forEach((listener) => listener(items));
 }
 
-function randomId(): string {
+/** A fresh idempotency key: send it on the first attempt and reuse it for any retry. */
+export function randomId(): string {
   return `q_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 

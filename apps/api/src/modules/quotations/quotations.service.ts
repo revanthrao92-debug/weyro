@@ -656,8 +656,11 @@ export class QuotationsService {
       shipping = 0;
     }
 
-    return this.prisma.quotation.update({
-      where: { id },
+    // Compare-and-set: only a quote that is STILL pending may change. Checking first and then
+    // updating unconditionally let an edit racing an accept rewrite the price after the booking
+    // and payment amount were fixed.
+    const saved = await this.prisma.quotation.updateMany({
+      where: { id, status: 'PENDING' },
       data: {
         ...(dto.partsCost !== undefined ? { partsCost: parts } : {}),
         ...(dto.labourCost !== undefined ? { labourCost: labour } : {}),
@@ -682,6 +685,10 @@ export class QuotationsService {
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
       },
     });
+    if (saved.count === 0) {
+      throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be edited. Refresh to see it.');
+    }
+    return this.prisma.quotation.findUniqueOrThrow({ where: { id } });
   }
 
   async withdrawQuotation(id: string, user: AuthUserPayload) {

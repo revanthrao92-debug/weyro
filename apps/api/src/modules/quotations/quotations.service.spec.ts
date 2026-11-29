@@ -482,3 +482,44 @@ describe('BookingsService.getBookings: active jobs', () => {
     });
   });
 });
+
+describe('QuotationsService.updateQuotation (BUG-13)', () => {
+  const provider = { sub: 'usr-p', role: 'PROVIDER', providerProfileId: 'prov-1' } as any;
+  const pendingQuote = {
+    id: 'q-1',
+    providerId: 'prov-1',
+    status: 'PENDING',
+    partsCost: 0,
+    labourCost: 1000,
+    shippingCost: 0,
+    request: { status: 'QUOTES_RECEIVED', category: 'REPAIR', quotesUntil: new Date(Date.now() + 3_600_000), expiresAt: new Date(Date.now() + 86_400_000) },
+  };
+  const build = (updateCount: number) => {
+    const prisma: any = {
+      quotation: {
+        findUnique: jest.fn().mockResolvedValue(pendingQuote),
+        updateMany: jest.fn().mockResolvedValue({ count: updateCount }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ ...pendingQuote, labourCost: 1500 }),
+        update: jest.fn(),
+      },
+      providerProfile: { findUnique: jest.fn().mockResolvedValue({ verificationStatus: 'VERIFIED', deletedAt: null, providerType: 'MECHANIC' }) },
+    };
+    return { prisma, service: new QuotationsService(prisma, { sendPushNotification: jest.fn() } as any) };
+  };
+
+  it('saves only while the quote is still pending (one compare-and-set step)', async () => {
+    const { prisma, service } = build(1);
+    await service.updateQuotation('q-1', provider, { labourCost: 1500 } as any);
+    expect(prisma.quotation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'q-1', status: 'PENDING' } }),
+    );
+    expect(prisma.quotation.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses the edit when the quote was accepted in the meantime, changing nothing', async () => {
+    const { service } = build(0);
+    await expect(service.updateQuotation('q-1', provider, { labourCost: 1500 } as any)).rejects.toThrow(
+      'can no longer be edited',
+    );
+  });
+});

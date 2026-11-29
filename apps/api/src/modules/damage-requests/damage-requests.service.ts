@@ -35,6 +35,7 @@ import {
 import { toPublicProvider } from "../../common/serializers/public-provider";
 import { validateServiceRequestTransition } from "../../common/state-machines/state-machines";
 import { OutboxService } from "../notifications/outbox.service";
+import { quotesCloseAt } from "../quotations/quote-time";
 
 /** How long a new request takes quotes. Accepting one stays possible until expiresAt (7 days). */
 const QUOTE_WINDOW_HOURS = 24;
@@ -459,6 +460,8 @@ export class DamageRequestsService {
         return {
           ...safe,
           address: this.maskAddress(req.address),
+          // The tow drop-off is as private as the pickup until a quote is accepted.
+          dropoffAddress: req.dropoffAddress ? this.maskAddress(req.dropoffAddress) : req.dropoffAddress,
         };
       });
 
@@ -543,6 +546,7 @@ export class DamageRequestsService {
       return {
         ...safe,
         address: this.maskAddress(req.address),
+        dropoffAddress: req.dropoffAddress ? this.maskAddress(req.dropoffAddress) : req.dropoffAddress,
       };
     });
 
@@ -623,8 +627,10 @@ export class DamageRequestsService {
       throw new ForbiddenException("You can only access your own requests");
     }
 
-    // A provider with no relationship to the request may only open an open
-    // broadcast. Targeted, cancelled and expired requests stay private.
+    // A provider with no relationship to the request may only open one that is still taking
+    // quotes: the SAME rule as the feed (OPEN or QUOTES_RECEIVED, inside the quote window).
+    // Requiring OPEN here hid every request from other providers after the first quote.
+    // Targeted, cancelled and expired requests stay private.
     if (
       user.providerProfileId &&
       !isCustomerOwner &&
@@ -634,7 +640,11 @@ export class DamageRequestsService {
       const hasOwnQuotation = found.quotations.some(
         (q) => q.providerId === user.providerProfileId,
       );
-      if (!found.isBroadcast || found.status !== "OPEN") {
+      const takingQuotes =
+        found.isBroadcast &&
+        (found.status === "OPEN" || found.status === "QUOTES_RECEIVED") &&
+        quotesCloseAt(found) > new Date();
+      if (!takingQuotes) {
         if (!hasOwnQuotation) {
           throw new NotFoundException(`Request with ID ${id} not found`);
         }

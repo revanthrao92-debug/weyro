@@ -212,12 +212,12 @@ export default function BookingDetailScreen() {
                 : 'Not scheduled'}
             </Text>
           </View>
-          {booking.payment ? (
+          {booking.payments?.[0] ? (
             <View style={[styles.specRow, styles.divider]}>
               <Text style={styles.specLabel}>Payment</Text>
               <Text style={styles.specValue}>
-                {formatRupees(booking.payment.amount)} ·{' '}
-                {labelize(booking.payment.status)}
+                {formatRupees(booking.payments[0].amount)} ·{' '}
+                {labelize(booking.payments[0].status)}
               </Text>
             </View>
           ) : null}

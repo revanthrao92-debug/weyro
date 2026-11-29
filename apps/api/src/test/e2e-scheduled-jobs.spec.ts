@@ -106,7 +106,8 @@ describe('Scheduled jobs across replicas (E2E)', () => {
           throw new Error('push provider down');
         }
       });
-      await outbox.drain(1);
+      // A whole batch, so leftovers queued by earlier test files can't take this event's place.
+      await outbox.drain(100);
 
       expect(calls).toBe(1);
       const row = await prisma.outboxEvent.findUniqueOrThrow({ where: { id: event.id } });

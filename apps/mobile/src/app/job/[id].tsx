@@ -140,7 +140,7 @@ export default function MechanicJobDetailScreen() {
         request.vehicle.year ? ` ${request.vehicle.year}` : ''
       }`
     : 'Vehicle';
-  const payment = booking.payment ?? booking.payments?.[0];
+  const payment = booking.payments?.[0];
   const category = request?.category ?? '';
   const isTowing = category === 'TOWING';
   const isRoadside = category === 'ROADSIDE';

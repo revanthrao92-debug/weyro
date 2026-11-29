@@ -26,8 +26,8 @@ import { bookingStatusTone, formatDate, labelize, formatRupees } from '@/utils/f
 const PAST = new Set(['COMPLETED', 'CANCELLED']);
 
 function amount(booking: Booking): string | null {
-  if (!booking.payment) return null;
-  return formatRupees(booking.payment.amount);
+  const payment = booking.payments?.[0];
+  return payment ? formatRupees(payment.amount) : null;
 }
 
 function BookingRow({
@@ -65,9 +65,9 @@ function BookingRow({
             {booking.provider.businessName}
           </Text>
         ) : null}
-        {booking.payment ? (
+        {booking.payments?.[0] ? (
           <Text style={styles.rowMeta} numberOfLines={1}>
-            Payment {labelize(booking.payment.status).toLowerCase()}
+            Payment {labelize(booking.payments[0].status).toLowerCase()}
           </Text>
         ) : null}
       </View>
