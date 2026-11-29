@@ -27,6 +27,19 @@ if (typeof window !== 'undefined') nativewindScheme.set(colorSchemeName);
 // M9: crash reporting (off unless EXPO_PUBLIC_SENTRY_DSN is set).
 initSentry();
 
+// Foreground presentation must be registered once, at module scope. It used to
+// live in the push-settings screen, so foreground pushes were dropped unless
+// that screen had been opened in the session.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: shouldRetryQuery } },
 });

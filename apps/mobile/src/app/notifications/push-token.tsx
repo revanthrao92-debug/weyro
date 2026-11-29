@@ -11,15 +11,7 @@ import { Button, ScreenContainer, AppHeader, ButtonRow, Card, ListItem, BackButt
 import { spacing } from '@/theme';
 import { notice } from '@/lib/confirm';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+// Foreground presentation is registered once in app/_layout.tsx (module scope).
 
 export default function PushTokenScreen() {
   const { user } = useAuth();

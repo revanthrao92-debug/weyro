@@ -53,7 +53,10 @@ function nearestStart(startsAt?: string | null) {
   if (!startsAt) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const diff = Math.round((new Date(startsAt).getTime() - today.getTime()) / 86_400_000);
+  const diff = Math.max(
+    0,
+    Math.floor((new Date(startsAt).getTime() - today.getTime()) / 86_400_000),
+  );
   return STARTS.reduce((a, b) => (Math.abs(b.days - diff) < Math.abs(a.days - diff) ? b : a)).days;
 }
 function nearestDuration(hours?: number | null) {

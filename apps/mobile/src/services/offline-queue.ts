@@ -48,6 +48,22 @@ const listeners = new Set<Listener>();
 let flushing = false;
 let memoryCache: QueuedMutation[] | null = null;
 
+/**
+ * Serialises every mutation of the queue. `enqueueMutation` and the flusher
+ * both read-modify-write the same array; without this, whichever persists last
+ * wins and a mutation the user was told is queued can silently disappear.
+ */
+let writeChain: Promise<unknown> = Promise.resolve();
+
+function withQueueLock<T>(op: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(op, op);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 function notify(items: QueuedMutation[]) {
   memoryCache = items;
   listeners.forEach((listener) => listener(items));
@@ -127,29 +143,31 @@ export function subscribeToQueue(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
-export async function enqueueMutation(input: {
+export function enqueueMutation(input: {
   endpoint: string;
   method: QueuedMutation['method'];
   body?: unknown;
   idempotencyKey?: string;
 }): Promise<QueuedMutation> {
-  if (BLOCKED_PATH.test(input.endpoint)) {
-    throw new Error('Financial operations cannot be queued for offline retry.');
-  }
-  const items = await listQueuedMutations();
-  const mutation: QueuedMutation = {
-    id: randomId(),
-    idempotencyKey: input.idempotencyKey ?? randomId(),
-    endpoint: input.endpoint,
-    method: input.method,
-    body: input.body,
-    createdAt: new Date().toISOString(),
-    attempts: 0,
-    nextAttemptAt: new Date().toISOString(),
-    status: 'PENDING',
-  };
-  await persist([...items, mutation]);
-  return mutation;
+  return withQueueLock(async () => {
+    if (BLOCKED_PATH.test(input.endpoint)) {
+      throw new Error('Financial operations cannot be queued for offline retry.');
+    }
+    const items = await listQueuedMutations();
+    const mutation: QueuedMutation = {
+      id: randomId(),
+      idempotencyKey: input.idempotencyKey ?? randomId(),
+      endpoint: input.endpoint,
+      method: input.method,
+      body: input.body,
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      nextAttemptAt: new Date().toISOString(),
+      status: 'PENDING',
+    };
+    await persist([...items, mutation]);
+    return mutation;
+  });
 }
 
 export function isNetworkFailure(error: unknown): boolean {
@@ -168,7 +186,11 @@ function backoffIso(attempts: number): string {
  * Attempt every due mutation once. Safe to call on mount, on foreground and
  * after enqueueing. Returns the number of mutations that synced.
  */
-export async function flushOfflineQueue(): Promise<number> {
+export function flushOfflineQueue(): Promise<number> {
+  return withQueueLock(flushOfflineQueueUnlocked);
+}
+
+async function flushOfflineQueueUnlocked(): Promise<number> {
   if (flushing) return 0;
   flushing = true;
   let synced = 0;
@@ -228,7 +250,11 @@ export async function flushOfflineQueue(): Promise<number> {
   return synced;
 }
 
-export async function clearOfflineQueue(): Promise<void> {
+export function clearOfflineQueue(): Promise<void> {
+  return withQueueLock(clearOfflineQueueUnlocked);
+}
+
+async function clearOfflineQueueUnlocked(): Promise<void> {
   memoryCache = [];
   notify([]);
   try {
