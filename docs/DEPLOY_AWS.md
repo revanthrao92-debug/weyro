@@ -1,7 +1,8 @@
 # Weyro on AWS (Mumbai, `ap-south-1`)
 
-The backend runs on AWS, defined as code in `infra/` (AWS CDK, TypeScript). This replaces Railway
-and Supabase (`DEPLOY_RAILWAY.md` is kept until the switch is complete).
+The backend runs on AWS only, defined as code in `infra/` (AWS CDK, TypeScript). Railway and Supabase
+are being retired: their config was removed from the code (old guide: `archive/DEPLOY_RAILWAY.md`),
+and Railway keeps serving the old version until the switch-over in §6.
 
 ```
 Phone apps ──HTTPS──▶ CloudFront ──(AWS private network, VPC origin)──▶ private load balancer
@@ -63,13 +64,13 @@ Confirm the SNS and budget emails AWS sends. Then:
    - `ALERT_EMAIL`;
    - `MONTHLY_BUDGET_USD` (optional, default 100);
    - `AWS_DEPLOY_ENABLED=true`, set this last.
-3. **GitHub → Actions → "Deploy to AWS" → Run workflow → `staging`.**
-   - The first run builds the image, creates the staging stack and starts the API. The stack creation takes about 15–20 minutes, mostly the database and CloudFront.
+3. **GitHub → Actions → "Deploy to AWS" → Run workflow → `staging`, with "Start the API" UNTICKED.**
+   - The first run builds the image and creates the staging stack with the API at 0 tasks. The stack creation takes about 15–20 minutes, mostly the database and CloudFront.
+   - Why off: the API refuses to start in production mode without the provider keys, and the keys secret only exists after this run. Starting it now would fail and roll the whole stack back.
 4. **Fill in the provider keys.**
    - Where: Secrets Manager → `weyro-staging/providers`.
-   - Staging uses Razorpay **test** keys and real MSG91 keys.
-   - The API refuses to start in production mode without them; empty values are ignored at start-up.
-   - **Then:** ECS → `weyro-staging` → service → **Update → Force new deployment**.
+   - Staging uses Razorpay **test** keys and real MSG91 keys (Razorpay key id, key secret, webhook secret; MSG91 auth key, OTP template id, sender id). Empty values are ignored at start-up, so the API will refuse to start until all six are set.
+   - **Then:** run the workflow again for `staging` with "Start the API" ticked (the default). It runs the database migrations and starts the API; the last step checks `/ready`.
 5. **Point a staging app build at it.** Use the `ApiUrl` stack output (`https://<id>.cloudfront.net/api/v1`) as `EXPO_PUBLIC_API_URL` in the `staging` profile of `apps/mobile/eas.json`.
 6. **Production:** only as part of the switch-over in §6, never while Railway is still live. Use **live** Razorpay keys only when payments are switched on for real.
 
@@ -123,9 +124,11 @@ Do these in order, in one sitting:
 
 1. **Staging on AWS verified** (§1 steps 3–5), with a staging app build tested end to end.
 2. **Stop Railway deploying:** Railway → `weyro-api` → Settings → turn off automatic deploys from GitHub.
-   Railway keeps serving the current version.
+   Railway keeps serving the current version. **Only now merge the pending work into `main`** (PR #9 and
+   anything after it): the code no longer contains Railway's config, so a Railway deploy of it would break.
 3. **GitHub → Variables:** set `AWS_PRODUCTION_LIVE=true`, then Actions → "Deploy to AWS" → Run workflow →
-   `production` (§1 steps 3–4 with `production`).
+   `production` with "Start the API" unticked, fill `weyro-production/providers` (live or test keys), run it
+   again ticked (§1 steps 3–4 with `production`).
 4. **Data:** production holds test data only today. If real data exists by then, copy it from Supabase
    into the AWS database before step 5 (`pg_dump` / `pg_restore`), with the app paused.
 5. **Point the production app build at AWS** (`apps/mobile/eas.json`, `production` and `preview`
@@ -140,7 +143,8 @@ Do these in order, in one sitting:
    - then pause or delete the project.
 2. **Railway:** delete the API and Redis services.
 3. **Cloudflare R2:** if a bucket was used, copy anything worth keeping to S3 first.
-4. **Repository:** remove `railway.json` and move `DEPLOY_RAILWAY.md` to `docs/archive/`.
+4. **Repository:** already done (Railway config removed, guide archived). Point `apps/mobile/eas.json`
+   at the AWS address (step 5 above) and remove the last Railway URLs there.
 
 ## Checks that protect this setup
 

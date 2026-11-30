@@ -23,6 +23,12 @@ export interface EnvStackProps extends StackProps {
   /** Image tag to run (the git commit, set by the deploy workflow). */
   imageTag: string;
   alertEmail: string;
+  /**
+   * false = build everything but run 0 API tasks. The API refuses to start in production without the
+   * provider keys (Razorpay, MSG91), and those are filled in Secrets Manager only after the first
+   * deploy, so the very first deploy runs with the API off, then again with it on.
+   */
+  apiRunning?: boolean;
 }
 
 const API_PORT = 4000;
@@ -276,7 +282,9 @@ export class WeyroEnvStack extends Stack {
           'export DIRECT_URL="$DATABASE_URL"',
           // `if` (not `[ ] && unset`): a filled-in last key must not make the loop "fail" and stop start-up.
           `for k in ${PROVIDER_KEYS.join(' ')}; do eval "v=\\$$k"; if [ -z "$v" ]; then unset "$k"; fi; done`,
-          'npm run db:migrate:deploy',
+          // Prisma holds a database lock while migrating and gives up after ~10 s if another task has it.
+          // Retry instead of exiting, so a second task waits for the first one's migration (up to 5 min).
+          '{ n=0; until npm run db:migrate:deploy; do n=$((n+1)); if [ $n -ge 30 ]; then exit 1; fi; sleep 10; done; }',
           'exec node apps/api/dist/main.js',
         ].join(' && '),
       ],
@@ -286,14 +294,16 @@ export class WeyroEnvStack extends Stack {
       cluster,
       serviceName: `${prefix}-api`,
       taskDefinition: taskDef,
-      desiredCount: config.desiredCount,
+      desiredCount: props.apiRunning === false ? 0 : config.desiredCount,
       assignPublicIp: true,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       securityGroups: [apiSg],
       minHealthyPercent: 100, // keep the old version serving until the new one is healthy
       maxHealthyPercent: 200,
       circuitBreaker: { enable: true, rollback: true }, // a failing release rolls itself back
-      healthCheckGracePeriod: Duration.minutes(3), // migrations + start-up
+      // Migrations run before the API listens. A task killed mid-migration leaves it marked failed and blocks
+      // every later deploy, so allow 10 min. Long data migrations belong in a one-off task, not here.
+      healthCheckGracePeriod: Duration.minutes(10),
       enableExecuteCommand: false,
     });
     const listener = alb.addListener('Http', { port: 80, open: false });

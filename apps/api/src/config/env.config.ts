@@ -212,7 +212,7 @@ export const envSchema = z.object({
       code: 'custom',
       path: ['TRUST_PROXY'],
       message:
-        'TRUST_PROXY=true trusts every hop and lets clients spoof X-Forwarded-For; use the number of proxy hops (Railway: 1)',
+        'TRUST_PROXY=true trusts every hop and lets clients spoof X-Forwarded-For; use the number of proxy hops (AWS: 2, CloudFront then the load balancer)',
     });
   }
 

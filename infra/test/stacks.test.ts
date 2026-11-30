@@ -100,6 +100,30 @@ describe('safety of each environment', () => {
   });
 });
 
+describe('first deploy and migrations', () => {
+  it('runs the API by default, and runs 0 tasks when deployed with apiRunning=false (keys not filled yet)', () => {
+    production.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
+    const off = Template.fromStack(
+      new WeyroEnvStack(new App(), 'TestOff', {
+        env,
+        config: ENVIRONMENTS.production,
+        imageTag: 'abc123',
+        alertEmail: 'a@b.c',
+        apiRunning: false,
+      }),
+    );
+    off.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 0 });
+  });
+
+  it('migrates before starting, waits for another task holding the migration lock, and allows 10 min', () => {
+    production.hasResourceProperties('AWS::ECS::Service', { HealthCheckGracePeriodSeconds: 600 });
+    const [taskDef] = Object.values(production.findResources('AWS::ECS::TaskDefinition')) as any[];
+    const command: string = taskDef.Properties.ContainerDefinitions[0].Command[0];
+    expect(command).toMatch(/until npm run db:migrate:deploy; do .*sleep 10; done; \} && exec node apps\/api\/dist\/main\.js$/);
+    expect(command.indexOf('db:migrate:deploy')).toBeLessThan(command.indexOf('exec node'));
+  });
+});
+
 describe('production is stricter than staging', () => {
   it('production keeps its database on delete and protects it; staging does not', () => {
     production.hasResource('AWS::RDS::DBInstance', { DeletionPolicy: 'Snapshot', Properties: Match.objectLike({ DeletionProtection: true }) });

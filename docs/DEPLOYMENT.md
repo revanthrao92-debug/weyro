@@ -1,39 +1,33 @@
 # Deployment notes
 
-**Moving to AWS (Mumbai):** setup, deploys and operations are in [DEPLOY_AWS.md](./DEPLOY_AWS.md).
-The Railway setup in [DEPLOY_RAILWAY.md](./DEPLOY_RAILWAY.md) stays until the switch is complete.
-This page collects the settings that are easy to get wrong.
+**Hosting: AWS Mumbai only.** Setup, deploys and operations are in [DEPLOY_AWS.md](./DEPLOY_AWS.md).
+Railway (and the old docker-compose production file) were removed from the code; Railway keeps
+serving the old version until the switch-over in DEPLOY_AWS.md §6. This page collects the settings
+that are easy to get wrong.
 
 ## Reverse proxy: `TRUST_PROXY` (required)
 
 `TRUST_PROXY` **must be set in production — the API refuses to boot without it.**
 
-Railway terminates TLS in front of the API, so Express only sees the proxy's
-socket address. Without trusting the proxy, every user shares one rate-limit
+On AWS, CloudFront and then the load balancer sit in front of the API, so Express only sees the
+load balancer's socket address. Without trusting the proxy, every user shares one rate-limit
 bucket; trusting too much lets clients forge `X-Forwarded-For` and dodge the
 per-IP throttles.
 
 ```env
-TRUST_PROXY=1
+TRUST_PROXY=2
 ```
 
-- `1` = trust exactly one hop (Railway's edge proxy). Use `2` only if you add a
-  second proxy/CDN (e.g. Cloudflare) in front of Railway.
+- `2` = trust exactly two hops (CloudFront, then the load balancer). The AWS stack sets this; add one
+  per extra proxy/CDN you put in front (e.g. Cloudflare).
 - An IP/CIDR list is also accepted.
 - `true` (trust every hop) is rejected in production.
 
 ## Region
 
-The database (Supabase) is in **Mumbai**. Railway has no India region; its closest is
-**Singapore** (`asia-southeast1-eqsg3a` in `.railway/railway.ts`), so the API runs there.
-
-- Singapore → Mumbai is roughly 60 ms per database round trip, versus roughly 250 ms+
-  from the US West region the API used before. Every request makes several queries, so
-  this matters more than the distance to users.
-- **Do not move the database to Singapore**: Mumbai keeps user data in India.
-- Best long-term option: run the API in Mumbai too (e.g. AWS `ap-south-1` or Google
-  Cloud `asia-south1`), next to the database. Queries then take a few milliseconds.
-- Keep Redis next to the API (Singapore on Railway).
+Everything runs in **AWS Mumbai (`ap-south-1`)**: the API, its PostgreSQL database (RDS) and file
+storage (S3) sit together, so a database query takes a few milliseconds, and user data stays in
+India. Keep any future Redis/Valkey in the same region.
 
 ## Payments
 
@@ -137,9 +131,9 @@ Practise an undo on `preview` once a quarter.
 stage (`npm ci --omit=dev -w @weyro/api --include-workspace-root`) plus the generated
 Prisma clients. Mobile, Expo, test and build tooling are not in the image.
 
-`prisma` is a **production** dependency of `@weyro/database` on purpose: the Railway
-pre-deploy step (`npm run db:migrate:deploy`) runs `prisma migrate deploy` inside
-this image.
+`prisma` is a **production** dependency of `@weyro/database` on purpose: on AWS each new API task
+runs `prisma migrate deploy` inside this image before it starts (infra/lib/env-stack.ts). Prisma
+holds a database lock while migrating; a second task retries until it's free.
 
 ## Background location (providers)
 

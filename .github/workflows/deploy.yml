@@ -26,6 +26,10 @@ on:
         type: choice
         options: [staging, production]
         default: staging
+      start_api:
+        description: 'Start the API (untick only for the first deploy, before the provider keys are filled in)'
+        type: boolean
+        default: true
 
 permissions:
   id-token: write # keyless AWS login (OIDC)
@@ -49,6 +53,8 @@ jobs:
       TARGET: ${{ github.event.inputs.environment || 'production' }}
       # The commit CI checked (workflow_run) or the branch being deployed by hand.
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Automatic (main) deploys always run the API; only a manual run can leave it off.
+      START_API: ${{ github.event.inputs.start_api || 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,10 +91,12 @@ jobs:
           npm ci
           STACK=$([ "$TARGET" = production ] && echo WeyroProduction || echo WeyroStaging)
           npx cdk deploy "$STACK" --require-approval never \
-            -c imageTag="$SHA" -c alertEmail="${{ vars.ALERT_EMAIL }}" -c budgetUsd="${{ vars.MONTHLY_BUDGET_USD || 100 }}"
+            -c imageTag="$SHA" -c alertEmail="${{ vars.ALERT_EMAIL }}" -c budgetUsd="${{ vars.MONTHLY_BUDGET_USD || 100 }}" \
+            -c apiRunning="$START_API"
           echo "STACK=$STACK" >> "$GITHUB_ENV"
 
       - name: Check the live API answers
+        if: env.START_API == 'true'
         run: |
           URL=$(aws cloudformation describe-stacks --stack-name "$STACK" \
             --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)

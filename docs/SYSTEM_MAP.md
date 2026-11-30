@@ -191,16 +191,19 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
   Open issue: the hero picture still shows Toyota logos; replace before launch.
 - Suspension rule: §4.7.
-- Hosting: **AWS Mumbai only**. Railway is the live production until the switch-over in
-  `docs/DEPLOY_AWS.md` §6; the AWS production deploy needs `AWS_PRODUCTION_LIVE=true`. The user asked
-  to remove Railway completely; the order was proposed and is awaiting their OK (code first, then
-  unlock Mumbai on the AWS account, then deploy, then the user deletes Railway and Supabase).
-- Merging PR #9 into `main` is the user's decision (it deploys to Railway and runs migrations).
+- Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"). Railway config and
+  `docker-compose.prod.yml` are removed from the code; Railway keeps serving the OLD version until the
+  switch-over in `docs/DEPLOY_AWS.md` §6. **Do not merge this branch into `main` before Railway's
+  auto-deploy is turned off** (a Railway deploy without its config would break the live app). The AWS
+  production deploy needs `AWS_PRODUCTION_LIVE=true`. First deploy of each environment: run the deploy
+  workflow with "Start the API" unticked, fill the provider keys, run it again ticked.
+- Merging PR #9 into `main` is the user's decision, and only during the AWS switch-over (above).
 
 ## 7. Known open problems (fix in this order unless the user says otherwise)
-1. **Deploy (Batch 5):** BUG-26 first AWS deploy fails (production env needs Razorpay keys, the
-   secret starts empty); BUG-27 migrations run in every ECS task and race; BUG-28
-   `docker-compose.prod.yml` never migrates.
+1. **Deploy (Batch 5): fixed 2026-11-30.** BUG-26: first deploy runs with the API off
+   (`apiRunning=false`) until keys are filled. BUG-27: Prisma already locks migrations; tasks now retry
+   while locked and get 10 min to start. BUG-28: `docker-compose.prod.yml` removed (AWS only).
+   Not yet proven on real AWS (account still locked to Sydney).
 2. **AWS account:** locked to Sydney (`ap-southeast-2`); Mumbai is blocked by the account's rules
    until the user upgrades the plan / turns on advanced features. The GitHub OIDC provider is also
    blocked on the Free plan.

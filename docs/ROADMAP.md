@@ -1,5 +1,8 @@
 # Weyro — road to production
 
+> **2026-11-30:** hosting is now AWS Mumbai only. Railway/Supabase steps below are history; follow
+> `docs/DEPLOY_AWS.md` and `docs/SYSTEM_MAP.md`.
+
 Written 2026-11-20. Plain-language status and the ordered steps to a safe launch.
 Details live in `AUDIT.md` (findings and fixes), `DEPLOY_RAILWAY.md` (deploy steps),
 `PHASE1_BACKLOG.md` (external blockers).
