@@ -52,6 +52,38 @@ export class ExpiryCronService {
       if (expiredQuotes.count > 0) {
         this.logger.log(`Expired ${expiredQuotes.count} pending quotation(s)`);
       }
+
+      // 3. Driver trips nobody accepted before their start time: expire them (frees the driver's slot)
+      //    and tell the customer to book someone else.
+      const unanswered = await this.prisma.driverBooking.findMany({
+        where: { status: 'REQUESTED', startAt: { lt: now }, deletedAt: null },
+        select: { id: true, ref: true, customer: { select: { userId: true } } },
+        take: 200,
+      });
+      if (unanswered.length > 0) {
+        await this.prisma.$transaction(async (tx) => {
+          for (const trip of unanswered) {
+            // Compare-and-set: a driver accepting at this moment wins.
+            const moved = await tx.driverBooking.updateMany({
+              where: { id: trip.id, status: 'REQUESTED' },
+              data: { status: 'EXPIRED' },
+            });
+            if (moved.count === 0) continue;
+            await tx.outboxEvent.create({
+              data: {
+                type: 'driver.trip_expired',
+                payload: {
+                  userId: trip.customer.userId,
+                  title: 'No driver accepted your trip',
+                  body: `The driver didn't respond before the start time. Please book another driver. Ref ${trip.ref}.`,
+                  data: { type: 'DRIVER_JOB_EXPIRED', driverBookingId: trip.id },
+                },
+              },
+            });
+          }
+        });
+        this.logger.log(`Expired ${unanswered.length} unanswered driver trip(s)`);
+      }
     } catch (err: any) {
       this.logger.error(`Error executing expiration cron: ${err.message}`, err.stack);
     } finally {

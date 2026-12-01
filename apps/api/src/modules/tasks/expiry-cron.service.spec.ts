@@ -7,7 +7,14 @@ describe('ExpiryCronService', () => {
     const prisma = {
       serviceRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       quotation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      driverBooking: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      outboxEvent: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(),
     };
+    prisma.$transaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(prisma));
     const lock = {
       tryLock: jest.fn().mockResolvedValue(locked),
       release: jest.fn().mockResolvedValue(undefined),
@@ -39,5 +46,24 @@ describe('ExpiryCronService', () => {
     prisma.serviceRequest.updateMany.mockRejectedValue(new Error('db down'));
     await service.handleExpiration();
     expect(lock.release).toHaveBeenCalledWith('expiry');
+  });
+
+  it('expires driver trips nobody accepted before the start time, and tells the customer once', async () => {
+    const { service, prisma } = build(true);
+    prisma.driverBooking.findMany.mockResolvedValue([
+      { id: 't1', ref: 'T-1', customer: { userId: 'u1' } },
+      { id: 't2', ref: 'T-2', customer: { userId: 'u2' } },
+    ]);
+    // t2 was accepted by its driver in the meantime: compare-and-set finds nothing to move.
+    prisma.driverBooking.updateMany.mockImplementation(async ({ where }: any) => ({ count: where.id === 't1' ? 1 : 0 }));
+
+    await service.handleExpiration();
+
+    expect(prisma.driverBooking.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'REQUESTED', startAt: { lt: expect.any(Date) } }) }),
+    );
+    expect(prisma.driverBooking.updateMany).toHaveBeenCalledWith({ where: { id: 't1', status: 'REQUESTED' }, data: { status: 'EXPIRED' } });
+    expect(prisma.outboxEvent.create).toHaveBeenCalledTimes(1);
+    expect(prisma.outboxEvent.create.mock.calls[0][0].data.payload).toMatchObject({ userId: 'u1', title: 'No driver accepted your trip' });
   });
 });

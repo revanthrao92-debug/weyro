@@ -121,7 +121,8 @@ compare-and-set on the status it read. Completing increments the business's
 - Trip: REQUESTED → CONFIRMED (driver accepts, VERIFIED only) → DRIVER_EN_ROUTE → ARRIVED →
   IN_PROGRESS (only with the customer's 6-digit start code, max 5 tries, counted atomically) →
   COMPLETED. The driver can decline a request or cancel an accepted trip until it starts. The customer
-  can cancel while REQUESTED or CONFIRMED. No payment flow yet.
+  can cancel while REQUESTED or CONFIRMED. Offline drivers aren't listed or bookable; a request nobody
+  accepts by its start time expires. No payment flow yet.
 
 ### 4.6 Chat, notifications, uploads, login
 - **Chat:** a customer opens a thread with a business (optionally tied to a request). One thread
@@ -211,8 +212,9 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
    account's own `OR` no longer overwrites it (page 2 repeated page 1). The app's Bookings, My requests,
    Shop, Alerts and Messages screens load every page (`hooks/usePagedList.ts`: scroll lists load on scroll,
    Bookings/My requests have "Show older"). Still capped: customer part orders (server returns max 50).
-4. **Driver Go:** `isOnline` is saved but never used (offline drivers still listed); unanswered
-   REQUESTED trips never expire; each "show code" resets the 5-try limit.
+4. **Driver Go: fixed 2026-12-01.** Offline drivers (`isOnline=false`) are hidden and can't be booked;
+   REQUESTED trips still unanswered at their start time expire (expiry job, every minute) and the
+   customer is notified; showing the start code again no longer resets the 5-try limit.
 5. **Login:** reset-password via OTP doesn't set `phoneVerified`, so a legacy account still can't log
    in with its new password.
 6. **Data exposure:** `providers.getMyProfile` returns `verifiedBy`, `auditorNotes` and raw KYC keys;
