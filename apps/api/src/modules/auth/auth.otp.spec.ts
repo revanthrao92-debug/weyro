@@ -251,7 +251,10 @@ describe('AuthService – OTP security hardening', () => {
       } as never);
 
       expect(result.status).toBe('reset');
-      expect(mockPrisma.user.update).toHaveBeenCalled();
+      // The reset code proves the phone: it is marked verified, so the new password can log in.
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { passwordHash: expect.any(String), phoneVerified: true } }),
+      );
       expect(mockPrisma.oTP.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { verifiedAt: expect.any(Date) } }),
       );

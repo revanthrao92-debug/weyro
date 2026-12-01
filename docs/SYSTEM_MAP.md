@@ -215,8 +215,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 4. **Driver Go: fixed 2026-12-01.** Offline drivers (`isOnline=false`) are hidden and can't be booked;
    REQUESTED trips still unanswered at their start time expire (expiry job, every minute) and the
    customer is notified; showing the start code again no longer resets the 5-try limit.
-5. **Login:** reset-password via OTP doesn't set `phoneVerified`, so a legacy account still can't log
-   in with its new password.
+5. **Login: fixed 2026-12-01.** Reset-password via OTP now sets `phoneVerified` (the code proves the
+   phone), so an older unverified account can log in with its new password.
 6. **Data exposure:** `providers.getMyProfile` returns `verifiedBy`, `auditorNotes` and raw KYC keys;
    KYC documents aren't signed by the media interceptor.
 7. **Smaller (from the user's P2/P3 list):** `updateFulfillment` has no compare-and-set (SHIPPED can go

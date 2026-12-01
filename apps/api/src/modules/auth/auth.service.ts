@@ -821,7 +821,10 @@ export class AuthService {
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        // The reset code proved this phone belongs to the caller (same rule as H1 in verifyOtp), so the
+        // phone is verified now. Without this an older unverified account could never log in with
+        // the new password (login requires phoneVerified).
+        data: { passwordHash, phoneVerified: true },
       }),
       this.prisma.oTP.update({
         where: { phone },

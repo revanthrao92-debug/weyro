@@ -17,6 +17,8 @@ import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 
 // @nestjs/schedule v12 ships as ESM-only; Jest on Node 22 cannot require it.
 // Cron scheduling is irrelevant to these flows, so stub the module before the
@@ -1596,6 +1598,37 @@ describe('HTTP E2E flows (Postgres)', () => {
       });
       expect(audit).toMatchObject({ actorId: adminUser.id, actorRole: 'ADMIN' });
       expect(audit?.newValues).toMatchObject({ status: 'COMPLETED', reason: 'Paid in cash on site' });
+    });
+  });
+
+  describe('Password reset for an older, unverified account', () => {
+    it('after resetting with the phone code, the new password logs in (it used to be refused)', async () => {
+      const phone = `+9173${suffix.slice(-8)}`;
+      const auth = app.get(AuthService);
+      const legacy = await prisma.user.create({
+        data: {
+          email: `e2e-legacy-${suffix}@example.com`,
+          phone,
+          passwordHash: await bcrypt.hash('OldPassword123!', 4),
+          role: 'CUSTOMER',
+          phoneVerified: false,
+          customerProfile: { create: { firstName: 'Legacy', lastName: 'User' } },
+        },
+      });
+      sessions.push({ accessToken: '', userId: legacy.id, profileId: '' });
+      await expect(auth.login({ emailOrPhone: phone, password: 'OldPassword123!' } as never)).rejects.toThrow();
+
+      const hash = crypto.createHmac('sha256', env.OTP_HASH_SECRET).update(`${phone}:654321`).digest('hex');
+      await prisma.oTP.upsert({
+        where: { phone },
+        update: { code: hash, purpose: 'reset_password', attempts: 0, expiresAt: new Date(Date.now() + 600_000), verifiedAt: null },
+        create: { phone, code: hash, purpose: 'reset_password', expiresAt: new Date(Date.now() + 600_000) },
+      });
+      await auth.resetPassword({ phone, code: '654321', newPassword: 'NewPassword123!' } as never);
+
+      const loggedIn: any = await auth.login({ emailOrPhone: phone, password: 'NewPassword123!' } as never);
+      expect(typeof loggedIn.accessToken).toBe('string');
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: legacy.id } })).phoneVerified).toBe(true);
     });
   });
 
