@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MessageCircle, Search } from 'lucide-react-native';
 import {
@@ -18,7 +18,8 @@ import {
   typography,
   displayFamily,
 } from '@/theme';
-import { useChatThreads } from '@/hooks/useChatThreads';
+import { type ChatThread } from '@/hooks/useChatThreads';
+import { usePagedList } from '@/hooks/usePagedList';
 import { useAuth } from '@/hooks/useAuth';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 
@@ -31,10 +32,17 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
   const router = useRouter();
   const { role } = useAuth();
   const [query, setQuery] = useState('');
-  const { data, isLoading, isError, refetch } = useChatThreads();
+  // Every conversation, page by page (the API sends 20 at a time); refreshed every 30 s like before.
+  const {
+    items: allThreads,
+    isLoading,
+    isError,
+    refetch,
+    loadMore,
+    isLoadingMore,
+  } = usePagedList<ChatThread>(['chatThreads'], '/chat/threads', undefined, { refetchInterval: 30_000 });
   const refreshControl = useRefreshControl(refetch);
 
-  const allThreads = data?.items ?? [];
   const threads = allThreads.filter((t) => {
     if (!query.trim()) return true;
     const who = t.customer?.firstName ?? '';
@@ -53,6 +61,9 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginVertical: 16 }} /> : undefined}
         ListHeaderComponent={
           <View>
             {pushed ? (

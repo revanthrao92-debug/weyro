@@ -207,8 +207,10 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 2. **AWS account:** locked to Sydney (`ap-southeast-2`); Mumbai is blocked by the account's rules
    until the user upgrades the plan / turns on advanced features. The GitHub OIDC provider is also
    blocked on the Free plan.
-3. **Lists:** page 2 repeats page 1 for BOTH accounts (`where.OR` overwritten by the cursor in
-   bookings.service and chat.service); 6 customer screens ignore `nextCursor`, so lists stop at 20.
+3. **Lists: fixed 2026-12-01.** The paging rule is wrapped in `AND` (`common/utils/cursor.ts`), so a BOTH
+   account's own `OR` no longer overwrites it (page 2 repeated page 1). The app's Bookings, My requests,
+   Shop, Alerts and Messages screens load every page (`hooks/usePagedList.ts`: scroll lists load on scroll,
+   Bookings/My requests have "Show older"). Still capped: customer part orders (server returns max 50).
 4. **Driver Go:** `isOnline` is saved but never used (offline drivers still listed); unanswered
    REQUESTED trips never expire; each "show code" resets the 5-try limit.
 5. **Login:** reset-password via OTP doesn't set `phoneVerified`, so a legacy account still can't log

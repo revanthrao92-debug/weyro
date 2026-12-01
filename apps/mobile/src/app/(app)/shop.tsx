@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useParts } from '@/hooks/useParts';
+import { type SparePart } from '@/hooks/useParts';
+import { usePagedList } from '@/hooks/usePagedList';
 import {
   Package,
   Wrench,
@@ -37,10 +38,15 @@ export default function ShopScreen() {
     const t = setTimeout(() => setQuery({ search: search.trim(), make: make.trim() }), 300);
     return () => clearTimeout(t);
   }, [search, make]);
-  const { data, isLoading, isError, refetch } = useParts(query);
+  // Every matching part, page by page (the API sends 20 at a time); old results stay while a search loads.
+  const { items: parts, data, isLoading, isError, refetch, loadMore, isLoadingMore } = usePagedList<SparePart>(
+    ['parts'],
+    '/spare-parts',
+    query,
+    { keepPrevious: true },
+  );
   const refreshControl = useRefreshControl(refetch);
 
-  const parts = data?.items ?? [];
 
   if (isLoading) {
     return (
@@ -143,8 +149,11 @@ export default function ShopScreen() {
           data={parts}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           ListFooterComponent={
             <View style={{ marginTop: spacing.md }}>
+              {isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginBottom: spacing.md }} /> : null}
               <AdBanner placement="shop-section" />
             </View>
           }

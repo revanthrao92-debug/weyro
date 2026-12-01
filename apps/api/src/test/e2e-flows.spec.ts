@@ -1599,6 +1599,67 @@ describe('HTTP E2E flows (Postgres)', () => {
     });
   });
 
+  describe('Paging for BOTH accounts (customer + business in one login)', () => {
+    it('pages through every conversation exactly once (page 2 used to repeat page 1)', async () => {
+      const both = await register({
+        email: `e2e-both-${suffix}@example.com`,
+        phone: `+9172${suffix.slice(-8)}`,
+        password,
+        role: 'BOTH',
+        firstName: 'Both',
+        lastName: 'Sides',
+        providerType: 'GARAGE',
+        businessName: `Both Garage ${suffix}`,
+        address: 'Kukatpally, Hyderabad',
+        latitude: 17.4948,
+        longitude: 78.3996,
+      });
+      const me = await prisma.user.findUniqueOrThrow({
+        where: { id: both.userId },
+        include: { customerProfile: true, providerProfile: true },
+      });
+      const myCustomer = me.customerProfile!.id;
+      const myProvider = me.providerProfile!.id;
+
+      // 13 conversations as a customer (with other garages) and 12 as a business (with other customers).
+      const threadIds: string[] = [];
+      for (let i = 0; i < 13; i++) {
+        const u = await prisma.user.create({
+          data: { email: `e2e-both-g${i}-${suffix}@example.com`, phone: `+9170${suffix.slice(-6)}${String(i).padStart(2, '0')}`, passwordHash: '', role: 'PROVIDER' },
+        });
+        sessions.push({ accessToken: '', userId: u.id, profileId: '' });
+        const g = await prisma.providerProfile.create({
+          data: { userId: u.id, businessName: `G${i}`, providerType: 'GARAGE', description: '', phone: u.phone!, address: 'Hyderabad', latitude: 17.4, longitude: 78.4 },
+        });
+        threadIds.push((await prisma.thread.create({ data: { customerId: myCustomer, providerId: g.id } })).id);
+      }
+      for (let i = 0; i < 12; i++) {
+        const u = await prisma.user.create({
+          data: { email: `e2e-both-c${i}-${suffix}@example.com`, phone: `+9171${suffix.slice(-6)}${String(i).padStart(2, '0')}`, passwordHash: '', role: 'CUSTOMER' },
+        });
+        sessions.push({ accessToken: '', userId: u.id, profileId: '' });
+        const c = await prisma.customerProfile.create({ data: { userId: u.id, firstName: `C${i}`, lastName: 'X' } });
+        threadIds.push((await prisma.thread.create({ data: { customerId: c.id, providerId: myProvider } })).id);
+      }
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 10; page++) {
+        const res = await http()
+          .get(`${API}/chat/threads`)
+          .query({ limit: 10, ...(cursor ? { cursor } : {}) })
+          .set('Authorization', `Bearer ${both.accessToken}`);
+        expect(res.status).toBe(200);
+        seen.push(...res.body.items.map((t: { id: string }) => t.id));
+        cursor = res.body.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen).toHaveLength(25);
+      expect(new Set(seen).size).toBe(25);
+      expect([...seen].sort()).toEqual([...threadIds].sort());
+    });
+  });
+
   describe('M1: feed pagination across mixed urgencies', () => {
     const RANK: Record<string, number> = { EMERGENCY: 1, URGENT: 2, NORMAL: 3 };
     const inFeedOrder = (a: any, b: any) =>

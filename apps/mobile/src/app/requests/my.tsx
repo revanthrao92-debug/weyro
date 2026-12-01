@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useMyRequests, type ServiceRequest } from '@/hooks/useRequests';
+import { type ServiceRequest } from '@/hooks/useRequests';
+import { usePagedList } from '@/hooks/usePagedList';
 import {
   BackButton,
   ScreenContainer,
@@ -79,10 +80,11 @@ function RequestRow({
 export default function MyRequestsScreen() {
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const router = useRouter();
-  const { data, isLoading, isError, refetch } = useMyRequests();
+  // Every request, page by page (the API sends 20 at a time).
+  const { items: all, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } =
+    usePagedList<ServiceRequest>(['myRequests'], '/damage-requests/my');
   const refreshControl = useRefreshControl(refetch);
 
-  const all = data?.items ?? [];
   const requests = statusFilter
     ? all.filter((r) => r.status === statusFilter)
     : all;
@@ -178,6 +180,10 @@ export default function MyRequestsScreen() {
                 ))}
               </View>
             )}
+            {/* Filters only look at loaded requests, so older ones stay one tap away. */}
+            {hasMore ? (
+              <Button title="Show older requests" variant="secondary" onPress={loadMore} loading={isLoadingMore} style={styles.more} />
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -186,6 +192,7 @@ export default function MyRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  more: { marginTop: spacing.lg },
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: 104 },
   eyebrow: { ...typography.label, color: palette.textMuted },
   title: {

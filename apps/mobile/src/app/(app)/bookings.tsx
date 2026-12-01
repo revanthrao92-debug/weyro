@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useBookings, type Booking } from '@/hooks/useBookings';
+import { type Booking } from '@/hooks/useBookings';
+import { usePagedList } from '@/hooks/usePagedList';
 import {
   ScreenContainer,
   PressableScale,
@@ -82,9 +83,9 @@ function BookingRow({
 export default function BookingsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
-  const { data, isLoading, isError, refetch } = useBookings();
-
-  const bookings = data?.items ?? [];
+  // Every booking, page by page (the API sends 20 at a time).
+  const { items: bookings, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } =
+    usePagedList<Booking>(['bookings'], '/bookings');
   const upcoming = bookings.filter((b) => !PAST.has(b.status));
   const past = bookings.filter((b) => PAST.has(b.status));
 
@@ -106,7 +107,9 @@ export default function BookingsScreen() {
         <PageHeader
           title="Bookings"
           subtitle={
-            bookings.length === 0 ? 'No bookings yet' : `${upcoming.length} active, ${past.length} past`
+            bookings.length === 0
+              ? 'No bookings yet'
+              : `${upcoming.length} active, ${past.length}${hasMore ? '+' : ''} past`
           }
         />
 
@@ -169,6 +172,9 @@ export default function BookingsScreen() {
                 ))}
               </View>
             ) : null}
+            {hasMore ? (
+              <Button title="Show older bookings" variant="secondary" onPress={loadMore} loading={isLoadingMore} style={styles.more} />
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -177,6 +183,7 @@ export default function BookingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  more: { marginTop: spacing.lg },
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: 104 },
   loading: {
     marginTop: spacing.xl,

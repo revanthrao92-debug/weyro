@@ -1,4 +1,4 @@
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Bell } from 'lucide-react-native';
 import {
@@ -32,6 +32,9 @@ export default function NotificationsScreen({ pushed = false }: { pushed?: boole
     markAllAsRead,
     markAsRead,
     isMarkingAllAsRead,
+    loadMore,
+    hasMore,
+    isLoadingMore,
   } = useNotifications();
 
   return (
@@ -39,6 +42,9 @@ export default function NotificationsScreen({ pushed = false }: { pushed?: boole
       <FlatList
         data={notifications}
         keyExtractor={(item) => item.id}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginVertical: 16 }} /> : undefined}
         contentContainerStyle={styles.body}
         ListHeaderComponent={
           <View>
@@ -64,7 +70,7 @@ export default function NotificationsScreen({ pushed = false }: { pushed?: boole
             <Text style={styles.summary}>
               {notifications.length === 0
                 ? 'No updates yet'
-                : `${unreadCount} unread, ${notifications.length} total`}
+                : `${unreadCount} unread, ${notifications.length}${hasMore ? '+' : ''} total`}
             </Text>
 
             {isLoading ? (
