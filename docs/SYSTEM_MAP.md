@@ -217,8 +217,9 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
    customer is notified; showing the start code again no longer resets the 5-try limit.
 5. **Login: fixed 2026-12-01.** Reset-password via OTP now sets `phoneVerified` (the code proves the
    phone), so an older unverified account can log in with its new password.
-6. **Data exposure:** `providers.getMyProfile` returns `verifiedBy`, `auditorNotes` and raw KYC keys;
-   KYC documents aren't signed by the media interceptor.
+6. **Data exposure: fixed 2026-12-01.** `providers.getMyProfile` no longer returns `verifiedBy`,
+   `auditorNotes` or raw KYC keys; it returns `submittedDocuments` (names only). KYC files are opened
+   only by admins via signed links (`admin.getProviderDetail`).
 7. **Smaller (from the user's P2/P3 list):** `updateFulfillment` has no compare-and-set (SHIPPED can go
    back to READY); `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
    Mapbox token missing from EAS profiles; notification deep links pick the wrong route for BOTH;

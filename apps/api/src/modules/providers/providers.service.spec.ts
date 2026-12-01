@@ -225,3 +225,31 @@ describe('ProvidersService.getAnalytics: where the money comes from', () => {
     });
   });
 });
+
+describe('ProvidersService.getMyProfile – admin-only fields stay out', () => {
+  it("never returns who verified the business, the auditor's notes, or raw KYC storage keys", async () => {
+    const prisma: any = {
+      providerProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'prov-1',
+          businessName: 'Kukatpally Motors',
+          verificationStatus: 'VERIFIED',
+          verifiedBy: 'admin-user-id',
+          auditorNotes: 'GST looked odd, re-check in March',
+          verificationDocuments: { gst: 'verification-documents/u1/gst_clean.png', pan: 'verification-documents/u1/pan_clean.png' },
+          user: { email: 'g@x.in', phone: '+919000000001', isActive: true },
+          _count: { quotations: 1, bookings: 2, reviews: 3, spareParts: 4 },
+        }),
+      },
+    };
+    const service = new ProvidersService(prisma, {} as any);
+    const me: any = await service.getMyProfile({ sub: 'u1', role: 'PROVIDER', providerProfileId: 'prov-1' } as any);
+
+    expect(me).not.toHaveProperty('verifiedBy');
+    expect(me).not.toHaveProperty('auditorNotes');
+    expect(me).not.toHaveProperty('verificationDocuments');
+    expect(JSON.stringify(me)).not.toContain('verification-documents/');
+    expect(me.submittedDocuments).toEqual(['gst', 'pan']);
+    expect(me).toMatchObject({ businessName: 'Kukatpally Motors', email: 'g@x.in', counts: { listings: 4 } });
+  });
+});

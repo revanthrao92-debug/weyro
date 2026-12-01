@@ -64,9 +64,20 @@ export class ProvidersService {
       throw new NotFoundException('Provider profile not found');
     }
 
-    const { user: account, _count, ...profile } = provider;
+    // Admin-only fields stay out of the business's own view: who verified them (an admin user id),
+    // the auditor's private notes, and the raw storage keys of their KYC files (only admins open
+    // those, through signed links). The business just sees which documents it has submitted.
+    const {
+      user: account,
+      _count,
+      verifiedBy: _verifiedBy,
+      auditorNotes: _auditorNotes,
+      verificationDocuments,
+      ...profile
+    } = provider;
     return {
       ...profile,
+      submittedDocuments: Object.keys((verificationDocuments as Record<string, unknown> | null) ?? {}),
       email: account.email,
       accountPhone: account.phone,
       isActive: account.isActive,

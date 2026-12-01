@@ -44,7 +44,8 @@ export type ProviderProfile = {
   longitude: number;
   serviceRadiusKm: number;
   verificationStatus: string;
-  verificationDocuments?: Record<string, string> | null;
+  /** Which KYC documents were submitted (names only; the files are admin-only). */
+  submittedDocuments?: string[];
   avgRating: number;
   totalReviews: number;
   completedJobs: number;
