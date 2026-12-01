@@ -24,7 +24,7 @@ personal driver for your own car, by the hour or day).
 | `packages/api-contracts` | Shared types and rules (e.g. `PROVIDER_TYPE_CATEGORIES`, provider badge, reference numbers) |
 | `packages/validation` | Shared Zod schemas |
 | `infra/` | AWS CDK (Mumbai): ECS Fargate, RDS, S3, CloudFront. Not deployed yet |
-| `docs/` | This map, `DEPLOY_AWS.md`, `REQUEST_FLOWS.md` (request wizard detail), `ROADMAP.md`, `SECURITY.md` |
+| `docs/` | This map, `DEPLOY_AWS.md`, `OWNER_CHECKLIST.md` (steps only the owner can do: Razorpay, MSG91/DLT), `REQUEST_FLOWS.md`, `ROADMAP.md`, `SECURITY.md` |
 
 The API reads `packages/*` from their built `dist/`: run `npm run build:packages` after editing them.
 
