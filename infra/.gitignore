@@ -3,3 +3,6 @@ cdk.out/
 *.js
 !jest.config.js
 *.d.ts
+
+# AWS lookups for our account (account number); the deploy pipeline looks them up itself, and the repo is public.
+cdk.context.json
