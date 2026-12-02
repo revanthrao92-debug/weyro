@@ -74,3 +74,6 @@ export type { FadeSlideInProps, PressableScaleProps } from './Motion';
 export { AppearancePicker } from './AppearancePicker';
 export { SwitchRow } from './SwitchRow';
 export { PhotoStrip } from './PhotoStrip';
+
+export { PickerField } from './PickerField';
+export type { PickerFieldProps } from './PickerField';

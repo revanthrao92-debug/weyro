@@ -17,6 +17,7 @@ import {
 } from '@/hooks/useProfile';
 import {
   Input,
+  PickerField,
   Button,
   ScreenContainer,
   Card,
@@ -38,6 +39,9 @@ import {
 import { ChevronRight, Trash2 } from 'lucide-react-native';
 import { titleize as labelize } from '@/utils/format';
 import { confirmAction, notice } from '@/lib/confirm';
+import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
+
+const YEARS = carYears();
 
 const FUEL_TYPES = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG'];
 
@@ -164,24 +168,35 @@ export default function VehiclesScreen() {
             >
               <Card style={styles.modalCard}>
                 <Text style={styles.modalTitle}>Add Vehicle</Text>
-                <Input
+                <PickerField
                   label="Make"
-                  placeholder="e.g. Maruti"
+                  title="Choose the make"
+                  placeholder="e.g. Maruti Suzuki"
                   value={make}
-                  onChangeText={setMake}
+                  options={CAR_MAKES}
+                  onChange={(next) => {
+                    // A new brand clears the model, so it can't end up "Hyundai Swift".
+                    if (next !== make) setModel('');
+                    setMake(next);
+                  }}
                 />
-                <Input
+                <PickerField
                   label="Model"
+                  title={make ? `Choose the ${make} model` : 'Choose the model'}
                   placeholder="e.g. Swift"
                   value={model}
-                  onChangeText={setModel}
+                  options={modelsFor(make)}
+                  onChange={setModel}
                 />
-                <Input
+                <PickerField
                   label="Year"
+                  title="Choose the year"
                   placeholder="e.g. 2021"
                   value={year}
-                  onChangeText={setYear}
-                  keyboardType="numeric"
+                  options={YEARS}
+                  onChange={setYear}
+                  keyboardType="number-pad"
+                  maxLength={4}
                 />
                 <Input
                   label="Registration Number"

@@ -1,9 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Check, Car } from 'lucide-react-native';
-import { Input, PressableScale, Skeleton } from '@/components/ui';
+import { PickerField, PressableScale, Skeleton } from '@/components/ui';
+import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
 import type { Vehicle } from '@/hooks/useProfile';
 import type { ManualVehicle, RequestErrorMap } from './serviceRequestConfig';
 import { palette, spacing, typography } from '@/theme';
+
+const YEARS = carYears();
 
 export type VehicleSelectorProps = {
   vehicles: Vehicle[];
@@ -120,27 +123,32 @@ export function VehicleSelector({
               Saved vehicles could not load. Enter the details manually.
             </Text>
           ) : null}
-          <Input
+          <PickerField
             label="Make"
-            placeholder="e.g. Maruti"
+            title="Choose the make"
+            placeholder="e.g. Maruti Suzuki"
             value={manual.make}
-            onChangeText={(make) => onManualChange({ make })}
+            options={CAR_MAKES}
+            // A new brand clears the model, so it can't end up "Hyundai Swift".
+            onChange={(make) => onManualChange(make !== manual.make ? { make, model: '' } : { make })}
             error={errors.manualMake}
-            autoCapitalize="words"
           />
-          <Input
+          <PickerField
             label="Model"
+            title={manual.make ? `Choose the ${manual.make} model` : 'Choose the model'}
             placeholder="e.g. Swift"
             value={manual.model}
-            onChangeText={(model) => onManualChange({ model })}
+            options={modelsFor(manual.make)}
+            onChange={(model) => onManualChange({ model })}
             error={errors.manualModel}
-            autoCapitalize="words"
           />
-          <Input
+          <PickerField
             label="Year"
+            title="Choose the year"
             placeholder="e.g. 2021"
             value={manual.year}
-            onChangeText={(year) => onManualChange({ year })}
+            options={YEARS}
+            onChange={(year) => onManualChange({ year })}
             error={errors.manualYear}
             keyboardType="number-pad"
             maxLength={4}
