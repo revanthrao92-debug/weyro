@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AdvisoryLockService } from '../../prisma/advisory-lock.service';
 
 const LOCK = 'expiry';
+/** Expired idempotency keys deleted per minute at most (10k/min outpaces any real write rate). */
+const PRUNE_BATCH = 10_000;
 
 @Injectable()
 export class ExpiryCronService {
@@ -83,6 +85,19 @@ export class ExpiryCronService {
           }
         });
         this.logger.log(`Expired ${unanswered.length} unanswered driver trip(s)`);
+      }
+
+      // 4. Forget idempotency keys past their 24 h life (the table otherwise grows forever).
+      //    Bounded per run so a big backlog never becomes one long delete; uses the expiresAt index.
+      //    expiresAt is a UTC timestamp without zone, as Prisma writes it.
+      const pruned = await this.prisma.$executeRaw`
+        DELETE FROM "idempotency_keys" WHERE "id" IN (
+          SELECT "id" FROM "idempotency_keys"
+          WHERE "expiresAt" < (now() AT TIME ZONE 'UTC')
+          LIMIT ${PRUNE_BATCH}
+        )`;
+      if (pruned > 0) {
+        this.logger.log(`Pruned ${pruned} expired idempotency key(s)`);
       }
     } catch (err: any) {
       this.logger.error(`Error executing expiration cron: ${err.message}`, err.stack);

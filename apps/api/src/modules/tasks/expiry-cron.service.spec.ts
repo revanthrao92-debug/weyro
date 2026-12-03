@@ -13,6 +13,7 @@ describe('ExpiryCronService', () => {
       },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn(),
+      $executeRaw: jest.fn().mockResolvedValue(0),
     };
     prisma.$transaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(prisma));
     const lock = {
@@ -38,6 +39,7 @@ describe('ExpiryCronService', () => {
     await service.handleExpiration();
     expect(prisma.serviceRequest.updateMany).toHaveBeenCalled();
     expect(prisma.quotation.updateMany).toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1); // expired idempotency keys pruned
     expect(lock.release).toHaveBeenCalledWith('expiry');
   });
 
