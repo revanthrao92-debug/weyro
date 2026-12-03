@@ -165,6 +165,13 @@ describe('capacity (docs/LOAD_TEST.md)', () => {
     production.resourceCountIs('AWS::ElastiCache::ReplicationGroup', 1);
     expect(envOf(production)).toEqual(expect.arrayContaining([expect.objectContaining({ Name: 'REDIS_URL' })]));
     staging.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
+  });
+
+  it('emails when the API logs an OTP abuse alert', () => {
+    for (const t of [production, staging]) {
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('OTP_ABUSE_ALERT') });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmDescription: Match.stringLikeRegexp('SMS pumping') });
+    }
     staging.resourceCountIs('AWS::ElastiCache::ReplicationGroup', 0);
   });
 });

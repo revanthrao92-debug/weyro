@@ -32,6 +32,9 @@ import { REDIS_CLIENT } from '../../common/redis/redis.constants';
  */
 export const BCRYPT_COST = 10;
 
+/** Fixed word in OTP abuse alerts; a CloudWatch metric filter on it emails the team (env-stack). */
+export const OTP_ALERT_MARKER = 'OTP_ABUSE_ALERT';
+
 // Pre-computed hash (of a random string) at BCRYPT_COST: an unknown user costs the same as a known one.
 const DUMMY_HASH =
   '$2b$10$WYUiXmXzP2zi.kvJpIJkG.vAukGHgUBx9SvAtZqC6tUIOVO1P8aPm';
@@ -49,6 +52,9 @@ export class AuthService {
   private static readonly VERIFY_WINDOW_MS = 60_000;
   private static readonly VERIFY_MAX_PER_WINDOW = 10;
   private readonly verifyAttemptsByPhone = new Map<string, number[]>();
+  /** Fallback per-IP send counts when Redis is not available. */
+  private readonly otpSendsByIp = new Map<string, { hour: number; count: number }>();
+  private readonly alertsSent = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -380,9 +386,11 @@ export class AuthService {
    * Send a 6-digit OTP to the user's phone through the configured SMS gateway.
    * Only the HMAC hash of the code is stored.
    */
-  async sendOtp(dto: SendOtpDto) {
+  async sendOtp(dto: SendOtpDto, ip?: string) {
     const phone = dto.phone.trim();
 
+    // One client IP may only ask for a few codes an hour, whatever the numbers.
+    if (ip) await this.assertOtpIpAllowance(ip);
     // H5: per-phone cooldown / daily cap and the global hourly cap. A resend
     // after the cooldown simply replaces the previous code.
     await this.reserveOtpSend(phone);
@@ -445,6 +453,8 @@ export class AuthService {
     const dailyMax = AuthService.OTP_MAX_SENDS_PER_DAY;
 
     let verdict: 'ok' | 'cooldown' | 'daily' | 'global' | null = null;
+    /** Sends counted this hour, including this one (for the 80% warning). */
+    let sentThisHour = 0;
 
     if (this.redis && this.redis.status === 'ready') {
       const hourBucket = Math.floor(Date.now() / 3_600_000);
@@ -483,6 +493,7 @@ export class AuthService {
         // 4 = ok, and the daily counter was just created (first send in 24 h, or Redis lost it).
         freshDaily = result === 4;
         verdict = (['ok', 'cooldown', 'daily', 'global'] as const)[result] ?? 'ok';
+        if (verdict === 'ok') sentThisHour = Number(await this.redis.get(globalKey));
       } catch (error) {
         this.logger.warn(
           `Redis OTP send limiter unavailable, using database counts: ${(error as Error).message}`,
@@ -506,6 +517,7 @@ export class AuthService {
         if (recent > 0) return 'cooldown' as const;
         if (thisHour >= cap) return 'global' as const;
         if (today >= dailyMax) return 'daily' as const;
+        sentThisHour = thisHour + 1;
         await tx.otpSend.create({ data: { phone } });
         // Keep the log small: drop rows older than the longest window we use.
         if (crypto.randomInt(0, 50) === 0) {
@@ -529,14 +541,81 @@ export class AuthService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    if (verdict === 'ok' && sentThisHour >= Math.ceil(cap * 0.8)) {
+      await this.alertOnce(
+        'otp-80',
+        `${OTP_ALERT_MARKER}: OTP sends at ${sentThisHour}/${cap} this hour (80% of the global cap). Possible SMS pumping; investigate.`,
+      );
+    }
     if (verdict === 'global') {
-      this.logger.error(
-        `OTP global hourly cap (${cap}) reached — refusing new sends. Possible SMS pumping attack; investigate.`,
+      await this.alertOnce(
+        'otp-cap',
+        `${OTP_ALERT_MARKER}: OTP global hourly cap (${cap}) reached — refusing new sends. Possible SMS pumping attack; investigate.`,
       );
       throw new ServiceUnavailableException(
         'Verification codes are temporarily unavailable. Please try again later.',
       );
     }
+  }
+
+  /**
+   * Per-IP hourly cap on code sends (OTP_IP_HOURLY_CAP), shared through Redis when it is up,
+   * otherwise counted in this process. Fixed one-hour windows.
+   */
+  private async assertOtpIpAllowance(ip: string): Promise<void> {
+    const cap = env.OTP_IP_HOURLY_CAP;
+    const hourBucket = Math.floor(Date.now() / 3_600_000);
+    let count: number | null = null;
+    if (this.redis && this.redis.status === 'ready') {
+      const key = `weyro:otp:send:ip:${ip}:${hourBucket}`;
+      try {
+        count = Number(
+          await this.redis.eval(
+            `local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n`,
+            1,
+            key,
+            '3660',
+          ),
+        );
+      } catch (error) {
+        this.logger.warn(`Redis OTP IP limiter unavailable, counting locally: ${(error as Error).message}`);
+      }
+    }
+    if (count === null) {
+      const entry = this.otpSendsByIp.get(ip);
+      count = entry && entry.hour === hourBucket ? entry.count + 1 : 1;
+      this.otpSendsByIp.set(ip, { hour: hourBucket, count });
+      if (this.otpSendsByIp.size > 10_000) {
+        for (const [key, value] of this.otpSendsByIp) {
+          if (value.hour !== hourBucket) this.otpSendsByIp.delete(key);
+        }
+      }
+    }
+    if (count > cap) {
+      throw new HttpException(
+        'Too many verification codes requested from this network. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  /** Log an alert at most once per hour across all servers (Redis), or per process without it. */
+  private async alertOnce(kind: string, message: string): Promise<void> {
+    const key = `weyro:alert:${kind}:${Math.floor(Date.now() / 3_600_000)}`;
+    let first: boolean;
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        first = (await this.redis.set(key, '1', 'EX', 3660, 'NX')) === 'OK';
+      } catch {
+        first = !this.alertsSent.has(key);
+      }
+    } else {
+      first = !this.alertsSent.has(key);
+    }
+    if (!first) return;
+    this.alertsSent.add(key);
+    if (this.alertsSent.size > 100) this.alertsSent.clear();
+    this.logger.error(message);
   }
 
   /**
@@ -787,6 +866,8 @@ export class AuthService {
    */
   async resetPassword(dto: ResetPasswordDto) {
     const phone = dto.phone.trim();
+    // Same per-phone attempt window as verify-otp: the reset code is just as guessable.
+    await this.assertPhoneVerifyAllowance(phone);
 
     const otp = await this.prisma.oTP.findUnique({
       where: { phone },
@@ -833,7 +914,8 @@ export class AuthService {
       where: { phone },
     });
 
-    if (!user) {
+    // A disabled or deleted account can't sign in anyway: refuse before spending a hash on it.
+    if (!user || !user.isActive || user.deletedAt) {
       // Same error as a wrong code: the response must not reveal whether an
       // account exists for this phone number.
       throw new BadRequestException('Invalid OTP code');

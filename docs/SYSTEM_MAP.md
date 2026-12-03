@@ -148,8 +148,12 @@ compare-and-set on the status it read. Completing increments the business's
   database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
 - **Login:** sign-up needs a phone OTP (`register` purpose). Password login only works for an
-  account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone, global
-  hourly cap) and attempt-capped atomically. Access token 15 min, refresh token 7 days with rotation
+  account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
+  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, global hourly cap) and attempt-capped
+  atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
+  deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
+  once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
+  re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
   and reuse detection. The app logs out only on a 401/403 from the server, never on a network error.
 
 ### 4.7 Suspension (decided 2026-11-29)

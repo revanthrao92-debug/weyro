@@ -62,6 +62,9 @@ export const envSchema = z.object({
   // H5: hard ceiling on OTP SMS sends per hour across all phones (cost / abuse
   // guard). An error is logged and sends are refused once it is reached.
   OTP_GLOBAL_HOURLY_CAP: z.coerce.number().int().min(1).default(500),
+  // Code sends per client IP per hour (all phones together): one IP could otherwise use up the
+  // global cap alone. Mobile carriers share IPs (CGNAT); raise this if real users hit it.
+  OTP_IP_HOURLY_CAP: z.coerce.number().int().min(1).default(5),
   // MSG91 OTP API with a DLT-registered template (C1). The OTP code is passed
   // to the template as its variable.
   MSG91_AUTH_KEY: z.string().optional(),

@@ -336,6 +336,20 @@ export class WeyroEnvStack extends Stack {
       10,
       'The API returned 10+ server errors in 5 minutes',
     );
+    // The API logs OTP_ABUSE_ALERT (once an hour) at 80% of the OTP global hourly cap and when it is hit.
+    const otpAbuse = new logs.MetricFilter(this, 'OtpAbuseFilter', {
+      logGroup,
+      metricNamespace: 'Weyro',
+      metricName: `${config.name}-otp-abuse-alerts`,
+      filterPattern: logs.FilterPattern.anyTerm('OTP_ABUSE_ALERT'),
+      metricValue: '1',
+    });
+    alarm(
+      'OtpAbuse',
+      otpAbuse.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+      1,
+      'Login-code SMS sends reached 80% of (or hit) the hourly cap: possible SMS pumping',
+    );
     alarm('ApiUnhealthy', targets.metrics.unhealthyHostCount({ period: Duration.minutes(5) }), 1, 'An API server is failing its health check', 2);
     alarm('DbCpu', db.metricCPUUtilization({ period: Duration.minutes(5) }), 80, 'Database CPU above 80% for 15 minutes', 3);
     new cloudwatch.Alarm(this, 'DbStorageLow', {

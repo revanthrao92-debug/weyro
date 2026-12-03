@@ -11,3 +11,6 @@ process.env.PAYMENT_GATEWAY = 'mock';
 process.env.RAZORPAY_KEY_ID = '';
 process.env.RAZORPAY_KEY_SECRET = '';
 process.env.RAZORPAY_WEBHOOK_SECRET = '';
+// Every e2e request comes from one IP (127.0.0.1) and the per-IP send counter lives in Redis for
+// an hour, so the real cap (5) would fail a second local run. e2e-security lowers it per test.
+process.env.OTP_IP_HOURLY_CAP = '1000';

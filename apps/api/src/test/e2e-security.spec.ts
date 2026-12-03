@@ -376,6 +376,28 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
     }
   });
 
+  it('one IP is capped across different numbers (Redis, shared by all servers)', async () => {
+    const phones = [newPhone(), newPhone(), newPhone()];
+    const ipKeys = await redis.keys('weyro:otp:send:ip:*');
+    if (ipKeys.length) await redis.del(...ipKeys);
+    const saved = env.OTP_IP_HOURLY_CAP;
+    (env as { OTP_IP_HOURLY_CAP: number }).OTP_IP_HOURLY_CAP = 2;
+    try {
+      for (const phone of phones.slice(0, 2)) {
+        expect((await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' })).status).toBe(201);
+      }
+      const third = await http().post(`${API}/auth/send-otp`).send({ phone: phones[2], purpose: 'login' });
+      expect(third.status).toBe(429);
+      expect(third.body.message).toMatch(/from this network/);
+      expect(await prisma.oTP.count({ where: { phone: phones[2] } })).toBe(0);
+    } finally {
+      (env as { OTP_IP_HOURLY_CAP: number }).OTP_IP_HOURLY_CAP = saved;
+      for (const phone of phones) await cleanup(phone);
+      const left = await redis.keys('weyro:otp:send:ip:*');
+      if (left.length) await redis.del(...left);
+    }
+  });
+
   it('H5 (Redis): sends are refused with 503 once the global hourly cap is reached', async () => {
     const phone = newPhone();
     try {
