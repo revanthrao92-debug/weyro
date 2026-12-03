@@ -371,19 +371,21 @@ export class DamageRequestsService {
       }),
     );
     const word = CATEGORY_WORD[request.category] ?? "service";
-    let sent = 0;
-    for (const r of recipients) {
-      if (r.userId === ownerUserId) continue; // a provider posting their own request
-      const km = Number(r.distanceKm);
-      await this.outbox.enqueue(tx as never, "request.new", {
-        userId: r.userId,
-        title: `New ${word} request near you`,
-        body: `${request.title}, ${km < 1 ? "under 1" : km.toFixed(1)} km away. Send your price and time.`,
-        data: { type: "new_request", requestId: request.id },
+    // One ping per user: skip the poster's own business and any repeated user.
+    const seen = new Set<string>(ownerUserId ? [ownerUserId] : []);
+    const payloads = recipients
+      .filter((r) => !seen.has(r.userId) && seen.add(r.userId))
+      .map((r) => {
+        const km = Number(r.distanceKm);
+        return {
+          userId: r.userId,
+          title: `New ${word} request near you`,
+          body: `${request.title}, ${km < 1 ? "under 1" : km.toFixed(1)} km away. Send your price and time.`,
+          data: { type: "new_request", requestId: request.id },
+        };
       });
-      sent += 1;
-    }
-    return sent;
+    // One INSERT for all recipients (keeps the request transaction short).
+    return this.outbox.enqueueMany(tx as never, "request.new", payloads);
   }
 
   async getBroadcastFeed(params: {

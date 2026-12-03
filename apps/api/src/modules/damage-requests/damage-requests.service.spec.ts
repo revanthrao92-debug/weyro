@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DamageRequestsService, providerTypesFor } from './damage-requests.service';
+import { OutboxService } from '../notifications/outbox.service';
 
 describe('DamageRequestsService', () => {
   let service: DamageRequestsService;
@@ -32,7 +33,7 @@ describe('DamageRequestsService', () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
 
-    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt") } as any);
+    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt"), enqueueMany: jest.fn(async (_tx: unknown, _t: string, p: unknown[]) => p.length) } as any);
   });
 
   describe('create', () => {
@@ -71,8 +72,11 @@ describe('DamageRequestsService', () => {
     });
 
     it('pings matching garages near the customer and opens quotes for 24 hours', async () => {
-      const outbox = { enqueue: jest.fn().mockResolvedValue('evt') };
-      service = new DamageRequestsService(mockPrisma, outbox as any);
+      // The real outbox writer, so the test counts actual INSERT statements.
+      mockPrisma.outboxEvent = { createMany: jest.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })) };
+      const outbox = new OutboxService(mockPrisma);
+      jest.spyOn(outbox, 'enqueueMany');
+      service = new DamageRequestsService(mockPrisma, outbox);
       mockPrisma.serviceRequest.create.mockResolvedValue({
         id: 'req-1',
         title: 'Front bumper dent',
@@ -87,6 +91,8 @@ describe('DamageRequestsService', () => {
       mockPrisma.$queryRaw.mockResolvedValue([
         { providerId: 'p-1', userId: 'usr-garage', distanceKm: 3.24 },
         { providerId: 'p-2', userId: 'usr-poster', distanceKm: 0.4 }, // the customer is also a garage
+        { providerId: 'p-3', userId: 'usr-garage-2', distanceKm: 0.6 },
+        { providerId: 'p-1', userId: 'usr-garage', distanceKm: 3.24 }, // repeated row: pinged once
       ]);
 
       const before = Date.now();
@@ -106,14 +112,26 @@ describe('DamageRequestsService', () => {
       const data = mockPrisma.serviceRequest.create.mock.calls[0][0].data;
       expect(data.quotesUntil.getTime()).toBeGreaterThanOrEqual(before + 24 * 3_600_000 - 1000);
       expect(data.quotesUntil.getTime()).toBeLessThan(data.expiresAt.getTime());
-      expect(outbox.enqueue).toHaveBeenCalledTimes(1);
-      expect(outbox.enqueue).toHaveBeenCalledWith(mockPrisma, 'request.new', {
-        userId: 'usr-garage',
-        title: 'New repair request near you',
-        body: 'Front bumper dent, 3.2 km away. Send your price and time.',
-        data: { type: 'new_request', requestId: 'req-1' },
-      });
-      expect(result.notifiedProviders).toBe(1); // the poster's own garage is not counted
+      // ONE insert for every recipient, not one per provider.
+      expect(mockPrisma.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      const rows = mockPrisma.outboxEvent.createMany.mock.calls[0][0].data;
+      expect(rows).toEqual([
+        {
+          type: 'request.new',
+          channel: 'expo-push',
+          maxAttempts: 5,
+          payload: {
+            userId: 'usr-garage',
+            title: 'New repair request near you',
+            body: 'Front bumper dent, 3.2 km away. Send your price and time.',
+            data: { type: 'new_request', requestId: 'req-1' },
+          },
+        },
+        expect.objectContaining({
+          payload: expect.objectContaining({ userId: 'usr-garage-2', body: 'Front bumper dent, under 1 km away. Send your price and time.' }),
+        }),
+      ]);
+      expect(result.notifiedProviders).toBe(2); // the poster's own garage is not counted
     });
 
     it('maps each category to the provider types that serve it', () => {
@@ -560,7 +578,7 @@ describe('DamageRequestsService authorization regressions', () => {
       },
       $queryRaw: jest.fn(),
     };
-    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt") } as any);
+    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt"), enqueueMany: jest.fn(async (_tx: unknown, _t: string, p: unknown[]) => p.length) } as any);
   });
 
   const providerUser = {

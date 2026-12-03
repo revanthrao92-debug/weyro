@@ -80,6 +80,30 @@ export class OutboxService {
   }
 
   /**
+   * Write many outbox rows of one type in ONE insert, inside the caller's transaction
+   * (the new-request fan-out pings up to 50 providers; one INSERT each made the request
+   * transaction grow with provider density). Returns the number of rows written.
+   */
+  async enqueueMany(
+    tx: Prisma.TransactionClient,
+    type: string,
+    payloads: OutboxPayload[],
+    channel = 'expo-push',
+    maxAttempts = 5,
+  ): Promise<number> {
+    if (payloads.length === 0) return 0;
+    const { count } = await tx.outboxEvent.createMany({
+      data: payloads.map((payload) => ({
+        type,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        channel,
+        maxAttempts,
+      })),
+    });
+    return count;
+  }
+
+  /**
    * Drain due events (called by the Tasks cron). Claims batches until none are
    * due or `budgetMs` has passed, so a backlog clears in one run instead of
    * one batch per minute. Safe to run on every replica at once (see `claim`).
