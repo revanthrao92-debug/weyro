@@ -28,6 +28,62 @@ import {
  * payment rules and refunds), live tracking and reviews. Split out of
  * QuotationsService; behaviour and routes are unchanged.
  */
+const ADMIN_LIST_INCLUDE = {
+  customer: true,
+  provider: true,
+  quotation: { include: { request: { include: { vehicle: true, media: true } } } },
+  payments: true,
+  review: true,
+} satisfies Prisma.BookingInclude;
+
+/**
+ * The bookings list for customers and providers loads exactly the fields serializeBooking keeps
+ * (toPublicCustomer, toPublicProvider, toPaymentSummary and the six vehicle fields), so the
+ * response is unchanged but no full provider/customer/payment rows are read and thrown away.
+ * Widen these together with the serializers.
+ */
+const PUBLIC_LIST_INCLUDE = {
+  customer: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+  provider: {
+    select: {
+      id: true,
+      businessName: true,
+      providerType: true,
+      description: true,
+      serviceRadiusKm: true,
+      verificationStatus: true,
+      avgRating: true,
+      totalReviews: true,
+      completedJobs: true,
+      isAvailable: true,
+    },
+  },
+  quotation: {
+    include: {
+      request: {
+        include: {
+          vehicle: {
+            select: { make: true, model: true, year: true, fuelType: true, transmission: true, color: true },
+          },
+          media: true,
+        },
+      },
+    },
+  },
+  payments: {
+    select: {
+      id: true,
+      status: true,
+      amount: true,
+      currency: true,
+      method: true,
+      paidAt: true,
+      paidToProviderAt: true,
+    },
+  },
+  review: true,
+} satisfies Prisma.BookingInclude;
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -114,15 +170,8 @@ export class BookingsService {
       },
       take: boundedLimit,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: {
-        customer: true,
-        provider: true,
-        quotation: {
-          include: { request: { include: { vehicle: true, media: true } } },
-        },
-        payments: true,
-        review: true,
-      },
+      // Admin gets the raw rows; everyone else only what serializeBooking sends them.
+      include: user.role === 'ADMIN' ? ADMIN_LIST_INCLUDE : PUBLIC_LIST_INCLUDE,
     });
 
     return {
