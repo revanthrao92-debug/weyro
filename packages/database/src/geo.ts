@@ -76,11 +76,8 @@ export function decodeFeedCursor(cursor: string): FeedCursor | null {
   }
 }
 
-const URGENCY_RANK_SQL = Prisma.sql`CASE sr."urgency"
-  WHEN 'EMERGENCY' THEN 1
-  WHEN 'URGENT' THEN 2
-  ELSE 3
-END`;
+/** The urgency a cursor rank stands for (rank 3 is NORMAL, the only other value). */
+const RANK_URGENCY: Record<number, string> = { 1: 'EMERGENCY', 2: 'URGENT', 3: 'NORMAL' };
 
 /**
  * Returns incoming service requests for a provider's feed:
@@ -200,34 +197,27 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
       ${towingSql}
       ${weightSql}
       ${
+        // Same rule as ST_DWithin (spheroid distance <= radius), written as box + distance:
+        // PostGIS estimates ST_DWithin on geography at ~1 row however many match, which made the
+        // planner sort every nearby request; the box (&&, GiST-indexed) gets a real estimate, so
+        // the planner can read the feed index in order when most requests are nearby.
         hasCoordinates && pointGeog
-          ? Prisma.sql`AND ST_DWithin(
-              sr.location,
-              ${pointGeog},
-              ${radiusMeters}
-            )`
+          ? Prisma.sql`AND sr.location && _ST_Expand(${pointGeog}, ${radiusMeters})
+              AND ST_Distance(sr.location, ${pointGeog}) <= ${radiusMeters}`
           : Prisma.empty
       }
       ${
-        // Row-value comparison matching ORDER BY (rank ASC, createdAt DESC, id DESC):
-        // a row comes AFTER the cursor when its rank is higher, or the rank ties
-        // and (createdAt, id) is lower.
+        // The "Urgency" enum is declared NORMAL < URGENT < EMERGENCY, so `urgency DESC` is the
+        // same order as rank ASC (emergency first), and the whole key sorts one way: a plain row
+        // comparison continues after the cursor, and the partial index
+        // service_requests_feed_order_idx returns rows already in order (no sort step).
         cursor
-          ? Prisma.sql`AND (
-              ${URGENCY_RANK_SQL} > ${cursor.urgencyRank}
-              OR (${URGENCY_RANK_SQL} = ${cursor.urgencyRank} AND sr."createdAt" < ${cursor.createdAt})
-              OR (
-                ${URGENCY_RANK_SQL} = ${cursor.urgencyRank}
-                AND sr."createdAt" = ${cursor.createdAt}
-                AND sr.id < ${cursor.id}
-              )
+          ? Prisma.sql`AND (sr.urgency, sr."createdAt", sr.id) < (
+              ${RANK_URGENCY[cursor.urgencyRank]}::"Urgency", ${cursor.createdAt}, ${cursor.id}
             )`
           : Prisma.empty
       }
-    ORDER BY
-      ${URGENCY_RANK_SQL} ASC,
-      sr."createdAt" DESC,
-      sr.id DESC
+    ORDER BY sr.urgency DESC, sr."createdAt" DESC, sr.id DESC
     LIMIT ${boundedLimit};
   `;
 }
