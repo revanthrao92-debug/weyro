@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import type { useRouter } from 'expo-router';
 
 import { PressableScale } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { spacing, typography } from '@/theme';
 import { styles } from './styles';
 
 // Photo: Unsplash pRppMPh4Zho (free licence, commercial use, no credit needed), cropped locally.
@@ -22,9 +22,7 @@ export function DetailStudioBand({ router }: { router: ReturnType<typeof useRout
         transition={200}
       />
       <View style={styles.bandScrim} />
-      <View style={hot.tag}>
-        <Text style={hot.text}>HOT</Text>
-      </View>
+      <Text style={hot.text}>HOT</Text>
       <View style={styles.bandContent}>
         <Text style={styles.bandTitle}>Detail Studio</Text>
         <Text style={styles.bandMeta}>Wash, polish, ceramic, PPF</Text>
@@ -33,15 +31,19 @@ export function DetailStudioBand({ router }: { router: ReturnType<typeof useRout
   );
 }
 
+// Shiny red text, no box: a red glow around the letters (user's choice).
 const hot = StyleSheet.create({
-  tag: {
+  text: {
     position: 'absolute',
     top: spacing.md,
     left: spacing.lg,
-    backgroundColor: palette.accent,
-    borderRadius: radii.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
+    ...typography.label,
+    fontWeight: '800',
+    fontSize: 16,
+    letterSpacing: 2,
+    color: '#FF2A2A',
+    textShadowColor: 'rgba(255, 42, 42, 0.85)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
   },
-  text: { ...typography.captionMedium, color: palette.onAccent, letterSpacing: 1 },
 });
