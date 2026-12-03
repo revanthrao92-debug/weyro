@@ -24,9 +24,17 @@ import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 
-// Pre-computed bcrypt hash for constant-time comparison when user does not exist
+/**
+ * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
+ * login was bcrypt-bound, ~2/s on a 0.5 vCPU task (docs/LOAD_TEST.md). Trade-off: an offline
+ * attacker with a leaked hash table also guesses 4x faster; 10 is still OWASP's minimum for bcrypt.
+ * Older cost-12 hashes are re-hashed at this cost on the user's next successful login.
+ */
+export const BCRYPT_COST = 10;
+
+// Pre-computed hash (of a random string) at BCRYPT_COST: an unknown user costs the same as a known one.
 const DUMMY_HASH =
-  '$2b$12$K8pYtLqZ1mK1qUuV5gD0e.2f7u0v2z9eY5l1s5h3m2w4v6k8q0z7a';
+  '$2b$10$WYUiXmXzP2zi.kvJpIJkG.vAukGHgUBx9SvAtZqC6tUIOVO1P8aPm';
 
 @Injectable()
 export class AuthService {
@@ -149,7 +157,7 @@ export class AuthService {
     // victim's number and keep a live password/session on it.
     await this.consumeRegisterOtp(phone, dto.otpCode);
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_COST);
 
     const user = await this.prisma.user.create({
       data: {
@@ -229,6 +237,21 @@ export class AuthService {
     // via OTP. Legacy unverified rows must sign in with an OTP first.
     if (!user || !isPasswordValid || !user.isActive || !user.phoneVerified) {
       throw new UnauthorizedException('Invalid email/phone or password');
+    }
+
+    // Move an older (cost 12) hash to BCRYPT_COST, using the password we just verified.
+    // Compare-and-set on the old hash, so a password change at the same moment is never undone.
+    // Best effort: a failed upgrade never blocks the login (it is retried next time).
+    if (bcrypt.getRounds(user.passwordHash) !== BCRYPT_COST) {
+      try {
+        const upgraded = await bcrypt.hash(dto.password, BCRYPT_COST);
+        await this.prisma.user.updateMany({
+          where: { id: user.id, passwordHash: user.passwordHash },
+          data: { passwordHash: upgraded },
+        });
+      } catch (err) {
+        this.logger.warn(`Password re-hash skipped: ${(err as Error).message}`);
+      }
     }
 
     const tokens = await this.generateTokenPair(user);
@@ -816,7 +839,7 @@ export class AuthService {
       throw new BadRequestException('Invalid OTP code');
     }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
 
     await this.prisma.$transaction([
       this.prisma.user.update({
