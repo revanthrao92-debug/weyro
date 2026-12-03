@@ -1,4 +1,13 @@
+import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import type { useRouter } from 'expo-router';
 
@@ -22,7 +31,10 @@ export function DetailStudioBand({ router }: { router: ReturnType<typeof useRout
         transition={200}
       />
       <View style={styles.bandScrim} />
-      <Text style={hot.text}>HOT</Text>
+      <View style={hot.row}>
+        <Text style={hot.text}>Hot</Text>
+        <BlinkingDot />
+      </View>
       <View style={styles.bandContent}>
         <Text style={styles.bandTitle}>Detail Studio</Text>
         <Text style={styles.bandMeta}>Wash, polish, ceramic, PPF</Text>
@@ -31,19 +43,40 @@ export function DetailStudioBand({ router }: { router: ReturnType<typeof useRout
   );
 }
 
-// Shiny red text, no box: a red glow around the letters (user's choice).
+/** A red dot that fades on and off (stays on when Reduce Motion is set). */
+function BlinkingDot() {
+  const reducedMotion = useReducedMotion();
+  const on = useSharedValue(1);
+  useEffect(() => {
+    if (reducedMotion) return;
+    on.value = withRepeat(withTiming(0, { duration: 700 }), -1, true);
+    return () => cancelAnimation(on);
+  }, [reducedMotion, on]);
+  const fade = useAnimatedStyle(() => ({ opacity: on.value }));
+  return <Animated.View style={[hot.dot, fade]} />;
+}
+
+const RED = '#FF2A2A';
+
+// Red text, no box, with a light glow (user's choice).
 const hot = StyleSheet.create({
-  text: {
+  row: {
     position: 'absolute',
     top: spacing.md,
     left: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  text: {
     ...typography.label,
     fontWeight: '800',
     fontSize: 16,
-    letterSpacing: 2,
-    color: '#FF2A2A',
-    textShadowColor: 'rgba(255, 42, 42, 0.85)',
+    letterSpacing: 0.5,
+    color: RED,
+    textShadowColor: 'rgba(255, 42, 42, 0.45)',
     textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
+    textShadowRadius: 4,
   },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: RED },
 });
