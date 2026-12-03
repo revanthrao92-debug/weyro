@@ -92,15 +92,16 @@ export class DamageRequestsService {
       MEDIA_FOLDERS_BY_USE.damage,
     );
     let vehicleId = dto.vehicleId;
+    // The whole row: the ownership check doubles as the vehicle shown in the response.
+    let vehicle: Awaited<ReturnType<PrismaService["vehicle"]["findFirst"]>> = null;
     if (vehicleId) {
-      const owned = await this.prisma.vehicle.findFirst({
+      vehicle = await this.prisma.vehicle.findFirst({
         where: { id: vehicleId, customerId, deletedAt: null },
-        select: { id: true },
       });
-      if (!owned) {
+      if (!vehicle) {
         throw new NotFoundException("Vehicle not found");
       }
-      vehicleId = owned.id;
+      vehicleId = vehicle.id;
     }
     // C4: no placeholder vehicles. Without a saved vehicle, the request keeps
     // the free-form make/model/year the customer typed.
@@ -149,7 +150,7 @@ export class DamageRequestsService {
     // One transaction: the request and the outbox pings commit together,
     // so a garage is never pinged about a request that didn't save.
     const { created, notifiedProviders } = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.serviceRequest.create({
+      const request = await tx.serviceRequest.create({
         data: {
           customerId,
           vehicleId,
@@ -177,22 +178,20 @@ export class DamageRequestsService {
           estimatedFare,
           expiresAt,
           quotesUntil: quotesUntil < expiresAt ? quotesUntil : expiresAt,
-          media: photoKeys.length
-            ? {
-                // C3: persist object keys only; URLs are signed when read.
-                create: photoKeys.map((key) => ({
-                  url: key,
-                  fileType: "image/jpeg",
-                })),
-              }
-            : undefined,
-        },
-        include: {
-          media: true,
-          vehicle: true,
-          quotations: true,
         },
       });
+      // C3: persist object keys only; URLs are signed when read. One INSERT … RETURNING.
+      const media = photoKeys.length
+        ? await tx.requestMedia.createManyAndReturn({
+            data: photoKeys.map((key) => ({
+              requestId: request.id,
+              url: key,
+              fileType: "image/jpeg",
+            })),
+          })
+        : [];
+      // Built from what was just written instead of reading it back: a new request has no quotes.
+      const created = { ...request, media, vehicle, quotations: [] };
 
       const notifiedProviders = await this.broadcastNewRequest(tx, created, ownerUserId);
       return { created, notifiedProviders };

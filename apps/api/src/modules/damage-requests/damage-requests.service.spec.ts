@@ -38,14 +38,11 @@ describe('DamageRequestsService', () => {
 
   describe('create', () => {
     it('creates request and normalizes media records', async () => {
-      const mockCreated = {
-        id: 'req-1',
-        title: 'Bumper repair',
-        media: [{ url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg' }],
-        vehicle: { id: 'veh-1' },
+      mockPrisma.serviceRequest.create.mockResolvedValue({ id: 'req-1', title: 'Bumper repair' });
+      mockPrisma.requestMedia = {
+        createManyAndReturn: jest.fn(async ({ data }: { data: object[] }) => data.map((d, i) => ({ id: `m-${i}`, ...d }))),
       };
-
-      mockPrisma.serviceRequest.create.mockResolvedValue(mockCreated);
+      mockPrisma.vehicle.findFirst.mockResolvedValue({ id: 'veh-1', make: 'Hyundai' });
 
       const result = await service.create('cust-1', {
         vehicleId: 'veh-1',
@@ -57,18 +54,17 @@ describe('DamageRequestsService', () => {
         damagePhotos: ['damage-requests/cust-1/1700000000000_ab12cd34.jpg'],
       } as any);
 
-      expect(mockPrisma.serviceRequest.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            customerId: 'cust-1',
-            media: {
-              create: [{ url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg', fileType: 'image/jpeg' }],
-            },
-          }),
-        }),
-      );
+      expect(mockPrisma.serviceRequest.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ customerId: 'cust-1', vehicleId: 'veh-1' }),
+      });
+      // All photos in one insert, keys only (URLs are signed when read).
+      expect(mockPrisma.requestMedia.createManyAndReturn).toHaveBeenCalledWith({
+        data: [{ requestId: 'req-1', url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg', fileType: 'image/jpeg' }],
+      });
 
       expect(result.damagePhotos).toEqual(['damage-requests/cust-1/1700000000000_ab12cd34.jpg']);
+      expect(result.vehicle).toMatchObject({ id: 'veh-1', make: 'Hyundai' });
+      expect(result.quotationsCount).toBe(0);
     });
 
     it('pings matching garages near the customer and opens quotes for 24 hours', async () => {
