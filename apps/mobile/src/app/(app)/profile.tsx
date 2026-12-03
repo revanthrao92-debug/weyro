@@ -54,7 +54,14 @@ export default function ProfileScreen() {
   }
 
   if (
-    ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'TOWING', 'ROADSIDE'].includes(
+    [
+      'MECHANIC',
+      'GARAGE',
+      'AUTHORIZED_CENTER',
+      'DETAILING_STUDIO',
+      'TOWING',
+      'ROADSIDE',
+    ].includes(
       providerProfile?.providerType ?? '',
     )
   ) {

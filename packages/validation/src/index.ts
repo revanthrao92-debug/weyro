@@ -78,6 +78,7 @@ export const RegisterSchema = z
         'TOWING',
         'ROADSIDE',
         'DRIVER',
+        'DETAILING_STUDIO',
       ])
       .optional(),
     description: z.string().optional(),
@@ -167,6 +168,7 @@ export const CreateServiceRequestSchema = z
         'TOWING',
         'ROADSIDE',
         'INSPECTION',
+        'DETAILING',
         'MECHANICAL',
         'BODYWORK',
       ])

@@ -1085,6 +1085,67 @@ describe('HTTP E2E flows (Postgres)', () => {
     });
   });
 
+  describe('Detail Studio: detailing requests reach studios and garages', () => {
+    it('routes a doorstep detailing request to a detailing studio and a garage, not repair-only work', async () => {
+      const studio = await register({
+        email: `e2e-studio-${suffix}@example.com`,
+        phone: `+9174${suffix.slice(-8)}`,
+        password,
+        role: 'PROVIDER',
+        providerType: 'DETAILING_STUDIO',
+        businessName: `E2E Detail Studio ${suffix}`,
+        address: 'Indiranagar, Bengaluru',
+        latitude: 12.979,
+        longitude: 77.641,
+      });
+      await prisma.providerProfile.updateMany({
+        where: { userId: studio.userId },
+        data: { verificationStatus: 'VERIFIED' },
+      });
+
+      const created = await http()
+        .post(`${API}/damage-requests`)
+        .set('Authorization', `Bearer ${customer.accessToken}`)
+        .send({
+          vehicleMake: 'Hyundai',
+          vehicleModel: 'Creta',
+          vehicleYear: 2022,
+          category: 'DETAILING',
+          title: 'Foam wash + 1 more',
+          description: 'Services: Foam wash, Ceramic coating\nCar size: SUV',
+          address: 'Indiranagar, Bengaluru',
+          latitude: 12.9784,
+          longitude: 77.6408,
+          urgency: 'NORMAL',
+          fulfillmentType: 'ON_SITE',
+          mediaUrls: [],
+          damagePhotos: [],
+        });
+      expect(created.status).toBe(201);
+      const detailingId = created.body.id;
+
+      const feed = async (session: Session) => {
+        const res = await http()
+          .get(`${API}/damage-requests/feed?lat=12.9784&lng=77.6408&radiusKm=25&limit=50`)
+          .set('Authorization', `Bearer ${session.accessToken}`);
+        expect(res.status).toBe(200);
+        return res.body.items as { id: string; category: string }[];
+      };
+
+      const studioFeed = await feed(studio);
+      expect(studioFeed.map((i) => i.id)).toContain(detailingId);
+      // A studio only does detailing: no repair or other work in its feed.
+      expect(studioFeed.every((i) => i.category === 'DETAILING')).toBe(true);
+      expect((await feed(garage)).map((i) => i.id)).toContain(detailingId);
+
+      const quoted = await http()
+        .post(`${API}/damage-requests/${detailingId}/quotations`)
+        .set('Authorization', `Bearer ${studio.accessToken}`)
+        .send({ partsCost: 0, labourCost: 3500, warrantyDays: 0, etaDescription: 'Tomorrow, 3 hours' });
+      expect(quoted.status).toBe(201);
+    });
+  });
+
   describe('C3/C4: media keys and optional vehicles', () => {
     // Own customer => own throttle bucket (damage-request creation is 10/min/user).
     let buyer: Session;

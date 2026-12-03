@@ -9,7 +9,10 @@ import {
   buildPayload,
   composeDescription,
   composeTitle,
+  displayFieldValue,
   initialValues,
+  toggleChip,
+  validateField,
   initialUrgency,
   resolveUrgency,
   validateDraft,
@@ -99,6 +102,12 @@ const validValues: Record<ServiceCategory, DraftValues> = {
     serviceMode: 'WORKSHOP_VISIT',
     preferredDate: addDaysISO(3),
     preferredTime: 'Morning (9–12)',
+  },
+  DETAILING: {
+    detailingServices: 'Foam wash, Ceramic coating',
+    carSize: 'SUV',
+    serviceMode: 'ON_SITE',
+    preferredDate: addDaysISO(1),
   },
 };
 
@@ -473,5 +482,38 @@ describe('composition and prefills', () => {
       initialValues(SERVICE_CONFIGS.SPARE_PART, 'Brake pads'),
     ).toMatchObject({ partName: 'Brake pads', quantity: '1' });
     expect(initialUrgency(SERVICE_CONFIGS.ROADSIDE)).toBe('URGENT');
+  });
+});
+
+describe('Detail Studio (car detailing)', () => {
+  const services = SERVICE_CONFIGS.DETAILING.fields.find((f) => f.key === 'detailingServices')!;
+
+  it('lets the customer pick several services, kept in list order', () => {
+    let value = toggleChip(services, '', 'Ceramic coating');
+    value = toggleChip(services, value, 'Foam wash');
+    expect(value).toBe('Foam wash, Ceramic coating');
+    expect(toggleChip(services, value, 'Foam wash')).toBe('Ceramic coating');
+    expect(toggleChip(services, 'Ceramic coating', 'Ceramic coating')).toBe('');
+  });
+
+  it('accepts only listed services and shows them readably', () => {
+    expect(validateField(services, 'Foam wash, PPF')).toBeNull();
+    expect(validateField(services, 'Foam wash, Free car')).toMatch(/Choose/);
+    expect(validateField(services, '')).toMatch(/required/);
+    expect(displayFieldValue(services, 'Foam wash, PPF')).toBe('Foam wash, PPF');
+  });
+
+  it('sends a doorstep or studio request with a short title', () => {
+    const ctx = context(validValues.DETAILING);
+    expect(validateDraft(SERVICE_CONFIGS.DETAILING, ctx).errors).toEqual({});
+    const payload = buildPayload(SERVICE_CONFIGS.DETAILING, ctx, { photos: [] });
+    expect(payload).toMatchObject({ category: 'DETAILING', fulfillmentType: 'ON_SITE' });
+    expect(payload.title).toBe('Foam wash + 1 more');
+    expect(payload.description).toContain('Foam wash, Ceramic coating');
+    expect(payload.description).toContain('SUV');
+    const atStudio = context({ ...validValues.DETAILING, serviceMode: 'WORKSHOP_VISIT' });
+    expect(buildPayload(SERVICE_CONFIGS.DETAILING, atStudio, { photos: [] }).fulfillmentType).toBe(
+      'WORKSHOP_VISIT',
+    );
   });
 });

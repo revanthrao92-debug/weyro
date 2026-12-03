@@ -22,6 +22,7 @@ type RoleOption = 'CUSTOMER' | 'PROVIDER' | 'BOTH';
 const PROVIDER_TYPES = [
   { value: 'MECHANIC', label: 'Mechanic' },
   { value: 'GARAGE', label: 'Garage' },
+  { value: 'DETAILING_STUDIO', label: 'Detailing studio' },
   { value: 'PARTS_DEALER', label: 'Parts dealer' },
   { value: 'TOWING', label: 'Towing' },
   { value: 'ROADSIDE', label: 'Roadside' },

@@ -37,7 +37,7 @@ any record, which side it acts as comes from **ownership, not role** (bookings, 
 | Who | Tabs (`apps/mobile/src/app/(app)/_layout.tsx`) |
 |---|---|
 | Customer | Home, Bookings, Messages, Shop, Profile |
-| Garage / mechanic / authorised centre, tow, roadside | Dashboard, Requests, Jobs, Quotes, Profile |
+| Garage / mechanic / authorised centre, detailing studio, tow, roadside | Dashboard, Requests, Jobs, Quotes, Profile |
 | Parts dealer | Dashboard, Requests, Orders, Listings, Profile |
 | Driver | Dashboard, Trips, Earnings, Messages, Profile |
 | Admin | Overview, Providers, Operations, Payments, Activity, Profile |
@@ -48,8 +48,16 @@ any record, which side it acts as comes from **ownership, not role** (bookings, 
 listings. All admin routes sit behind `AdminAuthGuard` + `@Roles('ADMIN')`.
 
 **Which business sees which request** (`PROVIDER_TYPE_CATEGORIES`, api-contracts):
-mechanic/garage/authorised centre → REPAIR, MAINTENANCE, INSPECTION; parts dealer → SPARE_PART;
-towing → TOWING; roadside → ROADSIDE; driver → none.
+mechanic/garage/authorised centre → REPAIR, MAINTENANCE, INSPECTION; garage also → DETAILING;
+detailing studio → DETAILING only; parts dealer → SPARE_PART; towing → TOWING; roadside → ROADSIDE;
+driver → none.
+
+**Detail Studio** (car detailing, user's name for it, Dec 2026): category `DETAILING`, business type
+`DETAILING_STUDIO` (signs up like a garage, gets the garage tabs). Part 1 (built): the customer asks
+for quotes through the normal request flow — one or more services (multi-pick chips stored as
+"A, B"), car size, at the studio (`WORKSHOP_VISIT`) or at home (`ON_SITE`), date, up to 4 photos.
+Entry: the "Detail Studio" band under the Home tiles. Part 2 (not built): fixed-price packages a
+studio lists (price per car size) and books instantly.
 
 ## 4. Flows
 

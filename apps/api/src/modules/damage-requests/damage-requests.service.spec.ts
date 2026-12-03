@@ -120,6 +120,7 @@ describe('DamageRequestsService', () => {
       expect(providerTypesFor('REPAIR').sort()).toEqual(['AUTHORIZED_CENTER', 'GARAGE', 'MECHANIC']);
       expect(providerTypesFor('SPARE_PART')).toEqual(['PARTS_DEALER']);
       expect(providerTypesFor('TOWING')).toEqual(['TOWING']);
+      expect(providerTypesFor('DETAILING').sort()).toEqual(['DETAILING_STUDIO', 'GARAGE']);
     });
 
     it('H4: rejects signed URLs, foreign keys and un-finalized keys with 400', async () => {

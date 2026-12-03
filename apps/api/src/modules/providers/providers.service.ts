@@ -239,7 +239,9 @@ export class ProvidersService {
             ? 'towing'
             : profile?.providerType === 'ROADSIDE'
               ? 'roadside'
-              : 'repair'
+              : profile?.providerType === 'DETAILING_STUDIO'
+                ? 'detailing'
+                : 'repair'
           : 'part',
     });
 

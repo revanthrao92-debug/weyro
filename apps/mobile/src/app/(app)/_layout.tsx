@@ -52,7 +52,7 @@ export default function AppLayout() {
   const { role, providerProfile } = useAuth();
   const isDriver = providerProfile?.providerType === 'DRIVER';
   const isDealer = providerProfile?.providerType === 'PARTS_DEALER';
-  const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'].includes(
+  const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'DETAILING_STUDIO'].includes(
     providerProfile?.providerType ?? '',
   );
   const isAssist = ['TOWING', 'ROADSIDE'].includes(

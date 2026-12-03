@@ -47,6 +47,7 @@ const CATEGORY_WORD: Record<string, string> = {
   SPARE_PART: "spare part",
   TOWING: "towing",
   ROADSIDE: "roadside help",
+  DETAILING: "detailing",
 };
 
 /** Provider types that serve a request category: the reverse of PROVIDER_TYPE_CATEGORIES. */

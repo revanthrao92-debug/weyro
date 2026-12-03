@@ -17,6 +17,7 @@ export class CreateDamageRequestDto implements CreateServiceRequestInput {
     | 'TOWING'
     | 'ROADSIDE'
     | 'INSPECTION'
+    | 'DETAILING'
     | 'MECHANICAL'
     | 'BODYWORK';
   title!: string;

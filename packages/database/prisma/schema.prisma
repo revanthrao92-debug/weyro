@@ -38,6 +38,7 @@ enum ProviderType {
   TOWING
   ROADSIDE
   DRIVER
+  DETAILING_STUDIO
 }
 
 enum VerificationStatus {
@@ -54,6 +55,7 @@ enum ServiceCategory {
   TOWING
   ROADSIDE
   INSPECTION
+  DETAILING
 }
 
 enum TowingVehicleType {

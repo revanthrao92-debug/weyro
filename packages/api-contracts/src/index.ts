@@ -54,7 +54,8 @@ export type ProviderType =
   | 'PARTS_DEALER'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'DRIVER';
+  | 'DRIVER'
+  | 'DETAILING_STUDIO';
 
 export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
 
@@ -109,12 +110,14 @@ export function estimateTowingFare(
  */
 export const PROVIDER_TYPE_CATEGORIES: Record<ProviderType, ServiceCategory[]> = {
   MECHANIC: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
-  GARAGE: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
+  // Garages can take detailing jobs too (more supply from day one); mechanics and service centres can't.
+  GARAGE: ['REPAIR', 'MAINTENANCE', 'INSPECTION', 'DETAILING'],
   AUTHORIZED_CENTER: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
   PARTS_DEALER: ['SPARE_PART'],
   TOWING: ['TOWING'],
   ROADSIDE: ['ROADSIDE'],
   DRIVER: [],
+  DETAILING_STUDIO: ['DETAILING'],
 };
 
 /**
@@ -183,7 +186,8 @@ export type ServiceCategory =
   | 'SPARE_PART'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'INSPECTION';
+  | 'INSPECTION'
+  | 'DETAILING';
 
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 

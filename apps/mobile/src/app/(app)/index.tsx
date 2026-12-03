@@ -26,6 +26,7 @@ import { styles } from '@/components/home/customer/styles';
 import { TopBar } from '@/components/home/customer/TopBar';
 import { LiveStatusSection } from '@/components/home/customer/LiveStatusSection';
 import { CarHero } from '@/components/home/customer/CarHero';
+import { DetailStudioBand } from '@/components/home/customer/DetailStudioBand';
 import { NeedTiles } from '@/components/home/customer/NeedTiles';
 import { PopularRow } from '@/components/home/customer/PopularRow';
 import { RecentJobs } from '@/components/home/customer/RecentJobs';
@@ -122,7 +123,14 @@ export default function HomeScreen() {
   }
 
   if (
-    ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'TOWING', 'ROADSIDE'].includes(
+    [
+      'MECHANIC',
+      'GARAGE',
+      'AUTHORIZED_CENTER',
+      'DETAILING_STUDIO',
+      'TOWING',
+      'ROADSIDE',
+    ].includes(
       providerProfile?.providerType ?? '',
     )
   ) {
@@ -164,6 +172,9 @@ export default function HomeScreen() {
           <FadeSlideIn delay={stagger(2)}>
             <NeedTiles router={router} />
           </FadeSlideIn>
+
+          {/* 3b. Detail Studio: car detailing quotes */}
+          <DetailStudioBand router={router} />
 
           {/* 4. The one dedicated ad space, right after your own things */}
           <View style={styles.adGap}>

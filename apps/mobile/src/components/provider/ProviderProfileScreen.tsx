@@ -54,6 +54,7 @@ const TYPE_LABEL: Record<string, string> = {
   MECHANIC: 'Mechanic',
   GARAGE: 'Garage',
   AUTHORIZED_CENTER: 'Authorised centre',
+  DETAILING_STUDIO: 'Detailing studio',
   TOWING: 'Towing',
   ROADSIDE: 'Roadside assistance',
 };
@@ -63,6 +64,7 @@ const WORK_LABEL: Record<string, string> = {
   MECHANIC: 'Repair, maintenance and inspection',
   GARAGE: 'Repair, maintenance and inspection',
   AUTHORIZED_CENTER: 'Repair, maintenance and inspection',
+  DETAILING_STUDIO: 'Car detailing',
   TOWING: 'Towing and recovery',
   ROADSIDE: 'Battery, tyre and fuel help',
 };

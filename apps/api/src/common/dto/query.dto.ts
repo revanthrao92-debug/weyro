@@ -19,6 +19,7 @@ export const feedQuerySchema = cursorPaginationSchema.extend({
       'TOWING',
       'ROADSIDE',
       'INSPECTION',
+      'DETAILING',
     ])
     .optional(),
 });
@@ -91,7 +92,7 @@ export const adminBookingsQuerySchema = z
       ])
       .optional(),
     category: z
-      .enum(['REPAIR', 'MAINTENANCE', 'SPARE_PART', 'TOWING', 'ROADSIDE', 'INSPECTION'])
+      .enum(['REPAIR', 'MAINTENANCE', 'SPARE_PART', 'TOWING', 'ROADSIDE', 'INSPECTION', 'DETAILING'])
       .optional(),
   })
   .strict();
