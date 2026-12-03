@@ -28,6 +28,12 @@ export type OutboxDeliverer = (
 
 export const OUTBOX_DELIVERER = 'OUTBOX_DELIVERER';
 
+/**
+ * Deliveries in flight per drain. Keeps most of the per-task pool (DATABASE_POOL_MAX=8) for user
+ * requests. Pushes are HTTP-bound, so 5 at ~200 ms each is still ~25/s per replica.
+ */
+export const DRAIN_CONCURRENCY = 5;
+
 /** How long a claimed event stays invisible to other drains while it is delivered. */
 const CLAIM_LEASE = '5 minutes';
 
@@ -118,10 +124,26 @@ export class OutboxService {
     let delivered = 0;
     while (Date.now() < deadline) {
       const batch = await this.claim(batchSize);
-      const results = await Promise.all(batch.map((event) => this.deliverOne(event)));
-      delivered += results.filter(Boolean).length;
+      delivered += await this.deliverAll(batch);
       if (batch.length < batchSize) break;
     }
+    return delivered;
+  }
+
+  /**
+   * Deliver a claimed batch, at most DRAIN_CONCURRENCY at a time. Each delivery runs a few
+   * queries; starting all 50 at once took every pooled connection and stalled user requests
+   * for the length of the drain (load test: ~10x p99 every 10 s).
+   */
+  private async deliverAll(batch: ClaimedEvent[]): Promise<number> {
+    let next = 0;
+    let delivered = 0;
+    const worker = async () => {
+      while (next < batch.length) {
+        if (await this.deliverOne(batch[next++])) delivered += 1;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(DRAIN_CONCURRENCY, batch.length) }, worker));
     return delivered;
   }
 

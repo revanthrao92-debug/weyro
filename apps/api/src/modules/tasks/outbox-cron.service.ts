@@ -8,6 +8,8 @@ import { OutboxService } from '../notifications/outbox.service';
  * (time-boxed) through the NotificationsService deliverer. Replica-safe.
  * Sent stamps + retry backoff live inside OutboxService.drain itself.
  */
+const DRAIN_JITTER_MS = 2_000;
+
 @Injectable()
 export class OutboxCronService {
   private readonly logger = new Logger(OutboxCronService.name);
@@ -35,8 +37,10 @@ export class OutboxCronService {
     if (!this.outbox || this.running) return;
     this.running = true;
     try {
-      // Budget under the 10 s tick, so runs on one replica don't pile up.
-      const delivered = await this.outbox.drain(50, 8_000);
+      // Start at a random point in the first 2 s, so replicas (all on the same 10 s schedule)
+      // don't drain at the same instant. Jitter + budget stay under the 10 s tick.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * DRAIN_JITTER_MS));
+      const delivered = await this.outbox.drain(50, 7_000);
       if (delivered > 0) {
         this.logger.log(`Outbox drained: ${delivered} event(s) delivered`);
       }
