@@ -102,7 +102,7 @@ describe('safety of each environment', () => {
 
 describe('first deploy and migrations', () => {
   it('runs the API by default, and runs 0 tasks when deployed with apiRunning=false (keys not filled yet)', () => {
-    production.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
+    production.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 2 });
     const off = Template.fromStack(
       new WeyroEnvStack(new App(), 'TestOff', {
         env,
@@ -144,6 +144,28 @@ describe('production is stricter than staging', () => {
         ]),
       );
     }
+  });
+});
+
+describe('capacity (docs/LOAD_TEST.md)', () => {
+  const envOf = (t: Template) =>
+    (Object.values(t.findResources('AWS::ECS::TaskDefinition'))[0] as any).Properties.ContainerDefinitions[0].Environment;
+
+  it('production runs two 1 vCPU / 2 GB tasks with Redis; staging one task of the same size', () => {
+    for (const t of [production, staging]) {
+      t.hasResourceProperties('AWS::ECS::TaskDefinition', { Cpu: '1024', Memory: '2048' });
+      expect(envOf(t)).toEqual(
+        expect.arrayContaining([
+          { Name: 'UV_THREADPOOL_SIZE', Value: '8' },
+          { Name: 'DATABASE_POOL_MAX', Value: '8' },
+        ]),
+      );
+    }
+    production.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 2 });
+    production.resourceCountIs('AWS::ElastiCache::ReplicationGroup', 1);
+    expect(envOf(production)).toEqual(expect.arrayContaining([expect.objectContaining({ Name: 'REDIS_URL' })]));
+    staging.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
+    staging.resourceCountIs('AWS::ElastiCache::ReplicationGroup', 0);
   });
 });
 

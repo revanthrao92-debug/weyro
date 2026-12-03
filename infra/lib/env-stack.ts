@@ -253,7 +253,10 @@ export class WeyroEnvStack extends Stack {
         TRUST_PROXY: '2', // CloudFront, then the load balancer
         DB_HOST: db.dbInstanceEndpointAddress,
         DB_NAME,
-        DATABASE_POOL_MAX: '10',
+        // Per task. The load test used ~20% of 10, so 8 is plenty; 2 tasks x 8 stays far under RDS limits.
+        DATABASE_POOL_MAX: '8',
+        // bcrypt and other crypto run on libuv's pool (default 4 threads); logins queue behind it.
+        UV_THREADPOOL_SIZE: '8',
         STORAGE_DRIVER: 's3',
         STORAGE_BUCKET: bucket.bucketName,
         STORAGE_REGION: this.region,

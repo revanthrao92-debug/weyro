@@ -42,8 +42,10 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     dbMultiAz: false,
     dbBackupDays: 7,
     protectData: false,
-    taskCpu: 512,
-    taskMemoryMb: 1024,
+    // Same task size as production, so a staging load test measures what one production task can do.
+    // One task (no Redis) keeps staging cheap.
+    taskCpu: 1024,
+    taskMemoryMb: 2048,
     desiredCount: 1,
     redis: false,
     corsOrigins: [],
@@ -55,10 +57,12 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     dbMultiAz: false, // turn on before real traffic: doubles database cost, survives a zone outage
     dbBackupDays: 14,
     protectData: true,
-    taskCpu: 512,
-    taskMemoryMb: 1024,
-    desiredCount: 1,
-    redis: false, // turn on together with desiredCount >= 2
+    // Load test (docs/LOAD_TEST.md): 0.5 vCPU can't keep up with ~2 logins/s (bcrypt). Two tasks also
+    // mean a deploy or a crashed task never takes the API down.
+    taskCpu: 1024,
+    taskMemoryMb: 2048,
+    desiredCount: 2,
+    redis: true, // required with desiredCount >= 2 (shared rate limits, OTP limits, sockets)
     corsOrigins: [],
     logRetentionDays: 30,
   },
