@@ -29,6 +29,26 @@ const issuesFor = (input: Record<string, string>) => {
 };
 
 describe('production env validation', () => {
+  it('refuses THROTTLE_DISABLED in production; boot throws', () => {
+    expect(issuesFor({ ...productionEnv(), THROTTLE_DISABLED: 'true' })).toEqual([
+      'THROTTLE_DISABLED: THROTTLE_DISABLED must not be enabled in production',
+    ]);
+    expect(issuesFor({ ...productionEnv(), THROTTLE_DISABLED: 'false' })).toEqual([]);
+    expect(issuesFor({ ...productionEnv(), NODE_ENV: 'development', THROTTLE_DISABLED: 'true' })).toEqual([]);
+
+    const saved = process.env;
+    process.env = { ...productionEnv(), THROTTLE_DISABLED: 'true' };
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      jest.isolateModules(() => {
+        expect(() => require('./env.config')).toThrow(/THROTTLE_DISABLED must not be enabled in production/);
+      });
+    } finally {
+      process.env = saved;
+      error.mockRestore();
+    }
+  });
+
   it('accepts a complete production environment', () => {
     expect(issuesFor(productionEnv())).toEqual([]);
   });

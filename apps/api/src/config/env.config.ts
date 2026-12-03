@@ -57,6 +57,9 @@ export const envSchema = z.object({
   // Development-only OTP echo. Must be explicitly enabled and is rejected in
   // production. Never key this on NODE_ENV alone.
   OTP_DEBUG_ECHO: z.enum(['true', 'false']).default('false'),
+  // Development/load-test only: turns the HTTP rate limiter off so load tests are reproducible
+  // without editing code (docs/LOAD_TEST.md). Refused in production. The OTP send caps stay on.
+  THROTTLE_DISABLED: z.enum(['true', 'false']).default('false'),
   // SMS delivery driver for OTP: console (dev), msg91, twilio
   SMS_PROVIDER: z.enum(['console', 'msg91', 'twilio']).default('console'),
   // H5: hard ceiling on OTP SMS sends per hour across all phones (cost / abuse
@@ -154,6 +157,14 @@ export const envSchema = z.object({
       code: "custom",
       path: ['OTP_DEBUG_ECHO'],
       message: 'OTP_DEBUG_ECHO must not be enabled in production',
+    });
+  }
+
+  if (value.THROTTLE_DISABLED === 'true') {
+    ctx.addIssue({
+      code: "custom",
+      path: ['THROTTLE_DISABLED'],
+      message: 'THROTTLE_DISABLED must not be enabled in production',
     });
   }
 
