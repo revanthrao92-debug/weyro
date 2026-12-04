@@ -24,7 +24,7 @@ personal driver for your own car, by the hour or day).
 | `packages/api-contracts` | Shared types and rules (e.g. `PROVIDER_TYPE_CATEGORIES`, provider badge, reference numbers) |
 | `packages/validation` | Shared Zod schemas |
 | `infra/` | AWS CDK (Mumbai): ECS Fargate, RDS, S3, CloudFront. Not deployed yet |
-| `docs/` | This map, `DEPLOY_AWS.md`, `OWNER_CHECKLIST.md` (steps only the owner can do: Razorpay, MSG91/DLT), `REQUEST_FLOWS.md`, `ROADMAP.md`, `SECURITY.md` |
+| `docs/` | This map, `DEPLOY_AWS.md`, `OWNER_CHECKLIST.md` (steps only the owner can do: Razorpay, MSG91/DLT), `REQUEST_FLOWS.md`, `ROADMAP.md`, `SECURITY.md`, `LOAD_TEST.md` (load-test method + numbers; scripts in `scripts/loadtest/`) |
 
 The API reads `packages/*` from their built `dist/`: run `npm run build:packages` after editing them.
 
@@ -176,7 +176,11 @@ sweep) every minute; raw-upload cleanup hourly; anonymised dataset export nightl
 export scrubs phones, emails, UPI, ID and vehicle numbers, labelled addresses, and the record's own
 people and business names (cleaner v3). Names of anyone else and unlabelled addresses typed in free
 text are not detected. All are safe on several servers (locks or
-compare-and-set).
+compare-and-set). The outbox drain starts at a random point in its first 2 s and delivers at most 5
+at a time (it used to take the whole connection pool); a new request's fan-out is one INSERT for all
+recipients. The expiry job also deletes idempotency keys past their 24 h life (≤ 10k per minute).
+The provider feed reads the partial index `service_requests_feed_order_idx` in order and runs with
+`plan_cache_mode = force_custom_plan` (a generic plan made it ~40x slower; `docs/LOAD_TEST.md`).
 
 ## 5. Data model (`packages/database/prisma/schema.prisma`)
 User → CustomerProfile (vehicles, saved addresses, requests, bookings, orders, driver bookings) and/or
