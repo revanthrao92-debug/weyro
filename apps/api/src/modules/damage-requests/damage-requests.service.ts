@@ -459,7 +459,14 @@ export class DamageRequestsService {
         cursor: feedCursor,
       });
 
-      const rawResults = await this.prisma.$queryRaw<any[]>(query);
+      // Plan this query for the actual location every time. Prisma prepares statements, and after
+      // 5 runs on a connection Postgres may switch to a generic plan that can't see how selective
+      // the location box is: on 29k open requests that plan took ~150 ms instead of ~3 ms.
+      // SET LOCAL lasts only for this transaction.
+      const [, rawResults] = await this.prisma.$transaction([
+        this.prisma.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`,
+        this.prisma.$queryRaw<any[]>(query),
+      ]);
       const items = rawResults.map((req) => {
         const {
           latitude: _latitude,

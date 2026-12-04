@@ -28,7 +28,7 @@ describe('DamageRequestsService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
       },
       quotation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
+      $transaction: jest.fn((arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(mockPrisma))),
       $queryRaw: jest.fn(),
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
@@ -410,6 +410,9 @@ describe('DamageRequestsService', () => {
 
       expect(mockPrisma.$queryRaw).toHaveBeenCalled();
       expect(result.items[0].distanceKm).toBe(3.45);
+      // Planned for the real location each time (no generic plan), in the same transaction.
+      expect(mockPrisma.$executeRaw.mock.calls[0][0].join('')).toContain('SET LOCAL plan_cache_mode = force_custom_plan');
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith([expect.anything(), expect.anything()]);
     });
 
     it('filters the feed by provider type and towing capability', async () => {
@@ -565,7 +568,7 @@ describe('DamageRequestsService authorization regressions', () => {
         findUniqueOrThrow: jest.fn(),
       },
       quotation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
+      $transaction: jest.fn((arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(mockPrisma))),
       vehicle: {
         findFirst: jest.fn().mockResolvedValue({ id: 'veh-1' }),
       },
