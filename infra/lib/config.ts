@@ -4,6 +4,11 @@
  */
 export const REGION = 'ap-south-1';
 export const GITHUB_REPO = 'revanthrao92-debug/weyro';
+/**
+ * The same repo as GitHub names it in OIDC tokens with immutable subjects (owner and repo ids
+ * included, so a renamed or re-created repo can't take over the deploy role). This repo uses them.
+ */
+export const GITHUB_REPO_IMMUTABLE = 'revanthrao92-debug@261251511/weyro@1418567076';
 export const ECR_REPOSITORY = 'weyro-api';
 
 export type EnvName = 'staging' | 'production';
