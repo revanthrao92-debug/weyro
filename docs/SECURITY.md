@@ -2,7 +2,13 @@
 
 ## 1. Authentication & Credentials Security
 
-- **Password Storage**: User passwords are encrypted using `bcrypt` with a cost factor of 12 (`rounds = 12`).
+- **Password Storage**: User passwords are hashed with `bcrypt`, cost factor 10 (`BCRYPT_COST` in
+  `auth.service.ts`; it was 12 until Dec 2026). Trade-off: login was bcrypt-bound (~200 ms of a core per
+  hash at 12, ~50 ms at 10; see `docs/LOAD_TEST.md`); a stolen hash table is 4x cheaper to brute-force at
+  10, which is still OWASP's minimum for bcrypt. Older cost-12 hashes are re-hashed at 10 on the user's
+  next successful login. Until an account has logged in once, a wrong password for it takes ~150 ms
+  longer than for an unknown account (a temporary timing difference; sign-up only reveals an existing
+  account after phone verification).
 - **Timing Attack Mitigation**: When login requests target an unverified or non-existent email/phone, the authentication service executes a constant-time dummy bcrypt comparison against a pre-computed hash. This ensures indistinguishable response latency and prevents account enumeration attacks.
 - **Input Validation**: All incoming auth payloads are strictly validated using Zod schemas (`.strict()`) to prevent prototype pollution or parameter injection.
 

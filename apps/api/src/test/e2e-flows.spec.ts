@@ -17,6 +17,8 @@ import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 
 // @nestjs/schedule v12 ships as ESM-only; Jest on Node 22 cannot require it.
 // Cron scheduling is irrelevant to these flows, so stub the module before the
@@ -38,6 +40,9 @@ import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { seedRegisterOtp } from './otp-helper';
 import { STORAGE_SERVICE } from '../modules/uploads/interfaces/storage.interface';
+import { PaymentsService } from '../modules/payments/payments.service';
+import { QuotationsService } from '../modules/quotations/quotations.service';
+import { UploadsCleanupService } from '../modules/uploads/uploads-cleanup.service';
 
 jest.setTimeout(120_000);
 
@@ -126,10 +131,11 @@ describe('HTTP E2E flows (Postgres)', () => {
       .set('Authorization', `Bearer ${session.accessToken}`)
       .send({ key, contentType: 'image/png' });
     expect(res.status).toBe(201);
-    expect(res.body.key).toBe(key);
+    // BUG-31: the cleaned copy gets its own key; callers store the key finalize returns.
+    expect(res.body.key).toBe(key.replace(/\.png$/, '_clean.png'));
     expect(res.body).not.toHaveProperty('fileUrl');
     expect(res.body.previewUrl).toContain('local-file?key=');
-    return key;
+    return res.body.key as string;
   };
 
 
@@ -273,7 +279,6 @@ describe('HTTP E2E flows (Postgres)', () => {
           urgency: 'URGENT',
           mediaUrls: [],
           damagePhotos: [],
-          isBroadcast: true,
         });
 
       expect(res.status).toBe(201);
@@ -345,6 +350,21 @@ describe('HTTP E2E flows (Postgres)', () => {
       expect(booking.status).toBe('CONFIRMED');
       expect(Number(payment.amount)).toBe(2000);
       expect(payment.status).toBe('PENDING');
+    });
+
+    it('opens a chat thread for the job that both sides can see', async () => {
+      const [customerThreads, garageThreads] = await Promise.all([
+        http().get(`${API}/chat/threads`).set('Authorization', `Bearer ${customer.accessToken}`),
+        http().get(`${API}/chat/threads`).set('Authorization', `Bearer ${garage.accessToken}`),
+      ]);
+      expect(customerThreads.status).toBe(200);
+      expect(garageThreads.status).toBe(200);
+      const forRequest = (body: any) =>
+        (Array.isArray(body) ? body : body.items).filter(
+          (t: { requestId: string | null }) => t.requestId === requestId,
+        );
+      expect(forRequest(customerThreads.body)).toHaveLength(1);
+      expect(forRequest(garageThreads.body)).toHaveLength(1);
     });
 
     it('lists the booking for the customer', async () => {
@@ -874,7 +894,6 @@ describe('HTTP E2E flows (Postgres)', () => {
           urgency: 'NORMAL',
           mediaUrls: [],
           damagePhotos: [],
-          isBroadcast: true,
         });
       expect(created.status).toBe(201);
       cancelRequestId = created.body.id;
@@ -1032,7 +1051,6 @@ describe('HTTP E2E flows (Postgres)', () => {
           urgency: 'URGENT',
           mediaUrls: [],
           damagePhotos: [],
-          isBroadcast: true,
         });
       expect(created.status).toBe(201);
       multiQuoteRequestId = created.body.id;
@@ -1067,6 +1085,67 @@ describe('HTTP E2E flows (Postgres)', () => {
     });
   });
 
+  describe('Detail Studio: detailing requests reach studios and garages', () => {
+    it('routes a doorstep detailing request to a detailing studio and a garage, not repair-only work', async () => {
+      const studio = await register({
+        email: `e2e-studio-${suffix}@example.com`,
+        phone: `+9174${suffix.slice(-8)}`,
+        password,
+        role: 'PROVIDER',
+        providerType: 'DETAILING_STUDIO',
+        businessName: `E2E Detail Studio ${suffix}`,
+        address: 'Indiranagar, Bengaluru',
+        latitude: 12.979,
+        longitude: 77.641,
+      });
+      await prisma.providerProfile.updateMany({
+        where: { userId: studio.userId },
+        data: { verificationStatus: 'VERIFIED' },
+      });
+
+      const created = await http()
+        .post(`${API}/damage-requests`)
+        .set('Authorization', `Bearer ${customer.accessToken}`)
+        .send({
+          vehicleMake: 'Hyundai',
+          vehicleModel: 'Creta',
+          vehicleYear: 2022,
+          category: 'DETAILING',
+          title: 'Foam wash + 1 more',
+          description: 'Services: Foam wash, Ceramic coating\nCar size: SUV',
+          address: 'Indiranagar, Bengaluru',
+          latitude: 12.9784,
+          longitude: 77.6408,
+          urgency: 'NORMAL',
+          fulfillmentType: 'ON_SITE',
+          mediaUrls: [],
+          damagePhotos: [],
+        });
+      expect(created.status).toBe(201);
+      const detailingId = created.body.id;
+
+      const feed = async (session: Session) => {
+        const res = await http()
+          .get(`${API}/damage-requests/feed?lat=12.9784&lng=77.6408&radiusKm=25&limit=50`)
+          .set('Authorization', `Bearer ${session.accessToken}`);
+        expect(res.status).toBe(200);
+        return res.body.items as { id: string; category: string }[];
+      };
+
+      const studioFeed = await feed(studio);
+      expect(studioFeed.map((i) => i.id)).toContain(detailingId);
+      // A studio only does detailing: no repair or other work in its feed.
+      expect(studioFeed.every((i) => i.category === 'DETAILING')).toBe(true);
+      expect((await feed(garage)).map((i) => i.id)).toContain(detailingId);
+
+      const quoted = await http()
+        .post(`${API}/damage-requests/${detailingId}/quotations`)
+        .set('Authorization', `Bearer ${studio.accessToken}`)
+        .send({ partsCost: 0, labourCost: 3500, warrantyDays: 0, etaDescription: 'Tomorrow, 3 hours' });
+      expect(quoted.status).toBe(201);
+    });
+  });
+
   describe('C3/C4: media keys and optional vehicles', () => {
     // Own customer => own throttle bucket (damage-request creation is 10/min/user).
     let buyer: Session;
@@ -1078,7 +1157,6 @@ describe('HTTP E2E flows (Postgres)', () => {
       latitude: 12.9784,
       longitude: 77.6408,
       urgency: 'NORMAL',
-      isBroadcast: true,
     };
 
     beforeAll(async () => {
@@ -1187,9 +1265,7 @@ describe('HTTP E2E flows (Postgres)', () => {
       const neverFinalized = `damage-requests/${buyer.userId}/${Date.now()}_neverfinal.png`;
 
       // A signed URL for the buyer's own, genuinely finalized file.
-      const signed = (
-        await http().get(`${API}/uploads/presigned-download-url`).query({ key: mine }).set('Authorization', `Bearer ${buyer.accessToken}`)
-      ).body.downloadUrl as string;
+      const signed = (await (app.get(STORAGE_SERVICE) as any).getPresignedDownloadUrl({ key: mine })).downloadUrl as string;
       expect(signed).toContain('local-file?key=');
 
       const attempts: string[] = [theirs, wrongFolder, neverFinalized, 'https://evil.example.com/a.png', signed];
@@ -1261,7 +1337,6 @@ describe('HTTP E2E flows (Postgres)', () => {
             urgency: 'NORMAL',
             mediaUrls: [],
             damagePhotos: [],
-            isBroadcast: true,
           });
         expect(created.status).toBe(201);
         const requestId = created.body.id as string;
@@ -1334,10 +1409,11 @@ describe('HTTP E2E flows (Postgres)', () => {
     let p: Session;
 
     const makeBooking = async (title: string): Promise<{ bookingId: string; paymentId: string }> => {
-      const created = await http()
-        .post(`${API}/damage-requests`)
-        .set('Authorization', `Bearer ${c.accessToken}`)
-        .send({
+      // Created through the service, not HTTP: this block makes more requests than the
+      // 10-per-minute create limit allows, and that limit is tested elsewhere.
+      const created = await app.get(DamageRequestsService).create(
+        c.profileId,
+        {
           vehicleMake: 'Skoda',
           vehicleModel: 'Kushaq',
           vehicleYear: 2022,
@@ -1350,22 +1426,23 @@ describe('HTTP E2E flows (Postgres)', () => {
           urgency: 'NORMAL',
           mediaUrls: [],
           damagePhotos: [],
-          isBroadcast: true,
-        });
-      expect(created.status).toBe(201);
-      extraRequestIds.push(created.body.id);
+        } as any,
+        c.userId,
+      );
+      extraRequestIds.push(created.id);
       const quote = await http()
-        .post(`${API}/damage-requests/${created.body.id}/quotations`)
+        .post(`${API}/damage-requests/${created.id}/quotations`)
         .set('Authorization', `Bearer ${p.accessToken}`)
         .send({ partsCost: 1000, labourCost: 500, warrantyDays: 30, etaDescription: '1 day' });
       expect(quote.status).toBe(201);
-      const accepted = await http()
-        .post(`${API}/quotations/${quote.body.id}/accept`)
-        .set('Authorization', `Bearer ${c.accessToken}`)
-        .send({});
-      expect(accepted.status).toBe(201);
-      const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId: accepted.body.id } });
-      return { bookingId: accepted.body.id, paymentId: payment.id };
+      // Accepting is rate-limited per minute too; the HTTP accept path is covered by H6 above.
+      const accepted: any = await app.get(QuotationsService).accept(
+        quote.body.id,
+        { sub: c.userId, role: 'CUSTOMER', customerProfileId: c.profileId } as any,
+        {} as any,
+      );
+      const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId: accepted.id } });
+      return { bookingId: accepted.id, paymentId: payment.id };
     };
 
     const setStatus = (session: Session, bookingId: string, body: Record<string, unknown>) =>
@@ -1400,25 +1477,24 @@ describe('HTTP E2E flows (Postgres)', () => {
       });
     });
 
-    it('a booking cannot be COMPLETED until its payment is CAPTURED', async () => {
-      const { bookingId, paymentId } = await makeBooking('M3 unpaid completion');
+    it('an unpaid booking cannot start (pay before work), even with a provider "reason"; once paid it can start and complete', async () => {
+      const { bookingId, paymentId } = await makeBooking('M3 unpaid start');
       extraBookingIds.push(bookingId);
 
-      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
-
-      const unpaid = await setStatus(p, bookingId, { status: 'COMPLETED' });
+      const unpaid = await setStatus(p, bookingId, { status: 'IN_PROGRESS' });
       expect(unpaid.status).toBe(409);
       expect(unpaid.body.message).toMatch(/Payment must be captured/);
-      expect((await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status).toBe('IN_PROGRESS');
+      expect((await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status).toBe('CONFIRMED');
 
-      // A provider cannot talk their way around it.
-      const sneaky = await setStatus(p, bookingId, { status: 'COMPLETED', overrideReason: 'customer paid cash' });
+      // Only admins may override, and only with a reason; a provider's reason is ignored.
+      const sneaky = await setStatus(p, bookingId, { status: 'IN_PROGRESS', overrideReason: 'customer paid cash' });
       expect(sneaky.status).toBe(409);
 
       await prisma.payment.update({ where: { id: paymentId }, data: { status: 'CAPTURED', gatewayPaymentId: 'pay_m3_1' } });
-      const paid = await setStatus(p, bookingId, { status: 'COMPLETED' });
-      expect(paid.status).toBe(200);
-      expect(paid.body.status).toBe('COMPLETED');
+      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
+      const done = await setStatus(p, bookingId, { status: 'COMPLETED' });
+      expect(done.status).toBe(200);
+      expect(done.body.status).toBe('COMPLETED');
     });
 
     it('cancelling a paid booking refunds it: Refund row recorded, payment ends REFUNDED', async () => {
@@ -1461,15 +1537,102 @@ describe('HTTP E2E flows (Postgres)', () => {
         });
         const winner = start.status === 200 ? 'IN_PROGRESS' : 'CANCELLED';
         expect(booking.status).toBe(winner);
-        // The linked request tracks the booking: IN_PROGRESS only if the job started.
-        expect(booking.quotation.request.status).toBe(winner === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'ACCEPTED');
+        // The linked request tracks the booking: started -> IN_PROGRESS, cancelled -> CANCELLED.
+        expect(booking.quotation.request.status).toBe(winner);
       }
+    });
+
+    it('hardening: cancelling a booking cancels its request; the request itself cannot be cancelled while booked', async () => {
+      const { bookingId } = await makeBooking('Hardening cancel moves request');
+      extraBookingIds.push(bookingId);
+      const { requestId } = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+
+      const direct = await http()
+        .post(`${API}/damage-requests/${requestId}/cancel`)
+        .set('Authorization', `Bearer ${c.accessToken}`)
+        .send({});
+      expect(direct.status).toBe(409);
+      expect(direct.body.message).toMatch(/Cancel the booking instead/);
+
+      expect((await setStatus(c, bookingId, { status: 'CANCELLED' })).status).toBe(200);
+      expect((await prisma.serviceRequest.findUniqueOrThrow({ where: { id: requestId! } })).status).toBe('CANCELLED');
+    });
+
+    it('hardening: a payment captured after the booking was cancelled is refunded once', async () => {
+      const { bookingId, paymentId } = await makeBooking('Hardening paid after cancel');
+      extraBookingIds.push(bookingId);
+      expect((await setStatus(c, bookingId, { status: 'CANCELLED' })).status).toBe(200);
+      // The checkout page was still open: the money lands after the cancellation.
+      await prisma.payment.update({ where: { id: paymentId }, data: { status: 'CAPTURED', gatewayPaymentId: 'pay_late_1' } });
+
+      const payments = app.get(PaymentsService);
+      expect(await payments.refundIfBookingCancelled()).toBeGreaterThanOrEqual(1);
+      const refunds = await prisma.refund.findMany({ where: { paymentId } });
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].reason).toBe('paid_after_cancel');
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe('REFUNDED');
+
+      // Never twice.
+      await payments.refundIfBookingCancelled(paymentId);
+      expect(await prisma.refund.count({ where: { paymentId } })).toBe(1);
+    });
+
+    it('hardening: two Pay taps at once on a booking without a payment row create exactly one payment', async () => {
+      const { bookingId, paymentId } = await makeBooking('Hardening one payment');
+      extraBookingIds.push(bookingId);
+      // A booking from before payments were created on accept.
+      await prisma.payment.delete({ where: { id: paymentId } });
+
+      const pay = () =>
+        http()
+          .post(`${API}/payments/create-order`)
+          .set('Authorization', `Bearer ${c.accessToken}`)
+          .send({ bookingId });
+      const [a, b] = await Promise.all([pay(), pay()]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(await prisma.payment.count({ where: { bookingId } })).toBe(1);
+      expect(a.body.orderId).toBe(b.body.orderId);
+    });
+
+    it('hardening: two "Message" taps at once open one chat, not two', async () => {
+      const open = () =>
+        http()
+          .post(`${API}/chat/threads`)
+          .set('Authorization', `Bearer ${c.accessToken}`)
+          .send({ providerId: p.profileId });
+      const results = await Promise.all([open(), open(), open()]);
+      expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+      expect(new Set(results.map((r) => r.body.id)).size).toBe(1);
+      expect(
+        await prisma.thread.count({ where: { customerId: c.profileId, providerId: p.profileId, requestId: null } }),
+      ).toBe(1);
+    });
+
+    it('hardening: a raw upload is deleted by the hourly cleanup a day later', async () => {
+      const presign = await http()
+        .get(`${API}/uploads/presigned-url`)
+        .query({ filename: 'abandoned.png', contentType: 'image/png', folder: 'damage-requests', fileSize: PNG.length })
+        .set('Authorization', `Bearer ${c.accessToken}`);
+      expect(presign.status).toBe(200);
+      const key = presign.body.key as string;
+      const storage = app.get(STORAGE_SERVICE) as any;
+      await storage.receiveLocalUpload(key, PNG); // uploaded, never finalised
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(1);
+
+      const cleanup = app.get(UploadsCleanupService);
+      await cleanup.cleanupUnfinalized(new Date()); // too fresh: kept
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(1);
+
+      await cleanup.cleanupUnfinalized(new Date(Date.now() + 25 * 3_600_000));
+      expect(await prisma.pendingUpload.count({ where: { key } })).toBe(0);
+      await expect(storage.readLocalFile(key)).rejects.toThrow();
     });
 
     it('an admin can override an unpaid completion only with a reason, and it is audit-logged', async () => {
       const { bookingId } = await makeBooking('M3 admin override');
       extraBookingIds.push(bookingId);
-      expect((await setStatus(p, bookingId, { status: 'IN_PROGRESS' })).status).toBe(200);
+      // Setup: a job already in progress but unpaid (e.g. from before the pay-before-work rule).
+      await prisma.booking.update({ where: { id: bookingId }, data: { status: 'IN_PROGRESS', startedAt: new Date() } });
 
       const adminUser = await prisma.user.create({
         data: {
@@ -1496,6 +1659,98 @@ describe('HTTP E2E flows (Postgres)', () => {
       });
       expect(audit).toMatchObject({ actorId: adminUser.id, actorRole: 'ADMIN' });
       expect(audit?.newValues).toMatchObject({ status: 'COMPLETED', reason: 'Paid in cash on site' });
+    });
+  });
+
+  describe('Password reset for an older, unverified account', () => {
+    it('after resetting with the phone code, the new password logs in (it used to be refused)', async () => {
+      const phone = `+9173${suffix.slice(-8)}`;
+      const auth = app.get(AuthService);
+      const legacy = await prisma.user.create({
+        data: {
+          email: `e2e-legacy-${suffix}@example.com`,
+          phone,
+          passwordHash: await bcrypt.hash('OldPassword123!', 4),
+          role: 'CUSTOMER',
+          phoneVerified: false,
+          customerProfile: { create: { firstName: 'Legacy', lastName: 'User' } },
+        },
+      });
+      sessions.push({ accessToken: '', userId: legacy.id, profileId: '' });
+      await expect(auth.login({ emailOrPhone: phone, password: 'OldPassword123!' } as never)).rejects.toThrow();
+
+      const hash = crypto.createHmac('sha256', env.OTP_HASH_SECRET).update(`${phone}:654321`).digest('hex');
+      await prisma.oTP.upsert({
+        where: { phone },
+        update: { code: hash, purpose: 'reset_password', attempts: 0, expiresAt: new Date(Date.now() + 600_000), verifiedAt: null },
+        create: { phone, code: hash, purpose: 'reset_password', expiresAt: new Date(Date.now() + 600_000) },
+      });
+      await auth.resetPassword({ phone, code: '654321', newPassword: 'NewPassword123!' } as never);
+
+      const loggedIn: any = await auth.login({ emailOrPhone: phone, password: 'NewPassword123!' } as never);
+      expect(typeof loggedIn.accessToken).toBe('string');
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: legacy.id } })).phoneVerified).toBe(true);
+    });
+  });
+
+  describe('Paging for BOTH accounts (customer + business in one login)', () => {
+    it('pages through every conversation exactly once (page 2 used to repeat page 1)', async () => {
+      const both = await register({
+        email: `e2e-both-${suffix}@example.com`,
+        phone: `+9172${suffix.slice(-8)}`,
+        password,
+        role: 'BOTH',
+        firstName: 'Both',
+        lastName: 'Sides',
+        providerType: 'GARAGE',
+        businessName: `Both Garage ${suffix}`,
+        address: 'Kukatpally, Hyderabad',
+        latitude: 17.4948,
+        longitude: 78.3996,
+      });
+      const me = await prisma.user.findUniqueOrThrow({
+        where: { id: both.userId },
+        include: { customerProfile: true, providerProfile: true },
+      });
+      const myCustomer = me.customerProfile!.id;
+      const myProvider = me.providerProfile!.id;
+
+      // 13 conversations as a customer (with other garages) and 12 as a business (with other customers).
+      const threadIds: string[] = [];
+      for (let i = 0; i < 13; i++) {
+        const u = await prisma.user.create({
+          data: { email: `e2e-both-g${i}-${suffix}@example.com`, phone: `+9170${suffix.slice(-6)}${String(i).padStart(2, '0')}`, passwordHash: '', role: 'PROVIDER' },
+        });
+        sessions.push({ accessToken: '', userId: u.id, profileId: '' });
+        const g = await prisma.providerProfile.create({
+          data: { userId: u.id, businessName: `G${i}`, providerType: 'GARAGE', description: '', phone: u.phone!, address: 'Hyderabad', latitude: 17.4, longitude: 78.4 },
+        });
+        threadIds.push((await prisma.thread.create({ data: { customerId: myCustomer, providerId: g.id } })).id);
+      }
+      for (let i = 0; i < 12; i++) {
+        const u = await prisma.user.create({
+          data: { email: `e2e-both-c${i}-${suffix}@example.com`, phone: `+9171${suffix.slice(-6)}${String(i).padStart(2, '0')}`, passwordHash: '', role: 'CUSTOMER' },
+        });
+        sessions.push({ accessToken: '', userId: u.id, profileId: '' });
+        const c = await prisma.customerProfile.create({ data: { userId: u.id, firstName: `C${i}`, lastName: 'X' } });
+        threadIds.push((await prisma.thread.create({ data: { customerId: c.id, providerId: myProvider } })).id);
+      }
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 10; page++) {
+        const res = await http()
+          .get(`${API}/chat/threads`)
+          .query({ limit: 10, ...(cursor ? { cursor } : {}) })
+          .set('Authorization', `Bearer ${both.accessToken}`);
+        expect(res.status).toBe(200);
+        seen.push(...res.body.items.map((t: { id: string }) => t.id));
+        cursor = res.body.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen).toHaveLength(25);
+      expect(new Set(seen).size).toBe(25);
+      expect([...seen].sort()).toEqual([...threadIds].sort());
     });
   });
 

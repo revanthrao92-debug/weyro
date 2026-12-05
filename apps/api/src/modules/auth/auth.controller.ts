@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Post,
+  Body, Controller, Get, Ip, Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -35,8 +35,8 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('send-otp')
-  async sendOtp(@Body() dto: SendOtpDto) {
-    return this.authService.sendOtp(dto);
+  async sendOtp(@Body() dto: SendOtpDto, @Ip() ip: string) {
+    return this.authService.sendOtp(dto, ip);
   }
 
   @Public()

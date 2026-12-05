@@ -1,4 +1,3 @@
-import { ReactNode } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Svg, {
   Defs,
@@ -6,7 +5,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
-import { palette, radii } from '@/theme';
+import { palette } from '@/theme';
 
 /**
  * Metallic / lighting primitives.
@@ -48,9 +47,13 @@ export interface SideFadeProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** Horizontal neutral fade for text over photography (left → transparent). */
+/**
+ * Horizontal fade for text over photography (left → transparent). Always a
+ * dark photo shade, not the page colour: in light theme the page colour is
+ * near-white and would wash the photo out instead of darkening it.
+ */
 export function SideFade({
-  from = palette.canvas,
+  from = '#0A0C0E',
   reach = 0.6,
   opacity = 0.9,
   style,
@@ -71,50 +74,3 @@ export function SideFade({
   );
 }
 
-export interface SurfaceProps {
-  children: ReactNode;
-  /** 'elevated' = raised card, 'deep' = inset well. */
-  tone?: 'elevated' | 'deep';
-  radius?: number;
-  style?: StyleProp<ViewStyle>;
-}
-
-/**
- * The one metallic surface: graphite fill, titanium hairline, lighter top edge.
- * Replaces flat coloured rectangles without adding shadows.
- */
-export function Surface({ children, tone = 'elevated', radius = radii.md, style }: SurfaceProps) {
-  return (
-    <View
-      style={[
-        styles.surface,
-        { borderRadius: radius },
-        tone === 'deep' ? styles.deep : styles.elevated,
-        style,
-      ]}
-    >
-      <MetallicEdge style={styles.topEdge} opacity={0.22} />
-      {children}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  surface: {
-    borderWidth: 1,
-    borderColor: palette.border,
-    overflow: 'hidden',
-  },
-  elevated: {
-    backgroundColor: palette.surface,
-  },
-  deep: {
-    backgroundColor: palette.surfaceAlt,
-  },
-  topEdge: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-});

@@ -75,9 +75,10 @@ export async function refreshTokenSingleFlight(): Promise<string | null> {
   }
   if (!refreshInFlight) {
     refreshInFlight = tokenRefresher()
-      .catch((err) => {
-        // Refresh failed → the session is unrecoverable. Surface once.
-        void sessionExpiredHandler?.();
+      .catch((error: unknown) => {
+        // Only a server that REJECTS the session ends it (once). No network or a server error
+        // keeps the session: this request fails, the next one tries the refresh again.
+        if (isSessionRejected(error)) void sessionExpiredHandler?.();
         return null as string | null;
       })
       .finally(() => {
@@ -85,6 +86,15 @@ export async function refreshTokenSingleFlight(): Promise<string | null> {
       });
   }
   return refreshInFlight;
+}
+
+/**
+ * True only when the server says the session is no longer valid (401/403), or there is no saved
+ * session at all. Network failures (status 0), timeouts and 5xx are NOT a rejection: logging
+ * someone out because their signal dropped loses their session for nothing.
+ */
+export function isSessionRejected(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
 }
 
 /** Hard ceiling for any single API call. */
@@ -99,6 +109,24 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/**
+ * React Query retry policy: retry network and server failures up to 3 times,
+ * but not client errors (404, 403, validation) — retrying can't fix them and
+ * only keeps the screen on a skeleton for seconds. 408 and 429 are transient.
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 3) return false;
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+    return error.status === 408 || error.status === 429;
+  }
+  return true;
+}
+
+/** True when a request failed because the resource doesn't exist (vs. a network or server failure). */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
 }
 
 const RETRY_EXEMPT_PATHS = ['/auth/refresh', '/auth/login', '/auth/register', '/auth/send-otp', '/auth/verify-otp'];

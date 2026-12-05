@@ -14,10 +14,11 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { DriverProfileScreen } from '@/components/driver/DriverProfileScreen';
-import { DealerProfileScreen } from '@/components/dealer/DealerProfileScreen';
-import { MechanicProfileScreen } from '@/components/mechanic/MechanicProfileScreen';
+import { ProviderProfileScreen } from '@/components/provider/ProviderProfileScreen';
 import { AdminProfileScreen } from '@/components/admin/AdminProfileScreen';
+import { FEATURES } from '@/config/features';
 import {
+  AppearancePicker,
   ScreenContainer,
   ListItem,
   PressableScale,
@@ -50,15 +51,22 @@ export default function ProfileScreen() {
   }
 
   if (providerProfile?.providerType === 'PARTS_DEALER') {
-    return <DealerProfileScreen />;
+    return <ProviderProfileScreen />;
   }
 
   if (
-    ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'TOWING', 'ROADSIDE'].includes(
+    [
+      'MECHANIC',
+      'GARAGE',
+      'AUTHORIZED_CENTER',
+      'DETAILING_STUDIO',
+      'TOWING',
+      'ROADSIDE',
+    ].includes(
       providerProfile?.providerType ?? '',
     )
   ) {
-    return <MechanicProfileScreen />;
+    return <ProviderProfileScreen />;
   }
 
   return (
@@ -144,15 +152,17 @@ export default function ProfileScreen() {
 
         <SectionHead title="Activity" />
         <View style={styles.list}>
-          <ListItem
-            bare
-            divider
-            title="Driver Go"
-            subtitle="Driver bookings and history"
-            left={<IconRow Icon={Car} />}
-            onPress={() => router.push('/driver-go/bookings')}
-            accessibilityLabel="Driver Go bookings"
-          />
+          {FEATURES.driverGo ? (
+            <ListItem
+              bare
+              divider
+              title="Driver Go"
+              subtitle="Driver bookings and history"
+              left={<IconRow Icon={Car} />}
+              onPress={() => router.push('/driver-go/bookings')}
+              accessibilityLabel="Driver Go bookings"
+            />
+          ) : null}
           <ListItem
             bare
             divider
@@ -180,6 +190,7 @@ export default function ProfileScreen() {
         </View>
 
         <SectionHead title="Settings" />
+        <AppearancePicker />
         <View style={styles.list}>
           <ListItem
             bare
@@ -269,10 +280,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingVertical: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
   },
   tileLabel: { ...typography.label, color: palette.textSecondary },
   list: {

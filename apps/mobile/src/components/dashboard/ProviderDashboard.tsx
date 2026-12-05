@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
   },
   roleChip: {
     backgroundColor: palette.accent,
-    borderRadius: radii.pill,
+    borderRadius: radii.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
@@ -285,13 +285,11 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
-    backgroundColor: palette.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: palette.borderStrong,
     alignItems: 'center',
     paddingVertical: spacing.md,
     gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   kpiIcon: {
     width: 30,
@@ -329,10 +327,10 @@ const styles = StyleSheet.create({
   feed: { gap: spacing.sm },
   feedCard: {
     height: 84,
-    borderRadius: radii.md,
-    backgroundColor: palette.surface,
     overflow: 'hidden',
     justifyContent: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   feedPhoto: {
     position: 'absolute',

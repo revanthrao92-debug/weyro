@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -63,37 +64,28 @@ export class ChatService {
       }
     }
 
-    const existing = await this.prisma.thread.findFirst({
-      where: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId || null,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
+    const include = { customer: true, provider: true, request: true } as const;
+    const requestId = dto.requestId || null;
+    const thread = await this.prisma.$transaction(async (tx) => {
+      // The unique index can't stop duplicates when requestId is empty (Postgres treats NULLs as
+      // all different), so two quick taps could open two chats. A per-pair lock makes the second
+      // caller wait and then find the first one's thread.
+      const pair = `thread:${customerId}:${dto.providerId}:${requestId ?? ''}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pair}))`;
+      const existing = await tx.thread.findFirst({
+        where: { customerId, providerId: dto.providerId, requestId },
+        include,
+      });
+      return (
+        existing ??
+        tx.thread.create({
+          data: { customerId, providerId: dto.providerId, requestId },
+          include,
+        })
+      );
     });
 
-    if (existing) {
-      return this.shapeThread(existing);
-    }
-
-    const created = await this.prisma.thread.create({
-      data: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
-    });
-
-    return this.shapeThread(created);
+    return this.shapeThread(thread);
   }
 
   /** Never expose the other party's phone/address/KYC through chat. */
@@ -112,7 +104,7 @@ export class ChatService {
     limit: number = 20,
   ) {
     const boundedLimit = Math.min(50, Math.max(1, limit));
-    const where: any = {};
+    const where: any = { deletedAt: null };
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
     if (user.role === 'ADMIN') {
@@ -225,8 +217,8 @@ export class ChatService {
   }
 
   async verifyParticipant(threadId: string, user: AuthUserPayload) {
-    const thread = await this.prisma.thread.findUnique({
-      where: { id: threadId },
+    const thread = await this.prisma.thread.findFirst({
+      where: { id: threadId, deletedAt: null },
       include: {
         customer: {
           select: { id: true, userId: true, firstName: true, lastName: true },
@@ -264,7 +256,7 @@ export class ChatService {
     const boundedLimit = Math.min(50, Math.max(1, limit));
 
     const items = await this.prisma.message.findMany({
-      where: { threadId },
+      where: { threadId, deletedAt: null },
       take: boundedLimit,
       skip: cursor ? 1 : 0,
       cursor: cursor ? { id: cursor } : undefined,
@@ -298,6 +290,9 @@ export class ChatService {
         : user.sub === thread.provider.userId
           ? 'PROVIDER'
           : 'ADMIN';
+    if (senderRole === 'PROVIDER') {
+      await assertProviderNotSuspended(this.prisma, thread.providerId);
+    }
 
     const message = await this.prisma.$transaction(async (tx) => {
       const msg = await tx.message.create({

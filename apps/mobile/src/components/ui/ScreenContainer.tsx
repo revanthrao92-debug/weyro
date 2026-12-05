@@ -63,18 +63,17 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
     paddingVertical: spacing.lg,
   },
+  // Open: a block between hairlines, no box.
   panel: {
-    backgroundColor: palette.surface,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    borderRadius: 8,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
   },
+  // The one live block: an accent edge on the left, no box.
   rail: {
-    backgroundColor: palette.surfaceAlt,
     borderLeftWidth: 2,
     borderLeftColor: palette.accent,
-    borderRadius: 6,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
   },

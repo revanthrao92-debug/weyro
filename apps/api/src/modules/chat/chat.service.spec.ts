@@ -29,6 +29,7 @@ describe('ChatService', () => {
         findUnique: jest.fn(),
       },
       $transaction: jest.fn((callback) => callback(mockPrisma)),
+      $executeRaw: jest.fn().mockResolvedValue(1),
     };
 
     mockNotifications = {
@@ -128,7 +129,7 @@ describe('ChatService', () => {
 
   describe('verifyParticipant', () => {
     it('throws NotFoundException if thread does not exist', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue(null);
+      mockPrisma.thread.findFirst.mockResolvedValue(null);
 
       await expect(
         service.verifyParticipant('non-existent', customerUser),
@@ -136,7 +137,7 @@ describe('ChatService', () => {
     });
 
     it('throws ForbiddenException if user is not customer or provider in the thread', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -150,7 +151,7 @@ describe('ChatService', () => {
     });
 
     it('allows verified customer participant', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -163,7 +164,7 @@ describe('ChatService', () => {
     });
 
     it('allows verified provider participant', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -178,7 +179,7 @@ describe('ChatService', () => {
 
   describe('sendMessage', () => {
     it('creates message, updates lastMessageAt, and sends push notification to recipient', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',
@@ -214,9 +215,33 @@ describe('ChatService', () => {
     });
   });
 
+  describe('sendMessage by a suspended business (BUG-16/18)', () => {
+    const thread = {
+      id: 't-1',
+      customerId: 'cust-1',
+      providerId: 'prov-1',
+      customer: { userId: 'user-c', firstName: 'A', lastName: 'B' },
+      provider: { userId: 'user-p', businessName: 'AutoFix' },
+    };
+    beforeEach(() => {
+      mockPrisma.thread.findFirst.mockResolvedValue(thread);
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ id: 'prov-1', userId: 'user-p', verificationStatus: 'SUSPENDED' });
+      mockPrisma.message.create.mockResolvedValue({ id: 'msg-1' });
+    });
+
+    it('refuses messages from the suspended business', async () => {
+      await expect(service.sendMessage('t-1', providerUser, 'hi')).rejects.toThrow('suspended');
+      expect(mockPrisma.message.create).not.toHaveBeenCalled();
+    });
+
+    it('still lets the customer write (e.g. to ask about a refund)', async () => {
+      await expect(service.sendMessage('t-1', customerUser, 'hi')).resolves.toBeDefined();
+    });
+  });
+
   describe('markMessagesRead', () => {
     it('marks unread messages not sent by current user as read', async () => {
-      mockPrisma.thread.findUnique.mockResolvedValue({
+      mockPrisma.thread.findFirst.mockResolvedValue({
         id: 't-1',
         customerId: 'cust-1',
         providerId: 'prov-1',

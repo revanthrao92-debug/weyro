@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateSparePartDto,
@@ -22,7 +23,7 @@ import {
 import {
   computeProviderBadge,
 } from '@weyro/api-contracts';
-import { settleSparePartOrderPayment } from '../payments/settle-payment';
+import { refundCancelledSpareOrder, settleSparePartOrderPayment } from '../payments/settle-payment';
 import { assertOwnedMediaKeys, MEDIA_FOLDERS_BY_USE } from '../../common/media/media-key';
 import {
   notifyOrderCancelled,
@@ -39,6 +40,7 @@ import {
   encodeCursor,
 } from '../../common/utils/cursor';
 import { env } from '../../config/env.config';
+import { ensureCaptured } from '../payments/ensure-captured';
 
 @Injectable()
 export class SparePartsService {
@@ -53,6 +55,7 @@ export class SparePartsService {
 
   private async notificationContext(order: {
     id: string;
+    ref?: string;
     sparePartId: string;
     customerId: string;
     providerId: string;
@@ -76,6 +79,7 @@ export class SparePartsService {
 
     return {
       orderId: order.id,
+      ref: order.ref,
       partName: part?.name ?? 'your order',
       totalAmount: Number(order.totalAmount),
       quantity: order.quantity,
@@ -97,7 +101,8 @@ export class SparePartsService {
     const where: any = {
       isActive: true,
       deletedAt: null,
-      provider: { verificationStatus: 'VERIFIED' },
+      // A deleted dealer's listings disappear with it.
+      provider: { verificationStatus: 'VERIFIED', deletedAt: null },
     };
     const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
 
@@ -180,7 +185,7 @@ export class SparePartsService {
         id,
         isActive: true,
         deletedAt: null,
-        provider: { verificationStatus: 'VERIFIED' },
+        provider: { verificationStatus: 'VERIFIED', deletedAt: null },
       },
       include: {
         provider: {
@@ -236,6 +241,21 @@ export class SparePartsService {
         estimatedMinutes: dto.estimatedMinutes,
       },
     });
+  }
+
+  async findMineOne(providerId: string | undefined, role: string, id: string) {
+    const part = await this.prisma.sparePart.findFirst({
+      where: {
+        id,
+        deletedAt: null,
+        // Owner only (admins may open any); another dealer's part reads as not found.
+        ...(role === 'ADMIN' && !providerId ? {} : { providerId: providerId ?? 'none' }),
+      },
+    });
+    if (!part) {
+      throw new NotFoundException(`Spare part with ID ${id} not found`);
+    }
+    return part;
   }
 
   async findMine(
@@ -305,22 +325,42 @@ export class SparePartsService {
     dto: UpdateSparePartDto,
   ) {
     const part = await this.assertOwnership(id, user);
-    const kind = dto.kind ?? part.kind;
-    const [imageKey] = dto.imageUrl
-      ? await assertOwnedMediaKeys(this.prisma, user.sub ?? '', [dto.imageUrl], MEDIA_FOLDERS_BY_USE.part)
+    const { stockDelta, ...fields } = dto;
+    const kind = fields.kind ?? part.kind;
+
+    if (stockDelta !== undefined) {
+      if (kind === 'PACKAGE') {
+        throw new BadRequestException('Service packages have no stock');
+      }
+      // Relative and conditional: adds to whatever the stock is NOW, and a
+      // decrease can never take it below 0.
+      const changed = await this.prisma.sparePart.updateMany({
+        where: { id, stockQuantity: { gte: Math.max(0, -stockDelta) } },
+        data: { stockQuantity: { increment: stockDelta } },
+      });
+      if (changed.count === 0) {
+        throw new ConflictException('Stock is already 0');
+      }
+      if (Object.keys(fields).length === 0) {
+        return this.prisma.sparePart.findUniqueOrThrow({ where: { id } });
+      }
+    }
+
+    const [imageKey] = fields.imageUrl
+      ? await assertOwnedMediaKeys(this.prisma, user.sub ?? '', [fields.imageUrl], MEDIA_FOLDERS_BY_USE.part)
       : [];
 
     return this.prisma.sparePart.update({
       where: { id },
       data: {
-        ...dto,
-        imageUrl: dto.imageUrl === undefined ? undefined : imageKey,
-        condition: dto.condition as any,
+        ...fields,
+        imageUrl: fields.imageUrl === undefined ? undefined : imageKey,
+        condition: fields.condition as any,
         stockQuantity:
           kind === 'PACKAGE'
             ? 1
-            : dto.stockQuantity !== undefined
-              ? dto.stockQuantity
+            : fields.stockQuantity !== undefined
+              ? fields.stockQuantity
               : undefined,
       },
     });
@@ -343,7 +383,7 @@ export class SparePartsService {
     dto: CreateSparePartOrderDto,
   ) {
     const part = await this.prisma.sparePart.findFirst({
-      where: { id: partId, isActive: true, deletedAt: null },
+      where: { id: partId, isActive: true, deletedAt: null, provider: { deletedAt: null } },
       include: {
         provider: {
           select: { verificationStatus: true, isAvailable: true },
@@ -386,8 +426,26 @@ export class SparePartsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Reuse an open gateway order so retries don't create duplicate charges
-    if (existingPending?.gatewayOrderId) {
+    // Reuse an open gateway order so retries don't create duplicate charges,
+    // but only for the SAME order: a new quantity or address must not be
+    // silently replaced by the old one (charged for 1 after asking for 3).
+    const sameOrder =
+      existingPending &&
+      existingPending.quantity === quantity &&
+      existingPending.shippingName === (dto.shippingName ?? null) &&
+      existingPending.shippingPhone === (dto.shippingPhone ?? null) &&
+      existingPending.shippingAddress === (dto.shippingAddress ?? null) &&
+      existingPending.shippingCity === (dto.shippingCity ?? null) &&
+      existingPending.shippingPincode === (dto.shippingPincode ?? null);
+    if (existingPending && !sameOrder) {
+      // Superseded. If it still gets paid somehow, the captured-payment
+      // webhook refunds CANCELLED orders automatically.
+      await this.prisma.sparePartOrder.updateMany({
+        where: { id: existingPending.id, status: 'PENDING' },
+        data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED' },
+      });
+    }
+    if (sameOrder && existingPending?.gatewayOrderId) {
       return {
         orderId: existingPending.id,
         quantity: existingPending.quantity,
@@ -459,7 +517,8 @@ export class SparePartsService {
       return { orderId: order.id, status: 'ALREADY_PAID' };
     }
 
-    if (order.status !== 'PENDING') {
+    // FAILED stays payable: Razorpay allows another attempt on the same order after a failed one.
+    if (order.status !== 'PENDING' && order.status !== 'FAILED') {
       throw new ConflictException('Order is no longer payable');
     }
 
@@ -502,6 +561,12 @@ export class SparePartsService {
           'Gateway payment amount, currency, order or status does not match this record',
         );
       }
+      // `authorized` only reserves the money: capture it before the order counts as paid.
+      try {
+        remote = await ensureCaptured(this.gateway, remote, localMinor, order.currency);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message ?? 'Gateway payment is not captured');
+      }
     }
 
     // STEP 1: shared idempotent settlement (same fn the webhook uses)
@@ -521,6 +586,18 @@ export class SparePartsService {
 
       return result;
     });
+
+    if (settled.outOfStock) {
+      await refundCancelledSpareOrder(this.prisma, this.gateway, {
+        orderId: order.id,
+        gatewayPaymentId: dto.razorpayPaymentId,
+        amount: order.totalAmount,
+        reason: 'sold_out_after_capture',
+      });
+      throw new ConflictException(
+        'Sorry, this part sold out just before your payment went through. Your money is being refunded.',
+      );
+    }
 
     const updated =
       settled.status === 'PAID'
@@ -633,11 +710,16 @@ export class SparePartsService {
 
     try {
       // Return reserved stock for physical parts; packages never held stock.
-      const part = await this.prisma.sparePart.findUnique({
-        where: { id: order.sparePartId },
-        select: { kind: true },
-      });
-      if (part?.kind !== 'PACKAGE') {
+      // A shipped or delivered part is with the customer, not on the shelf:
+      // restocking it would let the next customer buy a unit that isn't there.
+      const stillHere = ['PENDING', 'PROCESSING', 'READY'].includes(order.fulfillmentStatus ?? 'PENDING');
+      const part = stillHere
+        ? await this.prisma.sparePart.findUnique({
+            where: { id: order.sparePartId },
+            select: { kind: true },
+          })
+        : null;
+      if (part && part.kind !== 'PACKAGE') {
         await this.prisma.sparePart.update({
           where: { id: order.sparePartId },
           data: { stockQuantity: { increment: order.quantity } },
@@ -682,6 +764,9 @@ export class SparePartsService {
       !!user.providerProfileId && order.providerId === user.providerProfileId;
     if (!isAdmin && !isDealer) {
       throw new ForbiddenException('You do not have access to this order');
+    }
+    if (!isAdmin) {
+      await assertProviderNotSuspended(this.prisma, order.providerId);
     }
 
     if (order.status !== 'PAID') {
@@ -743,6 +828,7 @@ export class SparePartsService {
       orderBy: { createdAt: 'desc' },
       take: 50,
       select: {
+        ref: true,
         id: true,
         quantity: true,
         unitPrice: true,
@@ -768,6 +854,7 @@ export class SparePartsService {
     params: {
       status?: string;
       fulfillmentStatus?: string;
+      needsAction?: boolean;
       cursor?: string;
       limit?: number;
     },
@@ -786,12 +873,18 @@ export class SparePartsService {
     if (params.fulfillmentStatus) {
       where.fulfillmentStatus = params.fulfillmentStatus;
     }
+    if (params.needsAction) {
+      // Paid and not finished, however old: the dealer's to-do list.
+      where.status = 'PAID';
+      where.fulfillmentStatus = { notIn: ['DELIVERED', 'CANCELLED'] };
+    }
 
     const items = await this.prisma.sparePartOrder.findMany({
       where,
       take: boundedLimit,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
+        ref: true,
         id: true,
         quantity: true,
         unitPrice: true,
@@ -830,60 +923,6 @@ export class SparePartsService {
     };
   }
 
-  async findAdminOrders(params: { status?: string; fulfillmentStatus?: string; cursor?: string; limit?: number }) {
-    const boundedLimit = Math.min(50, Math.max(1, params.limit || 20));
-    const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
-    const where: any = {
-      deletedAt: null,
-      ...buildCursorWhere(cursorTuple),
-    };
-
-    if (params.status) {
-      where.status = params.status;
-    }
-    if (params.fulfillmentStatus) {
-      where.fulfillmentStatus = params.fulfillmentStatus;
-    }
-
-    const items = await this.prisma.sparePartOrder.findMany({
-      where,
-      take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        quantity: true,
-        unitPrice: true,
-        totalAmount: true,
-        currency: true,
-        status: true,
-        gatewayOrderId: true,
-        gatewayPaymentId: true,
-        paidAt: true,
-        createdAt: true,
-        sparePart: {
-          select: { id: true, name: true, partNumber: true },
-        },
-        customer: {
-          select: { firstName: true, lastName: true },
-        },
-        provider: {
-          select: { businessName: true },
-        },
-      },
-    });
-
-    return {
-      items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
-    };
-  }
-
   async findOrderDetail(
     orderId: string,
     user: { role: string; customerProfileId?: string | null; providerProfileId?: string | null },
@@ -891,6 +930,7 @@ export class SparePartsService {
     const order = await this.prisma.sparePartOrder.findUnique({
       where: { id: orderId },
       select: {
+        ref: true,
         id: true,
         quantity: true,
         unitPrice: true,
@@ -973,6 +1013,8 @@ export class SparePartsService {
       };
       return {
         ...dealerView,
+        // The app picks the seller or buyer screen from this, not from the role (BOTH accounts are both).
+        viewer: 'seller' as const,
         customer: {
           firstName: order.customer.firstName,
           lastName: order.customer.lastName,
@@ -993,6 +1035,7 @@ export class SparePartsService {
       // from the provider/ops context beyond names
       return {
         ...customerView,
+        viewer: 'buyer' as const,
         customer: {
           firstName: order.customer.firstName,
           lastName: order.customer.lastName,

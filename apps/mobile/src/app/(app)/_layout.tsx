@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
+import { FEATURES } from '@/config/features';
 import { palette, fontFamilyMedium } from '@/theme';
 
 /**
@@ -52,7 +53,7 @@ export default function AppLayout() {
   const { role, providerProfile } = useAuth();
   const isDriver = providerProfile?.providerType === 'DRIVER';
   const isDealer = providerProfile?.providerType === 'PARTS_DEALER';
-  const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'].includes(
+  const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'DETAILING_STUDIO'].includes(
     providerProfile?.providerType ?? '',
   );
   const isAssist = ['TOWING', 'ROADSIDE'].includes(
@@ -107,8 +108,13 @@ export default function AppLayout() {
     : isDriver
     ? [
         <Tabs.Screen key="index" name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon(LayoutDashboard) }} />,
-        <Tabs.Screen key="driver-jobs" name="driver-jobs" options={{ title: 'Jobs', tabBarIcon: tabIcon(Briefcase) }} />,
-        <Tabs.Screen key="driver-earnings" name="driver-earnings" options={{ title: 'Earnings', tabBarIcon: tabIcon(Wallet) }} />,
+        // Driver Go switched off: an existing driver account keeps Home, Messages and Profile only.
+        ...(FEATURES.driverGo
+          ? [
+              <Tabs.Screen key="driver-jobs" name="driver-jobs" options={{ title: 'Trips', tabBarIcon: tabIcon(Briefcase) }} />,
+              <Tabs.Screen key="driver-earnings" name="driver-earnings" options={{ title: 'Earnings', tabBarIcon: tabIcon(Wallet) }} />,
+            ]
+          : hiddenDriverScreens),
         <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: tabIcon(MessageCircle) }} />,
         <Tabs.Screen key="profile" name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon(User) }} />,
             <Tabs.Screen key="notifications" name="notifications" options={{ href: null }} />,
