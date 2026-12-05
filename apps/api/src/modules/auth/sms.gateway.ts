@@ -24,7 +24,7 @@ export interface SmsGateway {
 /** Minutes an OTP stays valid — shown in the SMS body and sent to MSG91. */
 export const OTP_VALIDITY_MINUTES = 10;
 
-function maskPhone(phone: string): string {
+export function maskPhone(phone: string): string {
   if (phone.length <= 4) return '****';
   return `${'X'.repeat(Math.max(0, phone.length - 4))}${phone.slice(-4)}`;
 }

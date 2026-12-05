@@ -907,4 +907,53 @@ describe('AuthService – OTP security hardening', () => {
       ).rejects.toThrow(/Too many verification attempts/);
     });
   });
+
+  describe('failed logins: lock, logs, admin sign-in', () => {
+    const warnings = () =>
+      jest.spyOn((service as unknown as { logger: { warn: unknown } }).logger, 'warn').mockImplementation(() => undefined);
+    const login = (emailOrPhone: string, password: string) => service.login({ emailOrPhone, password } as never, '203.0.113.7');
+
+    it('locks an account after 10 wrong passwords, even the right one, for 15 minutes (429)', async () => {
+      const passwordHash = await bcrypt.hash('Right123!', 4);
+      mockPrisma.user.findFirst = jest.fn().mockResolvedValue({
+        id: 'u-lock', role: 'CUSTOMER', email: 'priya@example.com', passwordHash, isActive: true, phoneVerified: true,
+      });
+      const warn = warnings();
+      for (let i = 0; i < 10; i++) {
+        await expect(login('priya@example.com', 'Wrong123!')).rejects.toMatchObject({ status: 401 });
+      }
+      await expect(login('Priya@Example.com', 'Right123!')).rejects.toMatchObject({ status: 429 });
+      const logged = warn.mock.calls.map(([m]) => String(m));
+      expect(logged.filter((m) => m.startsWith('LOGIN_FAILED'))).toHaveLength(10);
+      expect(logged[9]).toContain('p***@example.com');
+      expect(logged[9]).toContain('203.0.113.7');
+      expect(logged.join(' ')).not.toContain('priya@');
+      expect(logged.join(' ')).not.toContain('Wrong123');
+    });
+
+    it('locks an unknown email the same way, so the lock reveals nothing', async () => {
+      mockPrisma.user.findFirst = jest.fn().mockResolvedValue(null);
+      warnings();
+      for (let i = 0; i < 10; i++) {
+        await expect(login('nobody@example.com', 'Guess123!')).rejects.toMatchObject({ status: 401 });
+      }
+      await expect(login('nobody@example.com', 'Guess123!')).rejects.toMatchObject({ status: 429 });
+    });
+
+    it('a successful login clears the count; admin sign-ins are logged', async () => {
+      const passwordHash = await bcrypt.hash('Right123!', 4);
+      mockPrisma.user.update = jest.fn();
+      mockPrisma.user.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      mockPrisma.user.findFirst = jest.fn().mockResolvedValue({
+        id: 'u-admin', role: 'ADMIN', email: 'boss@example.com', passwordHash, isActive: true, phoneVerified: true,
+      });
+      const warn = warnings();
+      for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
+      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      // Count reset: nine more mistakes still don't lock.
+      for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
+      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      expect(warn.mock.calls.filter(([m]) => String(m).startsWith('ADMIN_LOGIN'))).toHaveLength(2);
+    });
+  });
 });

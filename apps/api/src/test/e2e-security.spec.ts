@@ -10,6 +10,8 @@ import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../modules/auth/auth.service';
 import { seedRegisterOtp } from './otp-helper';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 
 /**
  * Phase 1 security regressions — authentication, authorization, validation.
@@ -395,6 +397,32 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
       for (const phone of phones) await cleanup(phone);
       const left = await redis.keys('weyro:otp:send:ip:*');
       if (left.length) await redis.del(...left);
+    }
+  });
+
+  it('login lock (Redis): 10 wrong passwords lock the account for everyone, even with the right one', async () => {
+    const email = `e2e-lock-${Date.now()}@example.com`;
+    const user = await prisma.user.create({
+      data: {
+        email, phone: newPhone(), role: 'CUSTOMER', phoneVerified: true,
+        passwordHash: await bcrypt.hash('LockRight123!', 4),
+        customerProfile: { create: { firstName: 'Lock', lastName: 'Test' } },
+      },
+    });
+    const key = `weyro:login:fail:${createHash('sha256').update(email).digest('hex')}`;
+    try {
+      for (let i = 0; i < 10; i++) {
+        expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'Wrong123!' })).status).toBe(401);
+      }
+      expect(await redis.get(key)).toBe('10');
+      const locked = await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' });
+      expect(locked.status).toBe(429);
+      expect(locked.body.message).toMatch(/Too many failed attempts/);
+      await redis.del(key); // the lock lifting (15 min in real life)
+      expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' })).status).toBe(201);
+    } finally {
+      await redis.del(key);
+      await prisma.user.deleteMany({ where: { id: user.id } });
     }
   });
 

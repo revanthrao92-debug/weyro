@@ -350,6 +350,19 @@ export class WeyroEnvStack extends Stack {
       1,
       'Login-code SMS sends reached 80% of (or hit) the hourly cap: possible SMS pumping',
     );
+    // Log-based security alarms (markers written by auth.service.ts).
+    const logAlarm = (id: string, marker: string, threshold: number, description: string) => {
+      const filter = new logs.MetricFilter(this, `${id}Filter`, {
+        logGroup,
+        metricNamespace: 'Weyro',
+        metricName: `${config.name}-${marker.toLowerCase().replace(/_/g, '-')}`,
+        filterPattern: logs.FilterPattern.anyTerm(marker),
+        metricValue: '1',
+      });
+      alarm(id, filter.metric({ period: Duration.minutes(5), statistic: 'Sum' }), threshold, description);
+    };
+    logAlarm('LoginFailures', 'LOGIN_FAILED', 100, '100+ failed logins in 5 minutes: possible password guessing');
+    logAlarm('AdminLogin', 'ADMIN_LOGIN', 1, 'Someone signed in to the admin account');
     alarm('ApiUnhealthy', targets.metrics.unhealthyHostCount({ period: Duration.minutes(5) }), 1, 'An API server is failing its health check', 2);
     alarm('DbCpu', db.metricCPUUtilization({ period: Duration.minutes(5) }), 80, 'Database CPU above 80% for 15 minutes', 3);
     new cloudwatch.Alarm(this, 'DbStorageLow', {

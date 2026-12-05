@@ -141,7 +141,8 @@ async function bootstrap() {
   // redirect. So it skips the origin allowlist; every other route keeps it.
   const CHECKOUT_CALLBACK = '/api/v1/payments/checkout-callback';
   app.enableCors((req: express.Request, done: (err: Error | null, options: CorsOptions) => void) => {
-    const base: CorsOptions = { methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS', credentials: true };
+    // No cookies anywhere (Bearer tokens), so browsers never need to send credentials cross-site.
+    const base: CorsOptions = { methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS', credentials: false };
     if (req.path === CHECKOUT_CALLBACK) return done(null, { ...base, origin: false });
     const origin = req.header('Origin');
     if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {

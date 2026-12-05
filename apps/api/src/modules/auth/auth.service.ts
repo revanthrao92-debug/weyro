@@ -23,6 +23,7 @@ import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
+import { maskPhone } from './sms.gateway';
 
 /**
  * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
@@ -34,6 +35,22 @@ export const BCRYPT_COST = 10;
 
 /** Fixed word in OTP abuse alerts; a CloudWatch metric filter on it emails the team (env-stack). */
 export const OTP_ALERT_MARKER = 'OTP_ABUSE_ALERT';
+/** Logged on every failed password login (CloudWatch alarm on spikes). */
+export const LOGIN_FAILED_MARKER = 'LOGIN_FAILED';
+/** Logged on every successful admin login (CloudWatch emails it). */
+export const ADMIN_LOGIN_MARKER = 'ADMIN_LOGIN';
+/** Wrong passwords allowed per email/phone in LOGIN_LOCK_SECONDS before logins are refused. */
+export const LOGIN_MAX_FAILURES = 10;
+export const LOGIN_LOCK_SECONDS = 15 * 60;
+
+/** Email or phone for logs: enough to recognise, not enough to reuse. */
+export function maskIdentifier(term: string): string {
+  if (term.includes('@')) {
+    const [name, domain] = term.split('@');
+    return `${name.slice(0, 1)}***@${domain}`;
+  }
+  return maskPhone(term);
+}
 
 // Pre-computed hash (of a random string) at BCRYPT_COST: an unknown user costs the same as a known one.
 const DUMMY_HASH =
@@ -55,6 +72,8 @@ export class AuthService {
   /** Fallback per-IP send counts when Redis is not available. */
   private readonly otpSendsByIp = new Map<string, { hour: number; count: number }>();
   private readonly alertsSent = new Set<string>();
+  /** Fallback failed-login counts when Redis is not available. */
+  private readonly loginFailuresLocal = new Map<string, { count: number; until: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -216,7 +235,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, ip?: string) {
     const rawTerm = (dto.emailOrPhone || dto.email || '').trim();
     const term = rawTerm.toLowerCase();
     // H3: a phone identifier is normalized to E.164 so 9876543210,
@@ -224,6 +243,17 @@ export class AuthService {
     const phoneTerm = rawTerm.includes('@')
       ? rawTerm
       : (normalizePhone(rawTerm) ?? rawTerm);
+
+    // Per-account lock: counted by the identifier, whether or not an account exists, so the lock
+    // itself never reveals which emails/phones are registered. Checked before any password work.
+    const identifier = rawTerm.includes('@') ? term : phoneTerm;
+    const lockKey = `weyro:login:fail:${crypto.createHash('sha256').update(identifier).digest('hex')}`;
+    if ((await this.loginFailures(lockKey)) >= LOGIN_MAX_FAILURES) {
+      throw new HttpException(
+        'Too many failed attempts. Try again in 15 minutes, or reset your password.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
 
     const user = await this.prisma.user.findFirst({
       where: {
@@ -242,7 +272,15 @@ export class AuthService {
     // H1: a password can only authenticate an account whose phone was proven
     // via OTP. Legacy unverified rows must sign in with an OTP first.
     if (!user || !isPasswordValid || !user.isActive || !user.phoneVerified) {
+      const failures = await this.recordLoginFailure(lockKey);
+      this.logger.warn(
+        `${LOGIN_FAILED_MARKER}: ${maskIdentifier(identifier)} from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`,
+      );
       throw new UnauthorizedException('Invalid email/phone or password');
+    }
+    await this.clearLoginFailures(lockKey);
+    if (user.role === 'ADMIN') {
+      this.logger.warn(`${ADMIN_LOGIN_MARKER}: admin signed in from ${ip ?? 'unknown ip'}`);
     }
 
     // Move an older (cost 12) hash to BCRYPT_COST, using the password we just verified.
@@ -596,6 +634,51 @@ export class AuthService {
         'Too many verification codes requested from this network. Please try again later.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+  }
+
+  /** Failed logins for this identifier in the current window (Redis, or this process without it). */
+  private async loginFailures(key: string): Promise<number> {
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        return Number((await this.redis.get(key)) ?? 0);
+      } catch {
+        // fall through to the local count
+      }
+    }
+    const entry = this.loginFailuresLocal.get(key);
+    return entry && entry.until > Date.now() ? entry.count : 0;
+  }
+
+  private async recordLoginFailure(key: string): Promise<number> {
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        return Number(
+          await this.redis.eval(
+            `local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n`,
+            1,
+            key,
+            String(LOGIN_LOCK_SECONDS),
+          ),
+        );
+      } catch (error) {
+        this.logger.warn(`Redis login limiter unavailable, counting locally: ${(error as Error).message}`);
+      }
+    }
+    const now = Date.now();
+    const entry = this.loginFailuresLocal.get(key);
+    const next = entry && entry.until > now ? { count: entry.count + 1, until: entry.until } : { count: 1, until: now + LOGIN_LOCK_SECONDS * 1000 };
+    this.loginFailuresLocal.set(key, next);
+    if (this.loginFailuresLocal.size > 10_000) {
+      for (const [k, v] of this.loginFailuresLocal) if (v.until <= now) this.loginFailuresLocal.delete(k);
+    }
+    return next.count;
+  }
+
+  private async clearLoginFailures(key: string): Promise<void> {
+    this.loginFailuresLocal.delete(key);
+    if (this.redis && this.redis.status === 'ready') {
+      await this.redis.del(key).catch(() => undefined);
     }
   }
 

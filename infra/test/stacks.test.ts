@@ -167,6 +167,15 @@ describe('capacity (docs/LOAD_TEST.md)', () => {
     staging.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
   });
 
+  it('emails on failed-login spikes and on every admin sign-in', () => {
+    for (const t of [production, staging]) {
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('LOGIN_FAILED') });
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('ADMIN_LOGIN') });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmDescription: Match.stringLikeRegexp('failed logins'), Threshold: 100 });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmDescription: Match.stringLikeRegexp('admin account'), Threshold: 1 });
+    }
+  });
+
   it('emails when the API logs an OTP abuse alert', () => {
     for (const t of [production, staging]) {
       t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('OTP_ABUSE_ALERT') });

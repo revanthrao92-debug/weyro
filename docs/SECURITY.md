@@ -60,3 +60,19 @@
 - **Reserve Bank of India (RBI) Guidelines**: Under RBI Guidelines on Regulation of Payment Aggregators and Payment Gateways (RBI/DPSS/2019-20/174):
   - No marketplace platform can hold customer or merchant funds in general corporate accounts without a PA license or an approved Nodal/Escrow account arrangement with a scheduled commercial bank.
   - Automated marketplace split disbursements and vendor payouts must operate through an authorized Payment Aggregator's marketplace infrastructure (e.g., Razorpay Route) with KYC-verified partner accounts.
+
+## Login protection and security alerts (Dec 2026)
+- **Account lock:** 10 wrong passwords for one email/phone within 15 minutes → logins for it are refused
+  (429) for 15 minutes; password reset still works. Counted per identifier whether or not an account
+  exists, so the lock reveals nothing. Shared across servers in Redis (`weyro:login:fail:<sha256>`).
+  Trade-off: someone who knows an email can lock that person out for 15 minutes.
+- **Logs:** every failed login logs `LOGIN_FAILED` with a masked email/phone and the IP; every admin
+  sign-in logs `ADMIN_LOGIN`. CloudWatch emails on 100+ failures in 5 minutes and on any admin sign-in.
+- **Errors:** logs and Sentry get the request path only (query strings can hold signed links);
+  database errors reach clients as plain messages without column names.
+- **CORS:** `credentials: false` (no cookies are used).
+- **GitHub:** secret scanning, push protection, Dependabot alerts and security updates are on.
+- **Open (see audit, Dec 2026):** admin 2-step login, a limited database user instead of the RDS
+  master user, a scoped CDK execution role, field encryption for licence numbers and documents, a
+  tested restore, a ZAP scan / pentest, 9 High npm advisories (socket.io chain, Prisma 7 upgrade).
+
