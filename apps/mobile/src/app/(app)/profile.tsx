@@ -16,6 +16,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { DriverProfileScreen } from '@/components/driver/DriverProfileScreen';
 import { ProviderProfileScreen } from '@/components/provider/ProviderProfileScreen';
 import { AdminProfileScreen } from '@/components/admin/AdminProfileScreen';
+import { FEATURES } from '@/config/features';
 import {
   AppearancePicker,
   ScreenContainer,
@@ -151,15 +152,17 @@ export default function ProfileScreen() {
 
         <SectionHead title="Activity" />
         <View style={styles.list}>
-          <ListItem
-            bare
-            divider
-            title="Driver Go"
-            subtitle="Driver bookings and history"
-            left={<IconRow Icon={Car} />}
-            onPress={() => router.push('/driver-go/bookings')}
-            accessibilityLabel="Driver Go bookings"
-          />
+          {FEATURES.driverGo ? (
+            <ListItem
+              bare
+              divider
+              title="Driver Go"
+              subtitle="Driver bookings and history"
+              left={<IconRow Icon={Car} />}
+              onPress={() => router.push('/driver-go/bookings')}
+              accessibilityLabel="Driver Go bookings"
+            />
+          ) : null}
           <ListItem
             bare
             divider

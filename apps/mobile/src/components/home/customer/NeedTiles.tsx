@@ -16,7 +16,8 @@ const PART_SCALE = 0.78;
 const MAX_TILE = 180;
 
 /**
- * "What do you need?": six tiles, three across. No frames or squares: each photo floats on a soft
+ * "What do you need?": six tiles (five while Driver Go is switched off), three across; a short last
+ * row is centred, so no empty slot shows. No frames or squares: each photo floats on a soft
  * studio light that fades into the page (invisible on the light theme, a spotlight on the dark one),
  * like the parts in the hero picture, with the name underneath.
  */
@@ -94,7 +95,7 @@ function StudioLight({ size, id }: { size: number; id: string }) {
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: spacing.lg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: GAP, rowGap: spacing.lg },
   square: { alignItems: 'center', justifyContent: 'center' },
   subject: { position: 'relative', zIndex: 1 },
   label: {

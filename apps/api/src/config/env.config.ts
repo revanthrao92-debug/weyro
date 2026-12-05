@@ -60,6 +60,9 @@ export const envSchema = z.object({
   // Development/load-test only: turns the HTTP rate limiter off so load tests are reproducible
   // without editing code (docs/LOAD_TEST.md). Refused in production. The OTP send caps stay on.
   THROTTLE_DISABLED: z.enum(['true', 'false']).default('false'),
+  // Driver Go (driver hire). Off for launch: every /driver-go endpoint answers 404 and its scheduled
+  // work is skipped. The code, tables and data stay; set 'true' to bring it back as it was.
+  FEATURE_DRIVER_GO: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   // SMS delivery driver for OTP: console (dev), msg91, twilio
   SMS_PROVIDER: z.enum(['console', 'msg91', 'twilio']).default('console'),
   // H5: hard ceiling on OTP SMS sends per hour across all phones (cost / abuse

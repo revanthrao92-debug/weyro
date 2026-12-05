@@ -1,6 +1,7 @@
 import { ExpiryCronService } from './expiry-cron.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AdvisoryLockService } from '../../prisma/advisory-lock.service';
+import { env } from '../../config/env.config';
 
 describe('ExpiryCronService', () => {
   const build = (locked: boolean) => {
@@ -67,5 +68,20 @@ describe('ExpiryCronService', () => {
     expect(prisma.driverBooking.updateMany).toHaveBeenCalledWith({ where: { id: 't1', status: 'REQUESTED' }, data: { status: 'EXPIRED' } });
     expect(prisma.outboxEvent.create).toHaveBeenCalledTimes(1);
     expect(prisma.outboxEvent.create.mock.calls[0][0].data.payload).toMatchObject({ userId: 'u1', title: 'No driver accepted your trip' });
+  });
+
+  it('leaves Driver Go trips alone (no notifications) while the feature is switched off', async () => {
+    const flag = env as { FEATURE_DRIVER_GO: boolean };
+    flag.FEATURE_DRIVER_GO = false;
+    try {
+      const { service, prisma, lock } = build(true);
+      await service.handleExpiration();
+      expect(prisma.driverBooking.findMany).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+      expect(prisma.serviceRequest.updateMany).toHaveBeenCalled(); // the rest still runs
+      expect(lock.release).toHaveBeenCalledWith('expiry');
+    } finally {
+      flag.FEATURE_DRIVER_GO = true;
+    }
   });
 });

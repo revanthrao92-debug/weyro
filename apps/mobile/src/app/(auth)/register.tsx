@@ -16,6 +16,7 @@ import { Input, Chip, BackButton, Button } from '@/components/ui';
 import { palette, spacing, radii, typography, displayFamily } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { notice } from '@/lib/confirm';
+import { FEATURES } from '@/config/features';
 
 type RoleOption = 'CUSTOMER' | 'PROVIDER' | 'BOTH';
 
@@ -27,7 +28,7 @@ const PROVIDER_TYPES = [
   { value: 'TOWING', label: 'Towing' },
   { value: 'ROADSIDE', label: 'Roadside' },
   { value: 'DRIVER', label: 'Driver' },
-] as const;
+].filter((type) => FEATURES.driverGo || type.value !== 'DRIVER'); // Driver Go off: no driver sign-up
 
 const TOWING_TYPES = [
   { value: 'FLATBED', label: 'Flatbed' },

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AdvisoryLockService } from '../../prisma/advisory-lock.service';
+import { env } from '../../config/env.config';
 
 const LOCK = 'expiry';
 /** Expired idempotency keys deleted per minute at most (10k/min outpaces any real write rate). */
@@ -57,7 +58,8 @@ export class ExpiryCronService {
 
       // 3. Driver trips nobody accepted before their start time: expire them (frees the driver's slot)
       //    and tell the customer to book someone else.
-      const unanswered = await this.prisma.driverBooking.findMany({
+      //    Skipped while Driver Go is switched off (FEATURE_DRIVER_GO): no Driver Go notifications.
+      const unanswered = !env.FEATURE_DRIVER_GO ? [] : await this.prisma.driverBooking.findMany({
         where: { status: 'REQUESTED', startAt: { lt: now }, deletedAt: null },
         select: { id: true, ref: true, customer: { select: { userId: true } } },
         take: 200,

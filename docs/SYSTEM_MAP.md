@@ -124,6 +124,12 @@ compare-and-set on the status it read. Completing increments the business's
 - Order detail returns `viewer: 'seller' | 'buyer'` and the app picks the screen from that.
 
 ### 4.5 Driver Go
+**Hidden at launch (feature flag, Dec 2026).** API `FEATURE_DRIVER_GO` and app
+`EXPO_PUBLIC_FEATURE_DRIVER_GO` are off unless set to `true`. While off: every `/driver-go` endpoint
+answers 404 (a middleware in `DriverGoModule`, before login), the expiry job skips driver trips, and
+the app has no Driver Go tile, profile row, driver sign-up, driver tabs or notification links; any
+driver route opened by link redirects Home (`withDriverGo`). Code, tables and data are kept; turning
+both flags on restores the behaviour below. It may return as "pickup & drop for service".
 - Fare (`driver-pricing.ts`): hourly or daily (8 h) rate, +15% night surcharge (22:00–06:00 IST),
   platform commission 18%. The booking must fit the driver's weekly availability and not clash.
 - Trip: REQUESTED → CONFIRMED (driver accepts, VERIFIED only) → DRIVER_EN_ROUTE → ARRIVED →

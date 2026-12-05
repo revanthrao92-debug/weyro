@@ -13,7 +13,8 @@ import { useBookings } from '@/hooks/useBookings';
 import { useAddresses, useReplaceAddresses, useVehicles } from '@/hooks/useProfile';
 import { useParts } from '@/hooks/useParts';
 import { useNotifications } from '@/hooks/useNotifications';
-import { ScreenContainer, AdSlot, FadeSlideIn } from '@/components/ui';
+import { ScreenContainer, AdSlot, FadeSlideIn, EmptyState } from '@/components/ui';
+import { FEATURES } from '@/config/features';
 import { stagger } from '@/theme';
 import { LocationPicker, type PickedLocation } from '@/maps';
 
@@ -115,7 +116,13 @@ export default function HomeScreen() {
   }
 
   if (providerProfile?.providerType === 'DRIVER') {
-    return <DriverDashboard />;
+    if (FEATURES.driverGo) return <DriverDashboard />;
+    // Driver Go switched off: existing driver accounts see a short note, no links into it.
+    return (
+      <ScreenContainer>
+        <EmptyState title="Driver jobs are paused" message="We'll let you know when you can take trips again." />
+      </ScreenContainer>
+    );
   }
 
   if (providerProfile?.providerType === 'PARTS_DEALER') {

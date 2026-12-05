@@ -1,4 +1,5 @@
 import { StatusTone } from '@/theme';
+import { FEATURES } from '@/config/features';
 
 export function requestTone(status: string): StatusTone {
   switch (status) {
@@ -30,7 +31,7 @@ export type HomeService = { label: string; detail: string; go: string; urgent?: 
   | { image: number; illustration?: never }
   | { illustration: 'driver'; image?: never }
 );
-export const SERVICES: HomeService[] = [
+const ALL_SERVICES: HomeService[] = [
   {
     label: 'Repair',
     detail: 'Engine, dents',
@@ -69,6 +70,12 @@ export const SERVICES: HomeService[] = [
     illustration: 'driver',
   },
 ];
+
+/** The Home tiles to show: Driver Go only while its feature flag is on. */
+export function homeServices(driverGo: boolean = FEATURES.driverGo): HomeService[] {
+  return ALL_SERVICES.filter((service) => driverGo || service.go !== '/driver-go');
+}
+export const SERVICES = homeServices();
 // Workshop band: Unsplash (photo-1615906655593-ad0386982a0f), cropped + graded
 // locally; Unsplash license allows commercial use without attribution.
 
