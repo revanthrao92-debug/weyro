@@ -33,6 +33,11 @@ export interface EnvConfig {
    */
   corsOrigins: string[];
   logRetentionDays: number;
+  /**
+   * Staging test mode: login codes go to the API logs instead of SMS and payments are simulated
+   * (APP_ENV=staging). Lets staging run before MSG91/Razorpay are set up. Never on production.
+   */
+  testMode: boolean;
 }
 
 /**
@@ -55,6 +60,7 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     redis: false,
     corsOrigins: [],
     logRetentionDays: 14,
+    testMode: true,
   },
   production: {
     name: 'production',
@@ -70,5 +76,6 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     redis: true, // required with desiredCount >= 2 (shared rate limits, OTP limits, sockets)
     corsOrigins: [],
     logRetentionDays: 30,
+    testMode: false, // never: production always uses real SMS and Razorpay
   },
 };

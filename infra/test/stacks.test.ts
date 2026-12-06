@@ -125,25 +125,44 @@ describe('first deploy and migrations', () => {
 });
 
 describe('production is stricter than staging', () => {
+  it('production keeps its secrets on delete; staging removes them (no leftovers after a failed deploy)', () => {
+    const policies = (t: Template) =>
+      Object.values(t.findResources('AWS::SecretsManager::Secret'))
+        .filter((r: any) => /\/(jwt-access|jwt-refresh|otp-hash|providers)$/.test(r.Properties.Name ?? ''))
+        .map((r: any) => r.DeletionPolicy);
+    expect(policies(production)).toEqual(['Retain', 'Retain', 'Retain', 'Retain']);
+    expect(policies(staging)).toEqual(['Delete', 'Delete', 'Delete', 'Delete']);
+  });
+
   it('production keeps its database on delete and protects it; staging does not', () => {
     production.hasResource('AWS::RDS::DBInstance', { DeletionPolicy: 'Snapshot', Properties: Match.objectLike({ DeletionProtection: true }) });
     staging.hasResource('AWS::RDS::DBInstance', { DeletionPolicy: 'Delete', Properties: Match.objectLike({ DeletionProtection: false }) });
     production.hasResourceProperties('AWS::RDS::DBInstance', { BackupRetentionPeriod: 14 });
   });
 
-  it('both run the real services in production mode (staging with test keys), with an explicit CORS list', () => {
+  it('production runs the real SMS and payment services, never the staging test mode', () => {
     const envOf = (t: Template) =>
       (Object.values(t.findResources('AWS::ECS::TaskDefinition'))[0] as any).Properties.ContainerDefinitions[0].Environment;
-    for (const t of [production, staging]) {
-      expect(envOf(t)).toEqual(
-        expect.arrayContaining([
-          { Name: 'NODE_ENV', Value: 'production' },
-          { Name: 'PAYMENT_GATEWAY', Value: 'razorpay' },
-          { Name: 'SMS_PROVIDER', Value: 'msg91' },
-          expect.objectContaining({ Name: 'CORS_ORIGINS' }),
-        ]),
-      );
-    }
+    expect(ENVIRONMENTS.production.testMode).toBe(false);
+    expect(envOf(production)).toEqual(
+      expect.arrayContaining([
+        { Name: 'NODE_ENV', Value: 'production' },
+        { Name: 'PAYMENT_GATEWAY', Value: 'razorpay' },
+        { Name: 'SMS_PROVIDER', Value: 'msg91' },
+        expect.objectContaining({ Name: 'CORS_ORIGINS' }),
+      ]),
+    );
+    expect(envOf(production).map((e: { Name: string }) => e.Name)).not.toContain('APP_ENV');
+    // Staging: production mode with only SMS and payments in test mode.
+    expect(envOf(staging)).toEqual(
+      expect.arrayContaining([
+        { Name: 'NODE_ENV', Value: 'production' },
+        { Name: 'APP_ENV', Value: 'staging' },
+        { Name: 'PAYMENT_GATEWAY', Value: 'mock' },
+        { Name: 'SMS_PROVIDER', Value: 'console' },
+        expect.objectContaining({ Name: 'CORS_ORIGINS' }),
+      ]),
+    );
   });
 });
 

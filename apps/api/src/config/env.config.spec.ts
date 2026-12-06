@@ -1,4 +1,4 @@
-import { envSchema } from './env.config';
+import { envSchema, isRealProduction } from './env.config';
 
 /** A complete, valid production environment; each test removes/changes one key. */
 const productionEnv = (): Record<string, string> => ({
@@ -27,6 +27,45 @@ const issuesFor = (input: Record<string, string>) => {
   const result = envSchema.safeParse(input);
   return result.success ? [] : result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
 };
+
+describe('staging test mode (APP_ENV=staging)', () => {
+  const stagingTest = () => {
+    const e: Record<string, string> = { ...productionEnv(), APP_ENV: 'staging', SMS_PROVIDER: 'console', PAYMENT_GATEWAY: 'mock' };
+    delete e.RAZORPAY_KEY_ID;
+    delete e.RAZORPAY_KEY_SECRET;
+    delete e.RAZORPAY_WEBHOOK_SECRET;
+    delete e.MSG91_AUTH_KEY;
+    return e;
+  };
+
+  it('lets staging run with codes in the logs and simulated payments', () => {
+    expect(issuesFor(stagingTest())).toEqual([]);
+    expect(isRealProduction({ NODE_ENV: 'production', APP_ENV: 'staging' })).toBe(false);
+  });
+
+  it('real production still refuses console SMS, simulated payments and missing keys', () => {
+    const prod = { ...stagingTest() };
+    delete prod.APP_ENV;
+    const issues = issuesFor(prod);
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        'PAYMENT_GATEWAY: PAYMENT_GATEWAY=mock is not allowed in production',
+        'SMS_PROVIDER: SMS_PROVIDER must be a real provider (msg91|twilio) in production',
+        'RAZORPAY_KEY_ID: RAZORPAY_KEY_ID is required in production',
+      ]),
+    );
+    expect(isRealProduction({ NODE_ENV: 'production', APP_ENV: undefined })).toBe(true);
+  });
+
+  it('only "staging" is accepted as APP_ENV', () => {
+    expect(issuesFor({ ...stagingTest(), APP_ENV: 'prod' }).some((i) => i.startsWith('APP_ENV'))).toBe(true);
+  });
+
+  it('keeps every other production rule on staging (e.g. dev secrets refused)', () => {
+    const issues = issuesFor({ ...stagingTest(), OTP_HASH_SECRET: 'weyro_dev_otp_hash_secret_32_chars_x' });
+    expect(issues.some((i) => i.startsWith('OTP_HASH_SECRET'))).toBe(true);
+  });
+});
 
 describe('production env validation', () => {
   it('refuses THROTTLE_DISABLED in production; boot throws', async () => {

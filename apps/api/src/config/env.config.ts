@@ -60,6 +60,10 @@ export const envSchema = z.object({
   // Development/load-test only: turns the HTTP rate limiter off so load tests are reproducible
   // without editing code (docs/LOAD_TEST.md). Refused in production. The OTP send caps stay on.
   THROTTLE_DISABLED: z.enum(['true', 'false']).default('false'),
+  // Staging test mode (AWS staging stack only, never production): allows SMS_PROVIDER=console
+  // (login codes go to the logs) and PAYMENT_GATEWAY=mock (simulated payments) while every other
+  // production check stays on. Unset = real production rules.
+  APP_ENV: z.enum(['staging']).optional(),
   // Driver Go (driver hire). Off for launch: every /driver-go endpoint answers 404 and its scheduled
   // work is skipped. The code, tables and data stay; set 'true' to bring it back as it was.
   FEATURE_DRIVER_GO: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -124,7 +128,10 @@ export const envSchema = z.object({
     });
   }
 
-  if (value.PAYMENT_GATEWAY === 'mock') {
+  // Staging test mode relaxes only the SMS and payment rules below (see APP_ENV).
+  const testMode = value.APP_ENV === 'staging';
+
+  if (value.PAYMENT_GATEWAY === 'mock' && !testMode) {
     ctx.addIssue({
       code: "custom",
       path: ['PAYMENT_GATEWAY'],
@@ -187,9 +194,9 @@ export const envSchema = z.object({
 
   for (const key of [
     'STORAGE_BUCKET',
-    'RAZORPAY_KEY_ID',
-    'RAZORPAY_KEY_SECRET',
-    'RAZORPAY_WEBHOOK_SECRET',
+    ...(testMode && value.PAYMENT_GATEWAY === 'mock'
+      ? []
+      : (['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const)),
     'OTP_HASH_SECRET',
     'SMS_PROVIDER',
     // H7: behind a proxy every client would share one IP bucket (or spoof
@@ -216,7 +223,7 @@ export const envSchema = z.object({
   }
 
   // A real SMS provider (with credentials) is mandatory in production.
-  if (value.SMS_PROVIDER === 'console') {
+  if (value.SMS_PROVIDER === 'console' && !testMode) {
     ctx.addIssue({
       code: "custom",
       path: ['SMS_PROVIDER'],
@@ -290,3 +297,8 @@ export function getEnv(): EnvConfig {
 }
 
 export const env = getEnv();
+
+/** Real production: production mode and not the staging test mode (APP_ENV=staging). */
+export function isRealProduction(config: Pick<EnvConfig, 'NODE_ENV' | 'APP_ENV'> = env): boolean {
+  return config.NODE_ENV === 'production' && config.APP_ENV !== 'staging';
+}
