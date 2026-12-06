@@ -45,3 +45,25 @@ export class VerifiedProviderGuard implements CanActivate {
     return true;
   }
 }
+
+export const SUSPENDED_MESSAGE =
+  'Your business account is suspended, so this action is blocked. Contact Weyro support.';
+
+/**
+ * Suspension policy: a suspended business may still log in (BOTH accounts keep their customer side,
+ * and the business can see its status), but every business action that reaches customers is refused.
+ * Cancelling stays allowed because it refunds the customer. Read from the database on every call, so
+ * it applies at once on every replica, with or without Redis, and to already-issued tokens.
+ */
+export async function assertProviderNotSuspended(
+  prisma: Pick<PrismaService, 'providerProfile'>,
+  providerProfileId: string,
+): Promise<void> {
+  const provider = await prisma.providerProfile.findUnique({
+    where: { id: providerProfileId },
+    select: { verificationStatus: true },
+  });
+  if (provider?.verificationStatus === 'SUSPENDED') {
+    throw new ForbiddenException(SUSPENDED_MESSAGE);
+  }
+}

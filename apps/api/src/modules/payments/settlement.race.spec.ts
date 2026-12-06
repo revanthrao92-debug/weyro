@@ -26,6 +26,8 @@ type Harness = {
 function makeHarness(): Harness {
   const prisma: any = {
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -44,7 +46,7 @@ function makeHarness(): Harness {
     sparePart: {
       findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
       findFirst: jest.fn(),
-      update: jest.fn().mockResolvedValue({ stockQuantity: 99 }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     webhookEvent: {
       findUnique: jest.fn().mockResolvedValue(null),
@@ -174,6 +176,8 @@ describe('STEP 1 — race matrix (booking payments)', () => {
       return cb({
         ...h.prisma,
         payment: {
+          // paid-after-cancel refund check: nothing to refund by default
+          findMany: jest.fn().mockResolvedValue([]),
           ...h.prisma.payment,
           updateMany: jest
             .fn()
@@ -252,7 +256,7 @@ describe('STEP 1 — race matrix (spare-part orders)', () => {
     await h.payments.handleWebhook('raw', 'sig', webhookPayload());
 
     expect(h.prisma.sparePartOrder.updateMany).toHaveBeenCalledTimes(1);
-    expect(h.prisma.sparePart.update).toHaveBeenCalledTimes(1); // ONE decrement
+    expect(h.prisma.sparePart.updateMany).toHaveBeenCalledTimes(1); // ONE decrement
   });
 
   it('webhook-then-verify: verify settles nothing twice', async () => {
@@ -274,7 +278,7 @@ describe('STEP 1 — race matrix (spare-part orders)', () => {
     });
 
     expect(h.prisma.sparePartOrder.updateMany).toHaveBeenCalledTimes(1);
-    expect(h.prisma.sparePart.update).toHaveBeenCalledTimes(1);
+    expect(h.prisma.sparePart.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('wrong amount on webhook is recorded as rejected before any claim (order stays untouched)', async () => {

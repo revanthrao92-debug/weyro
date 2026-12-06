@@ -23,8 +23,10 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   palette,
+  radii,
   spacing,
   typography,
   displayFamily,
@@ -91,6 +93,8 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Always over a dark photo: light status-bar icons in both themes */}
+      <StatusBar style="light" />
       <Image
         source={{ uri: HERO_CAR }}
         style={StyleSheet.absoluteFill}
@@ -267,7 +271,7 @@ export default function LoginScreen() {
               </Text>
               <ArrowRight
                 size={18}
-                color={palette.canvas}
+                color={palette.onPrimaryButton}
                 strokeWidth={2}
               />
             </PressableScale>
@@ -277,7 +281,7 @@ export default function LoginScreen() {
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel="Create account"
-                onPress={() => router.push('/(auth)/register')}
+                onPress={() => router.push({ pathname: '/(auth)/register', params: { roleKey: role } })}
                 hitSlop={8}
               >
                 <Text style={styles.link}>Create account</Text>
@@ -320,31 +324,29 @@ const styles = StyleSheet.create({
   },
   wordmark: {
     fontFamily: displayFamily,
-    color: palette.textPrimary,
+    color: palette.onPhoto,
     fontSize: 24,
     marginBottom: spacing.xl,
   },
   headline: {
     fontFamily: displayFamily,
-    color: palette.textPrimary,
+    color: palette.onPhoto,
     fontSize: 30,
     lineHeight: 36,
     letterSpacing: -0.4,
   },
-  headlineAccent: { color: palette.accent },
+  headlineAccent: { color: palette.sos },
   subline: {
     ...typography.caption,
-    color: palette.textSecondary,
+    color: palette.onPhotoMuted,
     marginTop: spacing.sm,
     maxWidth: 300,
   },
   form: {
     marginTop: spacing.xl,
-    padding: spacing.lg,
-    borderRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.borderStrong,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   formHead: {
     flexDirection: 'row',
@@ -382,7 +384,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 6,
     height: 48,
-    borderRadius: 4,
+    borderRadius: radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
@@ -404,7 +406,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     height: 52,
     paddingHorizontal: spacing.md,
-    borderRadius: 4,
+    borderRadius: radii.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
@@ -438,16 +440,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     height: 48,
-    borderRadius: 4,
-    backgroundColor: palette.textPrimary,
+    borderRadius: radii.md,
+    backgroundColor: palette.primaryButton,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.textPrimary,
+    borderColor: palette.primaryButton,
     marginTop: spacing.xs,
   },
   loginBtnDisabled: { opacity: 0.45 },
   loginText: {
     ...typography.bodyMedium,
-    color: palette.canvas,
+    color: palette.onPrimaryButton,
   },
   footerRow: {
     flexDirection: 'row',

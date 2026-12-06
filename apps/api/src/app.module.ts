@@ -11,6 +11,7 @@ import { DamageRequestsModule } from './modules/damage-requests/damage-requests.
 import { QuotationsModule } from './modules/quotations/quotations.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { CheckoutModule } from './modules/checkout/checkout.module';
 import { SparePartsModule } from './modules/spare-parts/spare-parts.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { TasksModule } from './modules/tasks/tasks.module';
@@ -33,6 +34,9 @@ import { env } from './config/env.config';
 // STEP 7 — Redis-backed throttler storage when REDIS_URL is present; the
 // in-memory storage remains the fallback for single-instance dev/test.
 const USE_REDIS_THROTTLER = Boolean(env.REDIS_URL);
+// Dev/load-test switch (refused in production by env validation).
+const THROTTLE_OFF = env.THROTTLE_DISABLED === 'true';
+if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate limiter is OFF (development only).');
 
 @Module({
   imports: [
@@ -47,15 +51,19 @@ const USE_REDIS_THROTTLER = Boolean(env.REDIS_URL);
               },
             ],
             storage: new ThrottlerStorageRedisService(env.REDIS_URL),
+            skipIf: () => THROTTLE_OFF,
           }
-        : [
-            {
-              ttl: 60000,
-              limit: 100,
-              getTracker: (req: Record<string, any>) =>
-                req.user?.sub ? `user:${req.user.sub}` : `ip:${req.ip}`,
-            },
-          ],
+        : {
+            throttlers: [
+              {
+                ttl: 60000,
+                limit: 100,
+                getTracker: (req: Record<string, any>) =>
+                  req.user?.sub ? `user:${req.user.sub}` : `ip:${req.ip}`,
+              },
+            ],
+            skipIf: () => THROTTLE_OFF,
+          },
     ),
     ScheduleModule.forRoot(),
     PrismaModule,
@@ -65,6 +73,7 @@ const USE_REDIS_THROTTLER = Boolean(env.REDIS_URL);
     DamageRequestsModule,
     QuotationsModule,
     PaymentsModule,
+    CheckoutModule,
     SparePartsModule,
     UploadsModule,
     NotificationsModule,

@@ -112,6 +112,7 @@ export class DriverGoCustomerService {
     const driver = booking.driver;
     return {
       id: booking.id,
+      ref: booking.ref,
       status: booking.status,
       engagement: booking.engagement,
       scheduleMode: booking.scheduleMode,
@@ -159,6 +160,8 @@ export class DriverGoCustomerService {
         providerType: 'DRIVER',
         verificationStatus: 'VERIFIED',
         deletedAt: null,
+        // A driver who switched themselves offline isn't taking new bookings.
+        driverProfile: { isOnline: true },
       },
       include: DRIVER_INCLUDE,
     });
@@ -255,6 +258,9 @@ export class DriverGoCustomerService {
       throw new NotFoundException('Driver not found');
     }
     const driver = provider.driverProfile;
+    if (!driver.isOnline) {
+      throw new ConflictException('This driver is not taking bookings right now. Please choose another driver.');
+    }
 
     if (!windowFitsAvailability(driver.availability, startAt, endAt)) {
       throw new BadRequestException(
@@ -332,7 +338,7 @@ export class DriverGoCustomerService {
         .sendPushNotification({
           userId: provider.user.id,
           title: 'New Driver Go request',
-          body: `${dto.pickupAddress} · ${dto.engagement === 'HOURLY' ? `${dto.durationHours} hours` : `${dto.durationDays} day`}`,
+          body: `${dto.pickupAddress}, ${dto.engagement === 'HOURLY' ? `${dto.durationHours} hours` : `${dto.durationDays} day${dto.durationDays === 1 ? '' : 's'}`}. Ref ${booking.ref}.`,
           data: { type: 'DRIVER_JOB_REQUESTED', driverBookingId: booking.id },
         })
         .catch(() => {});
@@ -397,8 +403,8 @@ export class DriverGoCustomerService {
       this.notifications
         .sendPushNotification({
           userId: booking.driver.user.id,
-          title: 'Driver Go booking cancelled',
-          body: 'The customer cancelled this booking.',
+          title: 'Booking cancelled',
+          body: `The customer cancelled this trip. Ref ${booking.ref}.`,
           data: { type: 'DRIVER_JOB_CANCELLED', driverBookingId: id },
         })
         .catch(() => {});
@@ -421,13 +427,12 @@ export class DriverGoCustomerService {
     }
 
     // M7: 6 digits (1,000,000 combinations) — a 4-digit code falls to guessing.
+    // Showing a fresh code does NOT reset the attempt counter: otherwise every "show code" tap would
+    // give a guesser 5 new tries. The counter resets only when the trip starts.
     const code = String(randomInt(100000, 1000000));
     await this.prisma.driverBooking.update({
       where: { id },
-      data: {
-        startOtpHash: hashDriverStartOtp(code),
-        startOtpAttempts: 0,
-      },
+      data: { startOtpHash: hashDriverStartOtp(code) },
     });
     return { code };
   }

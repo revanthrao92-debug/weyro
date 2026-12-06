@@ -98,9 +98,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: palette.border,
   },
-  pressed: {
-    backgroundColor: palette.surfaceAlt,
-  },
   left: {
     marginRight: spacing.md,
   },

@@ -9,15 +9,15 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { env as appEnv } from '../../config/env.config';
 import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { ChatService } from './chat.service';
 import { env } from '../../config/env.config';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
+import { Optional } from '@nestjs/common';
+import { SessionRevocationService } from '../../common/auth/session-revocation.service';
+import { startSocketSession, stopSocketSession } from '../../common/auth/socket-session';
 
 const allowedOrigins = env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
 
@@ -69,23 +69,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly jwtService: JwtService,
     private readonly chatService: ChatService,
     private readonly mediaUrls: MediaUrlService,
+    @Optional() private readonly revocation?: SessionRevocationService,
   ) {}
 
   afterInit(server: Server) {
+    // Cross-replica broadcast comes from RedisIoAdapter (main.ts), not here.
     this.server = server;
-    // STEP 7 — when REDIS_URL is set, publish/broadcast works across
-    // replicas via the socket.io-redis adapter. Without it (single
-    // instance dev/test), the in-memory adapter stays.
-    if (appEnv.REDIS_URL) {
-      try {
-        const pub = new Redis(appEnv.REDIS_URL);
-        const sub = pub.duplicate();
-        server.adapter(createAdapter(pub, sub));
-        this.logger.log('socket.io redis adapter initialized');
-      } catch (err: any) {
-        this.logger.error(`socket.io redis adapter failed: ${err?.message}`);
-      }
-    }
   }
 
   async handleConnection(client: Socket) {
@@ -116,6 +105,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         throw new Error('Token has expired');
       }
+      await startSocketSession(client, this.revocation, payload.sub, (payload as { iat?: number }).iat);
       client.data.user = payload;
       client.data.expiresAt = expiresAt;
       // A socket must not outlive the access token that authenticated it.
@@ -134,6 +124,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   handleDisconnect(client: Socket) {
+    stopSocketSession(client);
     this.logger.log(`WebSocket client disconnected: ${client.id}`);
   }
 

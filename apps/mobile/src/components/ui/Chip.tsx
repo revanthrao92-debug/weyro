@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from './Motion';
-import { palette, spacing, typography } from '@/theme';
+import { palette, radii, spacing, typography } from '@/theme';
 
 export interface ChipProps {
   label: string;
@@ -59,11 +59,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   chip: {
-    minHeight: 36,
+    minHeight: 44,
+    minWidth: 44,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.borderStrong,
     backgroundColor: palette.transparent,

@@ -22,11 +22,39 @@ import { env } from '../../config/env.config';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
-import { REDIS_CLIENT } from '../../common/redis/redis.module';
+import { REDIS_CLIENT } from '../../common/redis/redis.constants';
+import { maskPhone } from './sms.gateway';
 
-// Pre-computed bcrypt hash for constant-time comparison when user does not exist
+/**
+ * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
+ * login was bcrypt-bound, ~2/s on a 0.5 vCPU task (docs/LOAD_TEST.md). Trade-off: an offline
+ * attacker with a leaked hash table also guesses 4x faster; 10 is still OWASP's minimum for bcrypt.
+ * Older cost-12 hashes are re-hashed at this cost on the user's next successful login.
+ */
+export const BCRYPT_COST = 10;
+
+/** Fixed word in OTP abuse alerts; a CloudWatch metric filter on it emails the team (env-stack). */
+export const OTP_ALERT_MARKER = 'OTP_ABUSE_ALERT';
+/** Logged on every failed password login (CloudWatch alarm on spikes). */
+export const LOGIN_FAILED_MARKER = 'LOGIN_FAILED';
+/** Logged on every successful admin login (CloudWatch emails it). */
+export const ADMIN_LOGIN_MARKER = 'ADMIN_LOGIN';
+/** Wrong passwords allowed per email/phone in LOGIN_LOCK_SECONDS before logins are refused. */
+export const LOGIN_MAX_FAILURES = 10;
+export const LOGIN_LOCK_SECONDS = 15 * 60;
+
+/** Email or phone for logs: enough to recognise, not enough to reuse. */
+export function maskIdentifier(term: string): string {
+  if (term.includes('@')) {
+    const [name, domain] = term.split('@');
+    return `${name.slice(0, 1)}***@${domain}`;
+  }
+  return maskPhone(term);
+}
+
+// Pre-computed hash (of a random string) at BCRYPT_COST: an unknown user costs the same as a known one.
 const DUMMY_HASH =
-  '$2b$12$K8pYtLqZ1mK1qUuV5gD0e.2f7u0v2z9eY5l1s5h3m2w4v6k8q0z7a';
+  '$2b$10$WYUiXmXzP2zi.kvJpIJkG.vAukGHgUBx9SvAtZqC6tUIOVO1P8aPm';
 
 @Injectable()
 export class AuthService {
@@ -41,6 +69,11 @@ export class AuthService {
   private static readonly VERIFY_WINDOW_MS = 60_000;
   private static readonly VERIFY_MAX_PER_WINDOW = 10;
   private readonly verifyAttemptsByPhone = new Map<string, number[]>();
+  /** Fallback per-IP send counts when Redis is not available. */
+  private readonly otpSendsByIp = new Map<string, { hour: number; count: number }>();
+  private readonly alertsSent = new Set<string>();
+  /** Fallback failed-login counts when Redis is not available. */
+  private readonly loginFailuresLocal = new Map<string, { count: number; until: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -149,7 +182,7 @@ export class AuthService {
     // victim's number and keep a live password/session on it.
     await this.consumeRegisterOtp(phone, dto.otpCode);
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_COST);
 
     const user = await this.prisma.user.create({
       data: {
@@ -171,12 +204,12 @@ export class AuthService {
           dto.role === 'PROVIDER' || dto.role === 'BOTH'
             ? {
                 create: {
-                  businessName: dto.businessName || 'Auto Service Provider',
+                  businessName: dto.businessName as string, // required for providers by RegisterSchema
                   providerType: dto.providerType || 'MECHANIC',
                   description:
                     dto.description || 'Automotive service & parts specialist',
                   phone,
-                  address: dto.address || 'Bengaluru, Karnataka',
+                  address: dto.address as string, // required for providers by RegisterSchema
                   latitude: dto.latitude as number,
                   longitude: dto.longitude as number,
                   verificationStatus: 'PENDING',
@@ -202,7 +235,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, ip?: string) {
     const rawTerm = (dto.emailOrPhone || dto.email || '').trim();
     const term = rawTerm.toLowerCase();
     // H3: a phone identifier is normalized to E.164 so 9876543210,
@@ -210,6 +243,17 @@ export class AuthService {
     const phoneTerm = rawTerm.includes('@')
       ? rawTerm
       : (normalizePhone(rawTerm) ?? rawTerm);
+
+    // Per-account lock: counted by the identifier, whether or not an account exists, so the lock
+    // itself never reveals which emails/phones are registered. Checked before any password work.
+    const identifier = rawTerm.includes('@') ? term : phoneTerm;
+    const lockKey = `weyro:login:fail:${crypto.createHash('sha256').update(identifier).digest('hex')}`;
+    if ((await this.loginFailures(lockKey)) >= LOGIN_MAX_FAILURES) {
+      throw new HttpException(
+        'Too many failed attempts. Try again in 15 minutes, or reset your password.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
 
     const user = await this.prisma.user.findFirst({
       where: {
@@ -228,7 +272,30 @@ export class AuthService {
     // H1: a password can only authenticate an account whose phone was proven
     // via OTP. Legacy unverified rows must sign in with an OTP first.
     if (!user || !isPasswordValid || !user.isActive || !user.phoneVerified) {
+      const failures = await this.recordLoginFailure(lockKey);
+      this.logger.warn(
+        `${LOGIN_FAILED_MARKER}: ${maskIdentifier(identifier)} from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`,
+      );
       throw new UnauthorizedException('Invalid email/phone or password');
+    }
+    await this.clearLoginFailures(lockKey);
+    if (user.role === 'ADMIN') {
+      this.logger.warn(`${ADMIN_LOGIN_MARKER}: admin signed in from ${ip ?? 'unknown ip'}`);
+    }
+
+    // Move an older (cost 12) hash to BCRYPT_COST, using the password we just verified.
+    // Compare-and-set on the old hash, so a password change at the same moment is never undone.
+    // Best effort: a failed upgrade never blocks the login (it is retried next time).
+    if (bcrypt.getRounds(user.passwordHash) !== BCRYPT_COST) {
+      try {
+        const upgraded = await bcrypt.hash(dto.password, BCRYPT_COST);
+        await this.prisma.user.updateMany({
+          where: { id: user.id, passwordHash: user.passwordHash },
+          data: { passwordHash: upgraded },
+        });
+      } catch (err) {
+        this.logger.warn(`Password re-hash skipped: ${(err as Error).message}`);
+      }
     }
 
     const tokens = await this.generateTokenPair(user);
@@ -357,9 +424,11 @@ export class AuthService {
    * Send a 6-digit OTP to the user's phone through the configured SMS gateway.
    * Only the HMAC hash of the code is stored.
    */
-  async sendOtp(dto: SendOtpDto) {
+  async sendOtp(dto: SendOtpDto, ip?: string) {
     const phone = dto.phone.trim();
 
+    // One client IP may only ask for a few codes an hour, whatever the numbers.
+    if (ip) await this.assertOtpIpAllowance(ip);
     // H5: per-phone cooldown / daily cap and the global hourly cap. A resend
     // after the cooldown simply replaces the previous code.
     await this.reserveOtpSend(phone);
@@ -422,6 +491,8 @@ export class AuthService {
     const dailyMax = AuthService.OTP_MAX_SENDS_PER_DAY;
 
     let verdict: 'ok' | 'cooldown' | 'daily' | 'global' | null = null;
+    /** Sends counted this hour, including this one (for the 80% warning). */
+    let sentThisHour = 0;
 
     if (this.redis && this.redis.status === 'ready') {
       const hourBucket = Math.floor(Date.now() / 3_600_000);
@@ -432,18 +503,24 @@ export class AuthService {
         local d = tonumber(redis.call('GET', KEYS[2]) or '0')
         if d >= tonumber(ARGV[3]) then return 2 end
         redis.call('SET', KEYS[1], '1', 'EX', ARGV[1])
-        if redis.call('INCR', KEYS[2]) == 1 then redis.call('EXPIRE', KEYS[2], ARGV[2]) end
+        local fresh = redis.call('INCR', KEYS[2]) == 1
+        if fresh then redis.call('EXPIRE', KEYS[2], ARGV[2]) end
         if redis.call('INCR', KEYS[3]) == 1 then redis.call('EXPIRE', KEYS[3], ARGV[4]) end
+        if fresh then return 4 end
         return 0
       `;
+      const cooldownKey = `weyro:otp:send:cooldown:${phone}`;
+      const dailyKey = `weyro:otp:send:daily:${phone}`;
+      const globalKey = `weyro:otp:send:global:${hourBucket}`;
+      let freshDaily = false;
       try {
         const result = Number(
           await this.redis.eval(
             script,
             3,
-            `weyro:otp:send:cooldown:${phone}`,
-            `weyro:otp:send:daily:${phone}`,
-            `weyro:otp:send:global:${hourBucket}`,
+            cooldownKey,
+            dailyKey,
+            globalKey,
             String(cooldown),
             '86400',
             String(dailyMax),
@@ -451,11 +528,17 @@ export class AuthService {
             String(cap),
           ),
         );
+        // 4 = ok, and the daily counter was just created (first send in 24 h, or Redis lost it).
+        freshDaily = result === 4;
         verdict = (['ok', 'cooldown', 'daily', 'global'] as const)[result] ?? 'ok';
+        if (verdict === 'ok') sentThisHour = Number(await this.redis.get(globalKey));
       } catch (error) {
         this.logger.warn(
           `Redis OTP send limiter unavailable, using database counts: ${(error as Error).message}`,
         );
+      }
+      if (verdict === 'ok') {
+        verdict = await this.reconcileOtpSendWithDb(phone, freshDaily, { cooldownKey, dailyKey, globalKey });
       }
     }
 
@@ -472,6 +555,7 @@ export class AuthService {
         if (recent > 0) return 'cooldown' as const;
         if (thisHour >= cap) return 'global' as const;
         if (today >= dailyMax) return 'daily' as const;
+        sentThisHour = thisHour + 1;
         await tx.otpSend.create({ data: { phone } });
         // Keep the log small: drop rows older than the longest window we use.
         if (crypto.randomInt(0, 50) === 0) {
@@ -495,14 +579,171 @@ export class AuthService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    if (verdict === 'ok' && sentThisHour >= Math.ceil(cap * 0.8)) {
+      await this.alertOnce(
+        'otp-80',
+        `${OTP_ALERT_MARKER}: OTP sends at ${sentThisHour}/${cap} this hour (80% of the global cap). Possible SMS pumping; investigate.`,
+      );
+    }
     if (verdict === 'global') {
-      this.logger.error(
-        `OTP global hourly cap (${cap}) reached — refusing new sends. Possible SMS pumping attack; investigate.`,
+      await this.alertOnce(
+        'otp-cap',
+        `${OTP_ALERT_MARKER}: OTP global hourly cap (${cap}) reached — refusing new sends. Possible SMS pumping attack; investigate.`,
       );
       throw new ServiceUnavailableException(
         'Verification codes are temporarily unavailable. Please try again later.',
       );
     }
+  }
+
+  /**
+   * Per-IP hourly cap on code sends (OTP_IP_HOURLY_CAP), shared through Redis when it is up,
+   * otherwise counted in this process. Fixed one-hour windows.
+   */
+  private async assertOtpIpAllowance(ip: string): Promise<void> {
+    const cap = env.OTP_IP_HOURLY_CAP;
+    const hourBucket = Math.floor(Date.now() / 3_600_000);
+    let count: number | null = null;
+    if (this.redis && this.redis.status === 'ready') {
+      const key = `weyro:otp:send:ip:${ip}:${hourBucket}`;
+      try {
+        count = Number(
+          await this.redis.eval(
+            `local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n`,
+            1,
+            key,
+            '3660',
+          ),
+        );
+      } catch (error) {
+        this.logger.warn(`Redis OTP IP limiter unavailable, counting locally: ${(error as Error).message}`);
+      }
+    }
+    if (count === null) {
+      const entry = this.otpSendsByIp.get(ip);
+      count = entry && entry.hour === hourBucket ? entry.count + 1 : 1;
+      this.otpSendsByIp.set(ip, { hour: hourBucket, count });
+      if (this.otpSendsByIp.size > 10_000) {
+        for (const [key, value] of this.otpSendsByIp) {
+          if (value.hour !== hourBucket) this.otpSendsByIp.delete(key);
+        }
+      }
+    }
+    if (count > cap) {
+      throw new HttpException(
+        'Too many verification codes requested from this network. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  /** Failed logins for this identifier in the current window (Redis, or this process without it). */
+  private async loginFailures(key: string): Promise<number> {
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        return Number((await this.redis.get(key)) ?? 0);
+      } catch {
+        // fall through to the local count
+      }
+    }
+    const entry = this.loginFailuresLocal.get(key);
+    return entry && entry.until > Date.now() ? entry.count : 0;
+  }
+
+  private async recordLoginFailure(key: string): Promise<number> {
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        return Number(
+          await this.redis.eval(
+            `local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n`,
+            1,
+            key,
+            String(LOGIN_LOCK_SECONDS),
+          ),
+        );
+      } catch (error) {
+        this.logger.warn(`Redis login limiter unavailable, counting locally: ${(error as Error).message}`);
+      }
+    }
+    const now = Date.now();
+    const entry = this.loginFailuresLocal.get(key);
+    const next = entry && entry.until > now ? { count: entry.count + 1, until: entry.until } : { count: 1, until: now + LOGIN_LOCK_SECONDS * 1000 };
+    this.loginFailuresLocal.set(key, next);
+    if (this.loginFailuresLocal.size > 10_000) {
+      for (const [k, v] of this.loginFailuresLocal) if (v.until <= now) this.loginFailuresLocal.delete(k);
+    }
+    return next.count;
+  }
+
+  private async clearLoginFailures(key: string): Promise<void> {
+    this.loginFailuresLocal.delete(key);
+    if (this.redis && this.redis.status === 'ready') {
+      await this.redis.del(key).catch(() => undefined);
+    }
+  }
+
+  /** Log an alert at most once per hour across all servers (Redis), or per process without it. */
+  private async alertOnce(kind: string, message: string): Promise<void> {
+    const key = `weyro:alert:${kind}:${Math.floor(Date.now() / 3_600_000)}`;
+    let first: boolean;
+    if (this.redis && this.redis.status === 'ready') {
+      try {
+        first = (await this.redis.set(key, '1', 'EX', 3660, 'NX')) === 'OK';
+      } catch {
+        first = !this.alertsSent.has(key);
+      }
+    } else {
+      first = !this.alertsSent.has(key);
+    }
+    if (!first) return;
+    this.alertsSent.add(key);
+    if (this.alertsSent.size > 100) this.alertsSent.clear();
+    this.logger.error(message);
+  }
+
+  /**
+   * Redis path, after the script allowed a send. If the daily counter is new,
+   * restore it from `otp_sends` so a Redis flush can't reset the per-phone cap
+   * (one indexed count, only on the first send per phone per 24 h). Then
+   * mirror the send into `otp_sends` as a durable log. Both steps are
+   * best-effort: a database error is logged and the send goes ahead.
+   */
+  private async reconcileOtpSendWithDb(
+    phone: string,
+    freshDaily: boolean,
+    { cooldownKey, dailyKey, globalKey }: { cooldownKey: string; dailyKey: string; globalKey: string },
+  ): Promise<'ok' | 'daily'> {
+    if (freshDaily) {
+      try {
+        const today = await this.prisma.otpSend.count({
+          where: { phone, createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) } },
+        });
+        if (today > 0) {
+          await this.redis!.set(dailyKey, String(today + 1), 'EX', 86400);
+        }
+        if (today >= AuthService.OTP_MAX_SENDS_PER_DAY) {
+          // This send is refused: don't count it globally, and drop the cooldown the
+          // script set so a retry gets the daily message, not "wait 30 seconds".
+          await this.redis!.decr(globalKey);
+          await this.redis!.del(cooldownKey);
+          return 'daily';
+        }
+      } catch (error) {
+        this.logger.error(`OTP daily-cap reconcile failed: ${(error as Error).message}`);
+      }
+    }
+    try {
+      await this.prisma.otpSend.create({ data: { phone } });
+      // Same pruning as the database branch, which rarely runs while Redis is up.
+      if (crypto.randomInt(0, 50) === 0) {
+        await this.prisma.otpSend.deleteMany({
+          where: { createdAt: { lt: new Date(Date.now() - 48 * 3_600_000) } },
+        });
+      }
+    } catch (error) {
+      this.logger.error(`OTP send log write failed: ${(error as Error).message}`);
+    }
+    return 'ok';
   }
 
   /**
@@ -708,6 +949,8 @@ export class AuthService {
    */
   async resetPassword(dto: ResetPasswordDto) {
     const phone = dto.phone.trim();
+    // Same per-phone attempt window as verify-otp: the reset code is just as guessable.
+    await this.assertPhoneVerifyAllowance(phone);
 
     const otp = await this.prisma.oTP.findUnique({
       where: { phone },
@@ -754,18 +997,22 @@ export class AuthService {
       where: { phone },
     });
 
-    if (!user) {
+    // A disabled or deleted account can't sign in anyway: refuse before spending a hash on it.
+    if (!user || !user.isActive || user.deletedAt) {
       // Same error as a wrong code: the response must not reveal whether an
       // account exists for this phone number.
       throw new BadRequestException('Invalid OTP code');
     }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
 
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        // The reset code proved this phone belongs to the caller (same rule as H1 in verifyOtp), so the
+        // phone is verified now. Without this an older unverified account could never log in with
+        // the new password (login requires phoneVerified).
+        data: { passwordHash, phoneVerified: true },
       }),
       this.prisma.oTP.update({
         where: { phone },
@@ -858,7 +1105,21 @@ export class AuthService {
   private sanitizeUser(user: any) {
     // exclusions for token/secret columns — kept explicit for future dates
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, refreshTokens, ...sanitized } = user;
-    return sanitized;
+    const { passwordHash, refreshTokens, providerProfile, ...sanitized } = user;
+
+    if (!providerProfile) {
+      return sanitized;
+    }
+
+    // KYC object keys and the reviewer's identity/notes are internal. They used
+    // to travel in every auth response (login, refresh, verify-otp, /auth/me).
+    const {
+      verificationDocuments: _verificationDocuments,
+      verifiedBy: _verifiedBy,
+      auditorNotes: _auditorNotes,
+      ...publicProvider
+    } = providerProfile;
+
+    return { ...sanitized, providerProfile: publicProvider };
   }
 }

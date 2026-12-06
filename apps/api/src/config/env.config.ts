@@ -57,11 +57,24 @@ export const envSchema = z.object({
   // Development-only OTP echo. Must be explicitly enabled and is rejected in
   // production. Never key this on NODE_ENV alone.
   OTP_DEBUG_ECHO: z.enum(['true', 'false']).default('false'),
+  // Development/load-test only: turns the HTTP rate limiter off so load tests are reproducible
+  // without editing code (docs/LOAD_TEST.md). Refused in production. The OTP send caps stay on.
+  THROTTLE_DISABLED: z.enum(['true', 'false']).default('false'),
+  // Staging test mode (AWS staging stack only, never production): allows SMS_PROVIDER=console
+  // (login codes go to the logs) and PAYMENT_GATEWAY=mock (simulated payments) while every other
+  // production check stays on. Unset = real production rules.
+  APP_ENV: z.enum(['staging']).optional(),
+  // Driver Go (driver hire). Off for launch: every /driver-go endpoint answers 404 and its scheduled
+  // work is skipped. The code, tables and data stay; set 'true' to bring it back as it was.
+  FEATURE_DRIVER_GO: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   // SMS delivery driver for OTP: console (dev), msg91, twilio
   SMS_PROVIDER: z.enum(['console', 'msg91', 'twilio']).default('console'),
   // H5: hard ceiling on OTP SMS sends per hour across all phones (cost / abuse
   // guard). An error is logged and sends are refused once it is reached.
   OTP_GLOBAL_HOURLY_CAP: z.coerce.number().int().min(1).default(500),
+  // Code sends per client IP per hour (all phones together): one IP could otherwise use up the
+  // global cap alone. Mobile carriers share IPs (CGNAT); raise this if real users hit it.
+  OTP_IP_HOURLY_CAP: z.coerce.number().int().min(1).default(5),
   // MSG91 OTP API with a DLT-registered template (C1). The OTP code is passed
   // to the template as its variable.
   MSG91_AUTH_KEY: z.string().optional(),
@@ -115,7 +128,10 @@ export const envSchema = z.object({
     });
   }
 
-  if (value.PAYMENT_GATEWAY === 'mock') {
+  // Staging test mode relaxes only the SMS and payment rules below (see APP_ENV).
+  const testMode = value.APP_ENV === 'staging';
+
+  if (value.PAYMENT_GATEWAY === 'mock' && !testMode) {
     ctx.addIssue({
       code: "custom",
       path: ['PAYMENT_GATEWAY'],
@@ -154,17 +170,37 @@ export const envSchema = z.object({
     });
   }
 
+  if (value.THROTTLE_DISABLED === 'true') {
+    ctx.addIssue({
+      code: "custom",
+      path: ['THROTTLE_DISABLED'],
+      message: 'THROTTLE_DISABLED must not be enabled in production',
+    });
+  }
+
+  // Keys are needed for S3-compatible stores (R2, MinIO: STORAGE_ENDPOINT set). On AWS S3 itself the
+  // server uses its ECS task role, so no long-lived keys exist anywhere.
+  if (value.STORAGE_ENDPOINT) {
+    for (const key of ['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'] as const) {
+      if (!value[key]) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `${key} is required in production when STORAGE_ENDPOINT is set`,
+        });
+      }
+    }
+  }
+
   for (const key of [
     'STORAGE_BUCKET',
-    'STORAGE_ACCESS_KEY',
-    'STORAGE_SECRET_KEY',
-    'RAZORPAY_KEY_ID',
-    'RAZORPAY_KEY_SECRET',
-    'RAZORPAY_WEBHOOK_SECRET',
+    ...(testMode && value.PAYMENT_GATEWAY === 'mock'
+      ? []
+      : (['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const)),
     'OTP_HASH_SECRET',
     'SMS_PROVIDER',
-    // H7: behind Railway's proxy every client would share one IP bucket (or
-    // spoof X-Forwarded-For) without an explicit hop count.
+    // H7: behind a proxy every client would share one IP bucket (or spoof
+    // X-Forwarded-For) without an explicit hop count. AWS: 2 (CloudFront + load balancer).
     'TRUST_PROXY',
   ] as const) {
     if (!value[key]) {
@@ -187,7 +223,7 @@ export const envSchema = z.object({
   }
 
   // A real SMS provider (with credentials) is mandatory in production.
-  if (value.SMS_PROVIDER === 'console') {
+  if (value.SMS_PROVIDER === 'console' && !testMode) {
     ctx.addIssue({
       code: "custom",
       path: ['SMS_PROVIDER'],
@@ -200,7 +236,7 @@ export const envSchema = z.object({
       code: 'custom',
       path: ['TRUST_PROXY'],
       message:
-        'TRUST_PROXY=true trusts every hop and lets clients spoof X-Forwarded-For; use the number of proxy hops (Railway: 1)',
+        'TRUST_PROXY=true trusts every hop and lets clients spoof X-Forwarded-For; use the number of proxy hops (AWS: 2, CloudFront then the load balancer)',
     });
   }
 
@@ -261,3 +297,8 @@ export function getEnv(): EnvConfig {
 }
 
 export const env = getEnv();
+
+/** Real production: production mode and not the staging test mode (APP_ENV=staging). */
+export function isRealProduction(config: Pick<EnvConfig, 'NODE_ENV' | 'APP_ENV'> = env): boolean {
+  return config.NODE_ENV === 'production' && config.APP_ENV !== 'staging';
+}

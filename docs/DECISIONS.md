@@ -32,7 +32,7 @@ This document tracks significant technical, architectural, and compliance decisi
 - **Status**: Accepted
 - **Context**: The demo application relied on fake tokens (`jwt_demo_`), hardcoded admin secrets (`weyro_admin_super_secret_token`), client-side persona switching (`switchRole`), and insecure defaults (`cust_01`, `prov_01`). Endpoints were unauthenticated by default.
 - **Decision**:
-  - Secure password hashing with bcrypt (cost factor 12).
+  - Secure password hashing with bcrypt (cost factor 12; lowered to 10 in Dec 2026, see SECURITY.md).
   - Short-lived JWT access tokens and stateful rotating refresh tokens stored hashed (SHA-256) in the database with revocation support.
   - Global `JwtAuthGuard` making all endpoints private by default; public routes explicitly designated via `@Public()`.
   - Role-based access control with `@Roles()` and global `RolesGuard`.

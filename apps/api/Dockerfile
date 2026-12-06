@@ -48,8 +48,8 @@ COPY apps/api/package.json ./apps/api/
 
 # --omit=dev drops devDependencies; -w limits the install to the API workspace
 # (and the @weyro/* packages it depends on). `prisma` is a production dependency
-# of @weyro/database on purpose: the Railway pre-deploy step runs
-# `prisma migrate deploy` inside this image.
+# of @weyro/database on purpose: on AWS the container runs `prisma migrate deploy`
+# before starting the API (infra/lib/env-stack.ts).
 RUN npm ci --omit=dev -w @weyro/api --include-workspace-root
 # The lockfile is authored on macOS; add the Linux sharp binary explicitly so the
 # runtime image does not look for a darwin build (same fix as the builder stage).

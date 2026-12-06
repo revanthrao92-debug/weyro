@@ -1,5 +1,6 @@
 import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -7,12 +8,14 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { CacheService } from '../../common/redis/cache.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { validatePaymentTransition } from '../../common/state-machines/state-machines';
 import { VerifyProviderDto } from './dto/verify-provider.dto';
+import { recordDetail } from './record-detail';
 import {
   AdminOverviewMetrics,
   EscrowLedgerEntry,
+  parseRef,
   ProviderVerificationRecord,
 } from '@weyro/api-contracts';
 import {
@@ -21,13 +24,10 @@ import {
   encodeCursor,
 } from '../../common/utils/cursor';
 import {
-  PAYMENT_GATEWAY,
-  PaymentGateway,
-} from '../payments/interfaces/payment-gateway.interface';
-import {
   STORAGE_SERVICE,
   StorageService,
 } from '../uploads/interfaces/storage.interface';
+import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
 export class AdminService {
@@ -35,15 +35,18 @@ export class AdminService {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
+    private readonly payments: PaymentsService,
     @Optional()
     @Inject(STORAGE_SERVICE)
     private readonly storage?: StorageService,
     @Optional()
     private readonly revocation?: SessionRevocationService,
+    @Optional()
+    private readonly cache?: CacheService,
   ) {}
 
   async getOverview(): Promise<AdminOverviewMetrics> {
+    const live = { deletedAt: null };
     const [
       totalRequests,
       openBroadcasts,
@@ -53,23 +56,41 @@ export class AdminService {
       completedBookings,
       pendingVerifications,
       verifiedProviders,
-      payments,
+      jobPayments,
+      partsPaid,
+      tripsDone,
     ] = await Promise.all([
-      this.prisma.serviceRequest.count(),
-      this.prisma.serviceRequest.count({ where: { status: 'OPEN', isBroadcast: true } }),
-      this.prisma.quotation.count(),
-      this.prisma.quotation.count({ where: { status: 'ACCEPTED' } }),
-      this.prisma.booking.count(),
-      this.prisma.booking.count({ where: { status: 'COMPLETED' } }),
-      this.prisma.providerProfile.count({ where: { verificationStatus: 'PENDING' } }),
-      this.prisma.providerProfile.count({ where: { verificationStatus: 'VERIFIED' } }),
-      this.prisma.payment.findMany({
-        where: { status: { in: ['AUTHORIZED', 'CAPTURED'] } },
-        select: { amount: true },
+      this.prisma.serviceRequest.count({ where: live }),
+      this.prisma.serviceRequest.count({ where: { ...live, status: 'OPEN', isBroadcast: true } }),
+      this.prisma.quotation.count({ where: live }),
+      this.prisma.quotation.count({ where: { ...live, status: 'ACCEPTED' } }),
+      this.prisma.booking.count({ where: live }),
+      this.prisma.booking.count({ where: { ...live, status: 'COMPLETED' } }),
+      this.prisma.providerProfile.count({ where: { ...live, verificationStatus: 'PENDING' } }),
+      this.prisma.providerProfile.count({ where: { ...live, verificationStatus: 'VERIFIED' } }),
+      // Collected money only: AUTHORIZED is just a hold, REFUND_PENDING is on
+      // its way out. RELEASED is still money we collected (it simply moved to
+      // the provider), so excluding it made the total drop to ₹0 after a payout.
+      this.prisma.payment.aggregate({
+        where: { ...live, status: { in: ['CAPTURED', 'RELEASED'] } },
+        _sum: { amount: true },
+      }),
+      this.prisma.sparePartOrder.aggregate({
+        where: { ...live, paidAt: { not: null }, refundedAt: null },
+        _sum: { totalAmount: true },
+      }),
+      // Driver Go is settled directly with the driver (no payment row exists),
+      // so the recorded Driver Go total is gross trip value, not collected
+      // money. It is surfaced as its own line and must not be read as revenue.
+      this.prisma.driverBooking.aggregate({
+        where: { ...live, status: 'COMPLETED' },
+        _sum: { totalAmount: true },
       }),
     ]);
 
-    const totalEscrowVolume = payments.reduce((acc, p) => acc + Number(p.amount), 0);
+    const jobs = Number(jobPayments._sum.amount ?? 0);
+    const parts = Number(partsPaid._sum.totalAmount ?? 0);
+    const trips = Number(tripsDone._sum.totalAmount ?? 0);
 
     return {
       totalRequests,
@@ -78,7 +99,8 @@ export class AdminService {
       acceptedQuotations,
       totalBookings,
       completedBookings,
-      totalEscrowVolume,
+      totalEscrowVolume: jobs,
+      moneyIn: { total: jobs + parts + trips, jobs, parts, trips },
       pendingVerifications,
       verifiedProviders,
     };
@@ -96,6 +118,7 @@ export class AdminService {
       orderBy: { createdAt: 'desc' },
       take: 100,
       select: {
+        ref: true,
         id: true,
         status: true,
         fulfillmentStatus: true,
@@ -154,6 +177,7 @@ export class AdminService {
     return {
       items: items.map((booking) => ({
         id: booking.id,
+        ref: booking.ref,
         status: booking.status,
         scheduledAt: booking.scheduledAt,
         createdAt: booking.createdAt,
@@ -174,105 +198,50 @@ export class AdminService {
     };
   }
 
+  /**
+   * Admin refund of a booking payment. Uses the same refund path as cancellations
+   * (PaymentsService.refundCapturedBookingPayment): REFUND_PENDING + a Refund row, confirmed by the
+   * gateway webhook. A refund already in progress is never started twice.
+   */
   async refundBooking(bookingId: string, adminUserId?: string) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: {
-        payments: { orderBy: { createdAt: 'desc' } },
-      },
+      include: { payments: { orderBy: { createdAt: 'desc' } } },
     });
-
     if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
-
     const payment = booking.payments[0];
     if (!payment) {
       throw new ConflictException('Booking has no payment to refund');
     }
-    if (payment.status === 'REFUNDED') {
-      return {
-        bookingId,
-        paymentId: payment.id,
-        status: 'REFUNDED',
-        refundId: null,
-      };
+    if (payment.status === 'REFUNDED' || payment.status === 'REFUND_PENDING') {
+      return { bookingId, paymentId: payment.id, status: payment.status, refundId: null };
     }
-    if (!payment.gatewayPaymentId) {
-      throw new ConflictException('Payment has no gateway reference to refund');
-    }
-
-    validatePaymentTransition(payment.status, 'REFUNDED', 'ADMIN');
-
-    // Claim the payment before touching the gateway so concurrent or retried
-    // admin requests cannot both initiate a refund.
-    const claimed = await this.prisma.payment.updateMany({
-      where: { id: payment.id, status: payment.status },
-      data: { status: 'REFUNDED' },
-    });
-    if (claimed.count === 0) {
-      throw new ConflictException('Payment is no longer refundable');
-    }
-
-    const amountInPaise = Math.round(Number(payment.amount) * 100);
-    let refund;
-    try {
-      // A timeout after gateway success can leave local state CAPTURED.
-      // Reuse the existing gateway refund instead of issuing a second one.
-      refund =
-        (await this.gateway.findRefund?.(
-          payment.gatewayPaymentId,
-          amountInPaise,
-        )) ??
-        (await this.gateway.refundPayment({
-          paymentId: payment.gatewayPaymentId,
-          amountInPaise,
-          notes: { bookingId, reason: 'admin_refund' },
-        }));
-    } catch (error) {
-      // Only a failed gateway call may release the claim. Reverting after a
-      // successful refund would allow a second refund or a provider payout.
-      await this.prisma.payment.updateMany({
-        where: { id: payment.id, status: 'REFUNDED' },
-        data: { status: payment.status as any },
-      });
-      throw error;
-    }
-
-    try {
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: adminUserId ?? null,
-          actorRole: 'ADMIN',
-          action: 'payment.refund',
-          entityType: 'Payment',
-          entityId: payment.id,
-          oldValues: { status: payment.status },
-          newValues: {
-            status: 'REFUNDED',
-            refundId: refund.refundId,
-            bookingId,
-          },
-        },
-      });
-    } catch (error) {
-      // The money is already refunded; never undo the state for an audit write.
-      this.logger.error(
-        `Refund ${refund.refundId} succeeded but audit logging failed: ${(error as Error).message}`,
+    if (payment.status !== 'CAPTURED') {
+      throw new ConflictException(
+        `Only a captured payment can be refunded (this one is ${payment.status.toLowerCase()})`,
       );
     }
 
-    return {
-      bookingId,
-      paymentId: payment.id,
-      status: 'REFUNDED',
-      refundId: refund.refundId,
-    };
+    const result = await this.payments.refundCapturedBookingPayment(payment.id, {
+      reason: 'admin_refund',
+      actorId: adminUserId,
+      actorRole: 'ADMIN',
+    });
+    if (result.status === 'SKIPPED') {
+      throw new ConflictException('Payment is no longer refundable');
+    }
+    if (result.status === 'FAILED') {
+      throw new ConflictException('Razorpay refused the refund; the payment is unchanged. Try again or check Razorpay.');
+    }
+    return { bookingId, paymentId: payment.id, status: result.status, refundId: result.refundId ?? null };
   }
 
   async getProviders(status?: string): Promise<ProviderVerificationRecord[]> {
     const providers = await this.prisma.providerProfile.findMany({
-      where: status ? { verificationStatus: status as any } : undefined,
+      // Deleted businesses leave the review queue (their detail page still opens for history).
+      where: { deletedAt: null, ...(status ? { verificationStatus: status as any } : {}) },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -292,8 +261,8 @@ export class AdminService {
     dto: VerifyProviderDto,
     adminUserId?: string,
   ): Promise<ProviderVerificationRecord> {
-    const provider = await this.prisma.providerProfile.findUnique({
-      where: { id },
+    const provider = await this.prisma.providerProfile.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!provider) {
@@ -325,9 +294,13 @@ export class AdminService {
       },
     });
 
+    // Customers must see the new status (badge, suspension) now, not after the 5-minute cache.
+    await this.cache?.del(`provider:public:${id}`);
+
     // M10: suspension must take effect NOW, not when the access token expires.
     if (dto.status === 'SUSPENDED' && provider.verificationStatus !== 'SUSPENDED') {
       await this.revocation?.revokeUser(provider.userId);
+      await this.notifyCustomersOfSuspension(provider.id, provider.businessName);
     }
 
     return {
@@ -342,10 +315,44 @@ export class AdminService {
     };
   }
 
+  /**
+   * Customers with unfinished work from a business that was just suspended hear it from us, once
+   * each, instead of waiting on a business that can no longer act. Delivered through the outbox.
+   */
+  private async notifyCustomersOfSuspension(providerId: string, businessName: string): Promise<void> {
+    const [bookings, trips, orders] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { providerId, deletedAt: null, status: { in: ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'] } },
+        select: { customer: { select: { userId: true } } },
+      }),
+      this.prisma.driverBooking.findMany({
+        where: { driverId: providerId, deletedAt: null, status: { in: ['REQUESTED', 'CONFIRMED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'] } },
+        select: { customer: { select: { userId: true } } },
+      }),
+      this.prisma.sparePartOrder.findMany({
+        where: { providerId, deletedAt: null, status: 'PAID', fulfillmentStatus: { not: 'DELIVERED' } },
+        select: { customer: { select: { userId: true } } },
+      }),
+    ]);
+    const userIds = [...new Set([...bookings, ...trips, ...orders].map((row) => row.customer.userId))];
+    if (userIds.length === 0) return;
+    await this.prisma.outboxEvent.createMany({
+      data: userIds.map((userId) => ({
+        type: 'provider.suspended',
+        payload: {
+          userId,
+          title: `${businessName} is paused on Weyro`,
+          body: "They can't continue your booking or order right now. If the work hasn't started you can cancel it for a full refund; otherwise Weyro support will contact you.",
+          data: { type: 'PROVIDER_SUSPENDED', providerId, route: '/bookings' },
+        },
+      })),
+    });
+  }
+
   async getEscrowLedger(): Promise<EscrowLedgerEntry[]> {
     const payments = await this.prisma.payment.findMany({
       where: {
-        status: { in: ['PENDING', 'AUTHORIZED', 'CAPTURED', 'REFUNDED', 'RELEASED'] },
+        status: { in: ['PENDING', 'AUTHORIZED', 'CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'RELEASED'] },
       },
       include: {
         booking: {
@@ -361,6 +368,8 @@ export class AdminService {
     return payments.map((payment) => ({
       bookingId: payment.bookingId,
       paymentId: payment.id,
+      paymentRef: payment.ref,
+      bookingRef: payment.booking?.ref,
       customerName: `${payment.booking?.customer?.firstName || 'Customer'} ${
         payment.booking?.customer?.lastName || ''
       }`.trim(),
@@ -372,7 +381,11 @@ export class AdminService {
           ? 'REFUNDED_TO_CUSTOMER'
           : payment.status === 'RELEASED'
             ? 'RELEASED_TO_PROVIDER'
-            : 'HELD_IN_ESCROW',
+            : payment.status === 'REFUND_PENDING'
+              ? 'REFUND_IN_PROGRESS' // leaving: requested from Razorpay, not yet confirmed
+              : payment.status === 'PENDING' || payment.status === 'AUTHORIZED'
+                ? 'AWAITING_PAYMENT' // not collected: a hold is not money
+                : 'HELD_IN_ESCROW',
       bookingStatus: payment.booking?.status,
       payoutReference: payment.payoutReference ?? undefined,
       releasedAt:
@@ -474,9 +487,26 @@ export class AdminService {
       },
     });
 
+    // Weyro reference number of each logged record (one query per record type on this page).
+    const refs = new Map<string, string>();
+    const idsOf = (type: string) => [...new Set(items.filter((l) => l.entityType === type && l.entityId).map((l) => l.entityId!))];
+    const lookups: [string, (ids: string[]) => Promise<{ id: string; ref: string }[]>][] = [
+      ['Booking', (ids) => this.prisma.booking.findMany({ where: { id: { in: ids } }, select: { id: true, ref: true } })],
+      ['Payment', (ids) => this.prisma.payment.findMany({ where: { id: { in: ids } }, select: { id: true, ref: true } })],
+      ['ServiceRequest', (ids) => this.prisma.serviceRequest.findMany({ where: { id: { in: ids } }, select: { id: true, ref: true } })],
+      ['SparePartOrder', (ids) => this.prisma.sparePartOrder.findMany({ where: { id: { in: ids } }, select: { id: true, ref: true } })],
+    ];
+    await Promise.all(
+      lookups.map(async ([type, find]) => {
+        const ids = idsOf(type);
+        if (ids.length) for (const row of await find(ids)) refs.set(row.id, row.ref);
+      }),
+    );
+
     return {
       items: items.map((log) => ({
         ...log,
+        entityRef: log.entityId ? (refs.get(log.entityId) ?? null) : null,
         newValues: log.newValues ?? undefined,
         oldValues: log.oldValues ?? undefined,
         createdAt: log.createdAt.toISOString(),
@@ -558,5 +588,101 @@ export class AdminService {
         providers: totalProviders,
       },
     };
+  }
+
+  /**
+   * Find anything by its Weyro reference number (e.g. J-261127-0042-6) and summarise it:
+   * what it is, its status, amount, who is involved and the linked reference numbers.
+   */
+  async lookup(text: string) {
+    const parsed = parseRef(text);
+    if (!parsed) {
+      throw new BadRequestException(
+        'That is not a valid Weyro reference. Check the letters and numbers (like J-261127-0042-6) and try again.',
+      );
+    }
+    const { ref, type, label } = parsed;
+    const name = (p?: { firstName?: string | null; lastName?: string | null } | null) =>
+      p ? [p.firstName, p.lastName].filter(Boolean).join(' ') || null : null;
+    const money = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const base = { ref, type, label };
+    const notFound = () => new NotFoundException(`No ${label.toLowerCase()} has the reference ${ref}.`);
+
+    switch (type) {
+      case 'R': {
+        const r = await this.prisma.serviceRequest.findUnique({
+          where: { ref },
+          include: { customer: true, quotations: { select: { ref: true } } },
+        });
+        if (!r) throw notFound();
+        return { ...base, id: r.id, title: r.title, status: r.status, amount: null, createdAt: r.createdAt,
+          customer: name(r.customer), provider: null, linked: r.quotations.map((q) => q.ref) };
+      }
+      case 'Q': {
+        const q = await this.prisma.quotation.findUnique({
+          where: { ref },
+          include: { request: { select: { ref: true, title: true } }, provider: { select: { businessName: true } }, booking: { select: { ref: true } } },
+        });
+        if (!q) throw notFound();
+        return { ...base, id: q.id, title: q.request.title, status: q.status, amount: money(q.totalCost), createdAt: q.createdAt,
+          customer: null, provider: q.provider.businessName, linked: [q.request.ref, q.booking?.ref].filter(Boolean) };
+      }
+      case 'J': {
+        const b = await this.prisma.booking.findUnique({
+          where: { ref },
+          include: {
+            customer: true,
+            provider: { select: { businessName: true } },
+            quotation: { select: { ref: true, totalCost: true, request: { select: { ref: true, title: true } } } },
+            payments: { select: { ref: true } },
+          },
+        });
+        if (!b) throw notFound();
+        return { ...base, id: b.id, title: b.quotation.request.title, status: b.status, amount: money(b.quotation.totalCost),
+          createdAt: b.createdAt, customer: name(b.customer), provider: b.provider.businessName,
+          linked: [b.quotation.request.ref, b.quotation.ref, ...b.payments.map((p) => p.ref)] };
+      }
+      case 'O': {
+        const o = await this.prisma.sparePartOrder.findUnique({
+          where: { ref },
+          include: { customer: true, provider: { select: { businessName: true } }, sparePart: { select: { name: true } } },
+        });
+        if (!o) throw notFound();
+        return { ...base, id: o.id, title: o.sparePart.name, status: o.status, amount: money(o.totalAmount), createdAt: o.createdAt,
+          customer: name(o.customer), provider: o.provider.businessName, linked: [] as string[] };
+      }
+      case 'T': {
+        const t = await this.prisma.driverBooking.findUnique({
+          where: { ref },
+          include: { customer: true, driver: { select: { businessName: true } } },
+        });
+        if (!t) throw notFound();
+        return { ...base, id: t.id, title: t.pickupAddress, status: t.status, amount: money(t.totalAmount), createdAt: t.createdAt,
+          customer: name(t.customer), provider: t.driver.businessName, linked: [] as string[] };
+      }
+      case 'P': {
+        const p = await this.prisma.payment.findUnique({
+          where: { ref },
+          include: { booking: { select: { ref: true } }, refunds: { select: { ref: true } } },
+        });
+        if (!p) throw notFound();
+        return { ...base, id: p.id, title: 'Payment', status: p.status, amount: money(p.amount), createdAt: p.createdAt,
+          customer: null, provider: null, linked: [p.booking.ref, ...p.refunds.map((r) => r.ref)] };
+      }
+      case 'F': {
+        const f = await this.prisma.refund.findUnique({
+          where: { ref },
+          include: { payment: { select: { ref: true, booking: { select: { ref: true } } } } },
+        });
+        if (!f) throw notFound();
+        return { ...base, id: f.id, title: 'Refund', status: f.status, amount: money(f.amount), createdAt: f.createdAt,
+          customer: null, provider: null, linked: [f.payment.ref, f.payment.booking.ref] };
+      }
+    }
+  }
+
+  /** Everything about one record for the admin detail screen (see record-detail.ts). */
+  recordDetail(ref: string) {
+    return recordDetail(this.prisma, ref);
   }
 }

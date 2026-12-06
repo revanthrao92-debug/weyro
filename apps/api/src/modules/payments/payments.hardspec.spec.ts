@@ -22,6 +22,8 @@ const basePaymentRecord = {
 function makeService(remoteOverride: Partial<GatewayPaymentInfo> = {}) {
   const mockPrisma: any = {
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
       findUnique: jest.fn(),
@@ -32,7 +34,11 @@ function makeService(remoteOverride: Partial<GatewayPaymentInfo> = {}) {
     webhookEvent: { findUnique: jest.fn(), create: jest.fn() },
     booking: { findUnique: jest.fn() },
     auditLog: { create: jest.fn() },
+    // No refunds unless a test seeds one (release now refuses partial refunds).
+    refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
@@ -252,8 +258,27 @@ describe('H3 – conditional state transitions inside transactions', () => {
     });
   });
 
-  it('release rejects when a concurrent flow already moved it out of CAPTURED', async () => {
+  it('release refuses when the payment was (partially) refunded', async () => {
     const { service, mockPrisma, seedBooking } = makeService();
+    seedBooking({
+      id: 'bk_1',
+      customerId: 'cust_1',
+      status: 'COMPLETED',
+      payments: [{ ...basePaymentRecord, status: 'CAPTURED' }],
+    });
+    mockPrisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 40 } });
+
+    const admin = { sub: 'admin-1', role: 'ADMIN' } as never;
+    await expect(
+      service.releasePayment(
+        { bookingId: 'bk_1', payoutReference: 'payout_1' } as never,
+        admin,
+      ),
+    ).rejects.toThrow(/refunded/);
+    expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('release rejects when a concurrent flow already moved it out of CAPTURED', async () => {    const { service, mockPrisma, seedBooking } = makeService();
     seedBooking({
       id: 'bk_1',
       customerId: 'cust_1',

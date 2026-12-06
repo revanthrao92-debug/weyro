@@ -1,5 +1,5 @@
-import { BatteryCharging, Cog, Disc3, Filter, Settings2, Zap } from 'lucide-react-native';
 import { StatusTone } from '@/theme';
+import { FEATURES } from '@/config/features';
 
 export function requestTone(status: string): StatusTone {
   switch (status) {
@@ -17,53 +17,92 @@ export function requestTone(status: string): StatusTone {
   }
 }
 
-export function bookingTone(status: string): StatusTone {
-  switch (status) {
-    case 'CONFIRMED':
-    case 'PROVIDER_EN_ROUTE':
-      return 'info';
-    case 'IN_PROGRESS':
-      return 'warning';
-    case 'COMPLETED':
-      return 'success';
-    case 'CANCELLED':
-    case 'DISPUTED':
-      return 'danger';
-    default:
-      return 'neutral';
-  }
-}
 
-export const HERO_IMAGE = require('../../../assets/images/hero-primary.jpg');
+export const HERO_IMAGE = require('../../../../assets/images/hero-primary.jpg');
+/** The hero picture's own size (keeps its shape on every screen). */
+export const HERO_SIZE = { width: 1672, height: 941 };
+
+/**
+ * The six Home tiles ("What do you need?"). Repair, Spare parts and Roadside are parts of the hero
+ * picture; Car service and Towing are free Unsplash photos (licence allows commercial use, no credit
+ * needed), subject lifted out, logos removed. Driver Go is an illustration in the highlight colour.
+ */
+export type HomeService = { label: string; detail: string; go: string; urgent?: boolean } & (
+  | { image: number; illustration?: never }
+  | { illustration: 'driver'; image?: never }
+);
+const ALL_SERVICES: HomeService[] = [
+  {
+    label: 'Repair',
+    detail: 'Engine, dents',
+    go: '/requests/create?category=REPAIR',
+    image: require('../../../../assets/images/service-repair.webp'),
+  },
+  {
+    label: 'Car service',
+    detail: 'Oil, filters, AC',
+    go: '/requests/create?category=MAINTENANCE',
+    image: require('../../../../assets/images/service-car-service.webp'),
+  },
+  {
+    label: 'Spare parts',
+    detail: 'Genuine, used',
+    go: '/shop',
+    image: require('../../../../assets/images/service-parts.webp'),
+  },
+  {
+    label: 'Towing',
+    detail: 'Flatbed, crane',
+    go: '/requests/create?category=TOWING',
+    image: require('../../../../assets/images/service-towing.webp'),
+  },
+  {
+    label: 'Roadside SOS',
+    detail: 'Battery, tyre, fuel',
+    go: '/sos',
+    urgent: true,
+    image: require('../../../../assets/images/service-roadside.webp'),
+  },
+  {
+    label: 'Driver Go',
+    detail: 'Hire a driver',
+    go: '/driver-go',
+    illustration: 'driver',
+  },
+];
+
+/** The Home tiles to show: Driver Go only while its feature flag is on. */
+export function homeServices(driverGo: boolean = FEATURES.driverGo): HomeService[] {
+  return ALL_SERVICES.filter((service) => driverGo || service.go !== '/driver-go');
+}
+export const SERVICES = homeServices();
 // Workshop band: Unsplash (photo-1615906655593-ad0386982a0f), cropped + graded
 // locally; Unsplash license allows commercial use without attribution.
 
 
 /** Shop navigation categories — used when the catalogue has no listings yet. */
-export const PART_CATEGORIES = [
-  { label: 'Brakes', detail: 'Pads, discs, fluid', Icon: Disc3 },
-  { label: 'Filters', detail: 'Oil, air, cabin', Icon: Filter },
-  { label: 'Batteries', detail: 'Start-stop, EFB, AGM', Icon: BatteryCharging },
-  { label: 'Suspension', detail: 'Shocks, bushes, links', Icon: Settings2 },
-  { label: 'Engine', detail: 'Belts, sensors, gaskets', Icon: Cog },
-  { label: 'Electrical', detail: 'Bulbs, relays, wiring', Icon: Zap },
-];
 
-export const FOOTER_LINKS = [
-  { label: 'Post request', route: '/requests/create' },
-  { label: 'Shop', route: '/shop' },
-  { label: 'Bookings', route: '/bookings' },
-  { label: 'Vehicles', route: '/vehicles' },
-  { label: 'Messages', route: '/messages' },
-  { label: 'Roadside', route: '/sos' },
-  { label: 'Help', route: '/help' },
-  { label: 'Profile', route: '/profile' },
-];
 
+// Photos are bundled (free Unsplash licence), so they can't go missing like remote links did.
 export const PACKAGES = [
-  { title: 'Standard service', detail: 'Oil, filters, 30-point check', category: 'MAINTENANCE' },
-  { title: 'AC service', detail: 'Cooling check, gas, cabin filter', category: 'MAINTENANCE' },
-  { title: 'Pre-purchase check', detail: '200-point inspection', category: 'INSPECTION' },
+  {
+    title: 'Standard service',
+    detail: 'Oil, filters, 30-point check',
+    category: 'MAINTENANCE',
+    image: require('../../../../assets/images/pkg-standard-service.jpg'),
+  },
+  {
+    title: 'AC service',
+    detail: 'Cooling check, gas, cabin filter',
+    category: 'MAINTENANCE',
+    image: require('../../../../assets/images/pkg-ac-service.jpg'),
+  },
+  {
+    title: 'Pre-purchase check',
+    detail: '200-point inspection',
+    category: 'INSPECTION',
+    image: require('../../../../assets/images/pkg-pre-purchase-check.jpg'),
+  },
 ];
 
 

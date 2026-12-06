@@ -31,7 +31,10 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       serviceRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       payment: { findMany: jest.fn().mockResolvedValue([{ id: 'pay-1', status: 'REFUND_PENDING' }]) },
-      providerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'usr-p' }) },
+      providerProfile: {
+        findUnique: jest.fn().mockResolvedValue({ userId: 'usr-p' }),
+        update: jest.fn().mockResolvedValue({}),
+      },
       customerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'usr-c' }) },
       $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(prisma)),
     };
@@ -78,6 +81,24 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     });
 
+    it("counts the first completion on the provider's public completedJobs", async () => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('IN_PROGRESS', 'CAPTURED'));
+      await service.updateStatus('book-1', provider, 'COMPLETED');
+      expect(prisma.providerProfile.update).toHaveBeenCalledWith({
+        where: { id: 'prov-1' },
+        data: { completedJobs: { increment: 1 } },
+      });
+    });
+
+    it('does not recount a booking re-completed after a dispute', async () => {
+      prisma.booking.findUnique.mockResolvedValue({
+        ...bookingRow('DISPUTED', 'CAPTURED'),
+        completedAt: new Date(),
+      });
+      await service.updateStatus('book-1', admin, 'COMPLETED');
+      expect(prisma.providerProfile.update).not.toHaveBeenCalled();
+    });
+
     it('an admin can override with a reason, and the override is audit-logged', async () => {
       prisma.booking.findUnique.mockResolvedValue(bookingRow('IN_PROGRESS', 'PENDING'));
       await service.updateStatus('book-1', admin, 'COMPLETED', { overrideReason: 'Paid in cash on site' });
@@ -109,9 +130,10 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('other transitions are unaffected by an unpaid booking', async () => {
+    it('an unpaid booking cannot start, but the provider can still head out', async () => {
       prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'PENDING'));
-      await expect(service.updateStatus('book-1', provider, 'IN_PROGRESS')).resolves.toBeDefined();
+      await expect(service.updateStatus('book-1', provider, 'IN_PROGRESS')).rejects.toThrow(/Payment must be captured/);
+      await expect(service.updateStatus('book-1', provider, 'PROVIDER_EN_ROUTE')).resolves.toBeDefined();
     });
   });
 
@@ -158,7 +180,7 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
 
   describe('M2 – concurrent status changes', () => {
     it('only writes if the booking is still in the status the transition was validated against', async () => {
-      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'PENDING'));
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
       await service.updateStatus('book-1', provider, 'IN_PROGRESS');
       expect(prisma.booking.updateMany).toHaveBeenCalledWith({
         where: { id: 'book-1', status: 'CONFIRMED' },
@@ -201,6 +223,32 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       await expect(service.updateStatus('book-1', provider, 'COMPLETED')).rejects.toThrow(
         'Request changed, refresh and try again',
       );
+    });
+  });
+
+  describe('suspended business (BUG-16)', () => {
+    beforeEach(() => {
+      prisma.providerProfile.findUnique.mockResolvedValue({ userId: 'usr-p', verificationStatus: 'SUSPENDED' });
+    });
+
+    it.each([
+      ['CONFIRMED', 'IN_PROGRESS'],
+      ['IN_PROGRESS', 'COMPLETED'],
+    ])('cannot move a %s job to %s', async (from, to) => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow(from, 'CAPTURED'));
+      await expect(service.updateStatus('book-1', provider, to)).rejects.toThrow('suspended');
+      expect(prisma.booking.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('can still cancel, which refunds the customer', async () => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
+      await service.updateStatus('book-1', provider, 'CANCELLED');
+      expect(payments.refundCapturedBookingPayment).toHaveBeenCalled();
+    });
+
+    it('does not affect the customer side', async () => {
+      prisma.booking.findUnique.mockResolvedValue(bookingRow('CONFIRMED', 'CAPTURED'));
+      await expect(service.updateStatus('book-1', customer, 'CANCELLED')).resolves.toBeDefined();
     });
   });
 });
