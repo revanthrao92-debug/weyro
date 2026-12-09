@@ -157,7 +157,9 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   decodes at most 2 images at a time per API task (H7, 2026-12-10).
 - **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
   counters fall back to the task's memory instead of failing the request (H3,
-  `FailOpenThrottlerStorage`).
+  `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 600 requests a minute per
+  IP whatever the outcome, so bad-token floods are counted too (H4); the per-user 100/min runs last.
+  The provider earnings report is limited to 20/min (H5) and the app reuses it for 60 s.
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
   2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
   whether an account exists, with one message for email and phone (H9). Password login only works for an

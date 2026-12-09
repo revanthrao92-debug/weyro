@@ -55,5 +55,8 @@ export function useProviderAnalytics(days: number) {
     queryKey: ['providerAnalytics', days],
     queryFn: async () =>
       apiClient<ProviderAnalytics>(`/providers/me/analytics?days=${days}`),
+    // Shown on every business home screen; earnings don't change by the second and the server
+    // limits this report to 20 a minute (H5), so reuse it for a minute instead of on every visit.
+    staleTime: 60_000,
   });
 }
