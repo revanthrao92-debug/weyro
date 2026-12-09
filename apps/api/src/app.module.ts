@@ -25,6 +25,7 @@ import { HealthModule } from './modules/health/health.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { requestThrottleTracker } from './common/guards/throttle-tracker';
+import { IpFloodGuard } from './common/guards/ip-flood.guard';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { MediaUrlInterceptor } from './common/interceptors/media-url.interceptor';
@@ -102,6 +103,11 @@ if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate li
     {
       provide: APP_PIPE,
       useClass: ZodValidationPipe,
+    },
+    {
+      // H4: first, so requests that fail authentication are counted too.
+      provide: APP_GUARD,
+      useClass: IpFloodGuard,
     },
     {
       provide: APP_GUARD,
