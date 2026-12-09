@@ -320,7 +320,7 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
   const keys = (phone: string) => ({
     cooldown: `weyro:otp:send:cooldown:${phone}`,
     daily: `weyro:otp:send:daily:${phone}`,
-    global: `weyro:otp:send:global:${Math.floor(Date.now() / 3_600_000)}`,
+    global: `weyro:otp:send:global:new:${Math.floor(Date.now() / 3_600_000)}`,
   });
   const cleanup = async (phone: string) => {
     const k = keys(phone);
@@ -435,6 +435,24 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
       expect(await prisma.otpSend.count({ where: { phone } })).toBe(0);
     } finally {
       await cleanup(phone);
+    }
+  });
+
+  it('H8 (Redis): new numbers at their hourly cap do not lock out registered users', async () => {
+    const stranger = newPhone();
+    const member = newPhone();
+    const memberUser = await prisma.user.create({ data: { phone: member, passwordHash: '', phoneVerified: true } });
+    try {
+      await redis.set(keys(stranger).global, String(env.OTP_GLOBAL_HOURLY_CAP), 'EX', 3660);
+      expect((await http().post(`${API}/auth/send-otp`).send({ phone: stranger, purpose: 'login' })).status).toBe(503);
+      const res = await http().post(`${API}/auth/send-otp`).send({ phone: member, purpose: 'login' });
+      expect(res.status).toBe(201);
+      expect(await prisma.otpSend.findFirst({ where: { phone: member } })).toMatchObject({ knownUser: true });
+    } finally {
+      await cleanup(stranger);
+      await cleanup(member);
+      await redis.del(`weyro:otp:send:global:known:${Math.floor(Date.now() / 3_600_000)}`);
+      await prisma.user.delete({ where: { id: memberUser.id } }).catch(() => undefined);
     }
   });
 });

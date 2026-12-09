@@ -161,7 +161,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
   2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose). Password login only works for an
   account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
-  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, global hourly cap) and attempt-capped
+  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, and a global hourly cap counted separately
+  for registered numbers and new numbers, so random-number spam can't lock existing users out, H8) and attempt-capped
   atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
   deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
   once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes

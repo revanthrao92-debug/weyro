@@ -856,6 +856,8 @@ model OTP {
 model OtpSend {
   id        String   @id @default(uuid())
   phone     String
+  // H8: sends to registered numbers have their own hourly cap, so random-number spam can't lock users out.
+  knownUser Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([phone, createdAt])
