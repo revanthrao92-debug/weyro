@@ -153,6 +153,11 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   later (abandoned uploads, or a raw file re-sent with a still-valid link). The
   database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
+  Finalize shrinks images to at most 2048 px (JPEG decodes already shrunk), refuses > 50 Mpx, and
+  decodes at most 2 images at a time per API task (H7, 2026-12-10).
+- **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
+  counters fall back to the task's memory instead of failing the request (H3,
+  `FailOpenThrottlerStorage`).
 - **Login:** sign-up needs a phone OTP (`register` purpose). Password login only works for an
   account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
   `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, global hourly cap) and attempt-capped

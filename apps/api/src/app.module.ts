@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
+import { FailOpenThrottlerStorage } from './common/throttling/fail-open-throttler.storage';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
@@ -50,7 +51,15 @@ if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate li
                 getTracker: requestThrottleTracker,
               },
             ],
-            storage: new ThrottlerStorageRedisService(env.REDIS_URL),
+            // H3: fail fast (no offline queue, short timeouts) and fall back to memory on error.
+            storage: new FailOpenThrottlerStorage(
+              new ThrottlerStorageRedisService(env.REDIS_URL, {
+                enableOfflineQueue: false,
+                maxRetriesPerRequest: 1,
+                connectTimeout: 2_000,
+                commandTimeout: 500,
+              }),
+            ),
             skipIf: () => THROTTLE_OFF,
           }
         : {
