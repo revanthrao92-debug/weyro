@@ -718,9 +718,9 @@ export class DamageRequestsService {
       } = found;
       return {
         ...rest,
-        address: this.maskDetailAddress(found.address),
+        address: this.maskAddress(found.address),
         dropoffAddress: found.dropoffAddress
-          ? this.maskDetailAddress(found.dropoffAddress)
+          ? this.maskAddress(found.dropoffAddress)
           : found.dropoffAddress,
         vehicle: sanitizedVehicle,
         customer: sanitizedCustomer,
@@ -744,25 +744,18 @@ export class DamageRequestsService {
     return { ...found, vehicle: resolvedVehicle, quotations, damagePhotos };
   }
 
-  private maskDetailAddress(fullAddress: string): string {
-    if (!fullAddress) return "Location shared after acceptance";
-    const parts = fullAddress
+  /**
+   * The area a business sees before a booking: the same in the feed and on the request page.
+   * 3+ parts → the last two ("Banjara Hills, Hyderabad"); 2 parts → the last one (never the
+   * whole address); 1 part → nothing until acceptance.
+   */
+  private maskAddress(fullAddress: string): string {
+    const parts = (fullAddress ?? "")
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean);
-    if (parts.length >= 2) return parts[parts.length - 1];
+    if (parts.length >= 3) return parts.slice(-2).join(", ");
+    if (parts.length === 2) return parts[1];
     return "Location shared after acceptance";
-  }
-
-  private maskAddress(fullAddress: string): string {
-    if (!fullAddress) return "Location specified upon booking";
-    const parts = fullAddress.split(",");
-    if (parts.length >= 2) {
-      return parts
-        .slice(-2)
-        .map((part) => part.trim())
-        .join(", ");
-    }
-    return fullAddress.replace(/^\d+[\w\s]+,\s*/, "").trim();
   }
 }

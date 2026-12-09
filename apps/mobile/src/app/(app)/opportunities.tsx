@@ -26,7 +26,16 @@ export default function ProviderRequestsScreen() {
   const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'].includes(providerType);
   const isTowing = providerType === 'TOWING';
   const isRoadside = providerType === 'ROADSIDE';
-  const kind = isTowing ? 'towing jobs' : isRoadside ? 'roadside calls' : isMechanic ? 'repair jobs' : 'part requests';
+  // Garages get repair, service, inspection and detailing work, so just "jobs".
+  const kind = isTowing
+    ? 'towing jobs'
+    : isRoadside
+      ? 'roadside calls'
+      : providerType === 'DETAILING_STUDIO'
+        ? 'detailing jobs'
+        : isMechanic
+          ? 'jobs'
+          : 'part requests';
   const { data, isLoading, refetch } = useBroadcastFeed();
   const { data: myQuotes } = useMyQuotations({ limit: 50 });
   const refreshControl = useRefreshControl(refetch);

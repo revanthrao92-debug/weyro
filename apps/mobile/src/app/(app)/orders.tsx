@@ -394,7 +394,7 @@ function DealerOrders() {
         ListEmptyComponent={
           isLoading ? undefined : isError ? (
             <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
-          ) : (
+          ) : todoCount > 0 && filter === 'ALL' ? undefined /* the To do list above is the content */ : (
             <EmptyState
               icon={<Package size={26} color={palette.textMuted} strokeWidth={1.7} />}
               title={orders.length === 0 ? 'No orders yet' : 'Nothing here'}

@@ -254,7 +254,12 @@ export function DealerDashboard() {
 
           <FadeSlideIn delay={stagger(3)}>
             <View style={styles.stats}>
-              <StatBlock label="To fulfill" value={data.counts.pendingOrders} onPress={() => router.push('/orders')} />
+              {/* Same count as Orders → "To do": part orders to fulfil plus active request jobs. */}
+              <StatBlock
+                label="To fulfill"
+                value={data.counts.pendingOrders + (data.jobs?.active ?? 0)}
+                onPress={() => router.push('/orders')}
+              />
               <StatBlock
                 label="Open requests"
                 value={data.counts.openRequests}

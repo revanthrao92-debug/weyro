@@ -503,7 +503,8 @@ describe('DamageRequestsService', () => {
 
       const result = await service.findOne('req-1', providerUser as any);
 
-      expect(result.address).toBe('Bengaluru');
+      // Same area as the feed shows (last two parts), never the street.
+      expect(result.address).toBe('Whitefield, Bengaluru');
       expect((result.customer as any).user).toBeUndefined();
     });
 
@@ -739,5 +740,14 @@ describe('DamageRequestsService authorization regressions', () => {
       });
       expect(mockPrisma.quotation.updateMany).not.toHaveBeenCalled();
     });
+  });
+
+  it('one address rule for the feed and the request page: area only, never the street', () => {
+    const mask = (a: string) => (service as unknown as { maskAddress: (x: string) => string }).maskAddress(a);
+    expect(mask('Unnamed Road 501401, Medchal, 501401, India')).toBe('501401, India');
+    expect(mask('Flat 9, Road 12, Banjara Hills, Hyderabad')).toBe('Banjara Hills, Hyderabad');
+    expect(mask('12 MG Road, Bengaluru')).toBe('Bengaluru'); // two parts: never both
+    expect(mask('Bengaluru')).toBe('Location shared after acceptance');
+    expect(mask('')).toBe('Location shared after acceptance');
   });
 });

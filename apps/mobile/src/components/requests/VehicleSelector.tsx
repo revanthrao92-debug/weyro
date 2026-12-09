@@ -165,7 +165,7 @@ export function VehicleSelector({
             </PressableScale>
           ) : (
             <Text style={styles.note}>
-              We add this vehicle to your garage so the next request is faster.
+              Used for this request only. To reuse it, add it with its number plate in Profile → Garage.
             </Text>
           )}
         </View>
