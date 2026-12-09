@@ -10,6 +10,7 @@ import {
   MapPin,
   Settings2,
   ShoppingBag,
+  Trash2,
   UserRoundPen,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
@@ -35,7 +36,7 @@ import {
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, role, logout, providerProfile } = useAuth();
+  const { user, role, logout, deleteAccount, providerProfile } = useAuth();
 
   const name = user?.customerProfile?.firstName
     ? `${user.customerProfile.firstName} ${user.customerProfile.lastName ?? ''}`.trim()
@@ -219,6 +220,18 @@ export default function ProfileScreen() {
         >
           <LogOut size={18} color={palette.danger} strokeWidth={1.8} />
           <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            void deleteAccount();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Delete account"
+          style={styles.signOut}
+        >
+          <Trash2 size={18} color={palette.danger} strokeWidth={1.8} />
+          <Text style={styles.signOutText}>Delete account</Text>
         </Pressable>
       </ScrollView>
     </ScreenContainer>

@@ -24,6 +24,7 @@ import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 import { maskPhone } from './sms.gateway';
+import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../common/auth/totp';
 
 /**
  * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
@@ -277,6 +278,9 @@ export class AuthService {
         `${LOGIN_FAILED_MARKER}: ${maskIdentifier(identifier)} from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`,
       );
       throw new UnauthorizedException('Invalid email/phone or password');
+    }
+    if (user.role === 'ADMIN') {
+      await this.assertAdminTotp(user, dto.totpCode, lockKey, ip);
     }
     await this.clearLoginFailures(lockKey);
     if (user.role === 'ADMIN') {
@@ -892,6 +896,11 @@ export class AuthService {
     if (user && (!user.isActive || user.deletedAt)) {
       throw new UnauthorizedException('This account is disabled');
     }
+    // H1: an SMS code alone (SIM swap, intercepted SMS) must never open an admin account.
+    if (user?.role === 'ADMIN') {
+      this.logger.warn(`${ADMIN_LOGIN_MARKER}: refused SMS-code login for an admin account`);
+      throw new UnauthorizedException('Admin accounts sign in with password and authenticator code');
+    }
 
     const isNewUser = !user;
 
@@ -1102,10 +1111,63 @@ export class AuthService {
     return new Date(Date.now() + value * unitMs[match[2]]);
   }
 
+  /**
+   * H1: admin password login also needs a code from an authenticator app. The first admin login
+   * creates the secret and returns it (once per pending setup) so it can be added to the app; the
+   * account is enrolled when the first code is accepted. Wrong codes count as failed logins.
+   */
+  private async assertAdminTotp(
+    user: { id: string; email: string | null; phone: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: number | null },
+    code: string | undefined,
+    lockKey: string,
+    ip?: string,
+  ): Promise<void> {
+    let secret = user.totpSecret;
+    if (!secret) {
+      secret = generateTotpSecret();
+      await this.prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret, totpEnabledAt: null, totpLastStep: null } });
+    }
+    const setup = user.totpEnabledAt
+      ? {}
+      : { details: { totpSecret: secret, otpauthUrl: otpauthUrl(secret, user.email ?? user.phone) } };
+
+    if (!code) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: user.totpEnabledAt ? 'TOTP_REQUIRED' : 'TOTP_SETUP_REQUIRED',
+        message: user.totpEnabledAt
+          ? 'Enter the 6-digit code from your authenticator app.'
+          : 'Add Weyro Admin to your authenticator app, then enter the 6-digit code it shows.',
+        ...setup,
+      });
+    }
+
+    const step = verifyTotp(secret, code, Date.now(), user.totpLastStep);
+    // Compare-and-set on the last step: two logins racing with the same code can't both pass.
+    const accepted =
+      step !== null &&
+      (
+        await this.prisma.user.updateMany({
+          where: { id: user.id, totpSecret: secret, OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }] },
+          data: { totpLastStep: step, ...(user.totpEnabledAt ? {} : { totpEnabledAt: new Date() }) },
+        })
+      ).count === 1;
+    if (!accepted) {
+      const failures = await this.recordLoginFailure(lockKey);
+      this.logger.warn(`${LOGIN_FAILED_MARKER}: wrong admin authenticator code from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`);
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: user.totpEnabledAt ? 'TOTP_INVALID' : 'TOTP_SETUP_REQUIRED',
+        message: 'That authenticator code is wrong or already used. Wait for the next code and try again.',
+        ...setup,
+      });
+    }
+  }
+
   private sanitizeUser(user: any) {
     // exclusions for token/secret columns — kept explicit for future dates
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, refreshTokens, providerProfile, ...sanitized } = user;
+    const { passwordHash, refreshTokens, providerProfile, totpSecret, totpLastStep, ...sanitized } = user;
 
     if (!providerProfile) {
       return sanitized;

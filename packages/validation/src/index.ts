@@ -143,6 +143,8 @@ export const LoginSchema = z
     emailOrPhone: z.string().min(3),
     password: z.string().min(1),
     email: z.string().optional(),
+    // Admin accounts only: 6-digit code from the authenticator app (H1).
+    totpCode: z.string().regex(/^\d{6}$/).optional(),
   })
   .strict();
 

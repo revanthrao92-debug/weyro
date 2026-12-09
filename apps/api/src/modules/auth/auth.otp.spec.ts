@@ -1,3 +1,4 @@
+import { base32Encode, totpAt } from '../../common/auth/totp';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { AuthService } from './auth.service';
@@ -911,7 +912,8 @@ describe('AuthService – OTP security hardening', () => {
   describe('failed logins: lock, logs, admin sign-in', () => {
     const warnings = () =>
       jest.spyOn((service as unknown as { logger: { warn: unknown } }).logger, 'warn').mockImplementation(() => undefined);
-    const login = (emailOrPhone: string, password: string) => service.login({ emailOrPhone, password } as never, '203.0.113.7');
+    const login = (emailOrPhone: string, password: string, totpCode?: string) =>
+      service.login({ emailOrPhone, password, ...(totpCode ? { totpCode } : {}) } as never, '203.0.113.7');
 
     it('locks an account after 10 wrong passwords, even the right one, for 15 minutes (429)', async () => {
       const passwordHash = await bcrypt.hash('Right123!', 4);
@@ -941,18 +943,23 @@ describe('AuthService – OTP security hardening', () => {
     });
 
     it('a successful login clears the count; admin sign-ins are logged', async () => {
+      const SECRET = base32Encode(Buffer.from('12345678901234567890'));
       const passwordHash = await bcrypt.hash('Right123!', 4);
       mockPrisma.user.update = jest.fn();
       mockPrisma.user.updateMany = jest.fn().mockResolvedValue({ count: 1 });
       mockPrisma.user.findFirst = jest.fn().mockResolvedValue({
         id: 'u-admin', role: 'ADMIN', email: 'boss@example.com', passwordHash, isActive: true, phoneVerified: true,
+        totpSecret: SECRET, totpEnabledAt: new Date(), totpLastStep: null,
       });
+      const code = () => totpAt(SECRET, Math.floor(Date.now() / 30_000));
       const warn = warnings();
-      for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
-      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      // H1: the right password without the authenticator code is not enough.
+      await expect(login('boss@example.com', 'Right123!')).rejects.toMatchObject({ status: 401 });
+      for (let i = 0; i < 8; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
+      await expect(login('boss@example.com', 'Right123!', code())).resolves.toHaveProperty('accessToken');
       // Count reset: nine more mistakes still don't lock.
       for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
-      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      await expect(login('boss@example.com', 'Right123!', code())).resolves.toHaveProperty('accessToken');
       expect(warn.mock.calls.filter(([m]) => String(m).startsWith('ADMIN_LOGIN'))).toHaveLength(2);
     });
   });

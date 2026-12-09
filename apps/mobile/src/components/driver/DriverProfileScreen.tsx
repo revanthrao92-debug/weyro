@@ -1,6 +1,6 @@
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, CalendarClock, ChevronRight, LifeBuoy, LogOut, MessageCircle, Star, Wallet } from 'lucide-react-native';
+import { Bell, CalendarClock, ChevronRight, LifeBuoy, LogOut, MessageCircle, Trash2, Star, Wallet } from 'lucide-react-native';
 import {
   AppearancePicker,
   ErrorState,
@@ -63,7 +63,7 @@ const dateText = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { da
 /** Driver account: who you are, your driving details, settings. Trips and earnings live on Home. */
 export function DriverProfileScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, deleteAccount } = useAuth();
   const query = useDriverMe();
   const me = query.data;
 
@@ -167,6 +167,7 @@ export function DriverProfileScreen() {
           onPress={() => void Linking.openURL('mailto:support@weyro.app')}
         />
         <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void logout()} />
+        <Action icon={<Trash2 size={20} color={palette.danger} strokeWidth={1.8} />} label="Delete account" danger onPress={() => void deleteAccount()} />
       </ScrollView>
     </ScreenContainer>
   );

@@ -201,6 +201,12 @@ model User {
   phoneVerified   Boolean          @default(false)
   isActive        Boolean          @default(true)
   deletedAt       DateTime?
+  // Admin 2-step login (TOTP). Secret is set at first admin login; enabled once a code is accepted.
+  // shortcut: secret stored as plain base32; move to field encryption with the KYC/licence work.
+  totpSecret      String?
+  totpEnabledAt   DateTime?
+  // Last accepted 30-second step, so one code can't be used twice.
+  totpLastStep    Int?
   customerProfile CustomerProfile?
   providerProfile ProviderProfile?
   refreshTokens   RefreshToken[]

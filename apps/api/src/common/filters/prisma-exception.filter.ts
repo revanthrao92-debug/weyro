@@ -30,6 +30,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let errorName = 'Internal Server Error';
     let message: string | string[] | object = 'An unexpected error occurred';
+    const extra: { code?: string; details?: object } = {};
 
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       switch (exception.code) {
@@ -84,6 +85,9 @@ export class PrismaExceptionFilter implements ExceptionFilter {
         const resObj = res as any;
         errorName = resObj.error || exception.name;
         message = resObj.message || exception.message;
+        // Machine-readable extras a client must act on (e.g. TOTP_SETUP_REQUIRED + its setup details).
+        if (typeof resObj.code === 'string') extra.code = resObj.code;
+        if (resObj.details && typeof resObj.details === 'object') extra.details = resObj.details;
       } else {
         errorName = exception.name;
         message = res;
@@ -111,6 +115,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
       requestId,
       timestamp: new Date().toISOString(),
       path,
+      ...extra,
     });
   }
 }

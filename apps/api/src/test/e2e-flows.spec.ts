@@ -43,6 +43,7 @@ import { STORAGE_SERVICE } from '../modules/uploads/interfaces/storage.interface
 import { PaymentsService } from '../modules/payments/payments.service';
 import { QuotationsService } from '../modules/quotations/quotations.service';
 import { UploadsCleanupService } from '../modules/uploads/uploads-cleanup.service';
+import { generateTotpSecret, totpAt } from '../common/auth/totp';
 
 jest.setTimeout(120_000);
 
@@ -644,14 +645,17 @@ describe('HTTP E2E flows (Postgres)', () => {
     it('refunds a paid order as admin and restores stock', async () => {
       // Promote the dealer account to ADMIN and obtain a fresh token; the
       // previously issued dealer JWT keeps its PROVIDER role.
+      // H1: admins also need an authenticator code; give this account an enrolled secret.
+      const totpSecret = generateTotpSecret();
       await prisma.user.update({
         where: { id: dealer.userId },
-        data: { role: 'ADMIN' },
+        data: { role: 'ADMIN', totpSecret, totpEnabledAt: new Date(), totpLastStep: null },
       });
 
       const login = await http().post(`${API}/auth/login`).send({
         emailOrPhone: `e2e-dealer-${suffix}@example.com`,
         password,
+        totpCode: totpAt(totpSecret, Math.floor(Date.now() / 30_000)),
       });
       expect(login.status).toBe(201);
 

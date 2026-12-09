@@ -161,6 +161,22 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
   re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
   and reuse detection. The app logs out only on a 401/403 from the server, never on a network error.
+- **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
+  authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). First admin login returns 401
+  `TOTP_SETUP_REQUIRED` with `details.totpSecret` / `otpauthUrl`; the account is enrolled when the
+  first code is accepted, and the secret is never returned again. Codes can't be reused
+  (`totpLastStep` compare-and-set); wrong codes count as failed logins. `verify-otp` (SMS code) is
+  refused for ADMIN. No recovery codes yet: a lost phone means clearing `totpSecret` in the database.
+  The error filter forwards `code` and `details` on 4xx errors.
+- **Delete account (store requirement, user decision 2026-12-10):** `DELETE /auth/me`
+  (`AccountDeletionService`), a button on every profile screen. Refused (409, plain reason) while a
+  booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
+  delivered/cancelled, or a Driver Go trip is open. Otherwise, in one transaction: personal data is
+  erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
+  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications), open
+  requests are cancelled, pending quotes withdrawn, parts listings hidden. Bookings, payments,
+  orders and reviews stay for tax records with no person attached. Then sessions are revoked and
+  the user's uploaded files deleted. Admin accounts can't self-delete.
 
 ### 4.7 Suspension (decided 2026-11-29)
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
