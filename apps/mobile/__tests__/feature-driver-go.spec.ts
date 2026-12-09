@@ -12,11 +12,14 @@ function load(flag: string | undefined): { shared: Shared; href: Href } {
   if (flag === undefined) delete process.env.EXPO_PUBLIC_FEATURE_DRIVER_GO;
   else process.env.EXPO_PUBLIC_FEATURE_DRIVER_GO = flag;
   let out!: { shared: Shared; href: Href };
+  // require() is needed: jest.isolateModules re-evaluates modules synchronously with the new env.
   jest.isolateModules(() => {
+    /* eslint-disable @typescript-eslint/no-require-imports */
     out = {
       shared: require('../src/components/home/customer/shared'),
       href: require('../src/lib/notificationHref'),
     };
+    /* eslint-enable @typescript-eslint/no-require-imports */
   });
   if (saved === undefined) delete process.env.EXPO_PUBLIC_FEATURE_DRIVER_GO;
   else process.env.EXPO_PUBLIC_FEATURE_DRIVER_GO = saved;
