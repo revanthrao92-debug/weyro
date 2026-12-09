@@ -9,6 +9,9 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 export function normalizePhone(input: string): string | null {
   const parsed = parsePhoneNumberFromString(input.trim(), 'IN');
   if (!parsed || !parsed.isValid()) return null;
+  // H8: India-only launch. Indian mobiles are +91 then 10 digits starting 6-9; anything else
+  // (foreign numbers, landlines) would only ever cost SMS money, the usual "SMS pumping" target.
+  if (!/^\+91[6-9]\d{9}$/.test(parsed.number)) return null;
   return parsed.number; // E.164
 }
 
@@ -46,7 +49,7 @@ export const phoneSchema = z
   .transform((value, ctx) => {
     const normalized = normalizePhone(value);
     if (!normalized) {
-      ctx.addIssue({ code: 'custom', message: 'Enter a valid phone number' });
+      ctx.addIssue({ code: 'custom', message: 'Enter a valid Indian mobile number' });
       return z.NEVER;
     }
     return normalized;

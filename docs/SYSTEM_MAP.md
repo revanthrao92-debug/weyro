@@ -158,7 +158,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
 - **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
   counters fall back to the task's memory instead of failing the request (H3,
   `FailOpenThrottlerStorage`).
-- **Login:** sign-up needs a phone OTP (`register` purpose). Password login only works for an
+- **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
+  2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose). Password login only works for an
   account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
   `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, global hourly cap) and attempt-capped
   atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
