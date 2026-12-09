@@ -1,8 +1,6 @@
 # Weyro on AWS (Mumbai, `ap-south-1`)
 
-The backend runs on AWS only, defined as code in `infra/` (AWS CDK, TypeScript). Railway and Supabase
-are being retired: their config was removed from the code (old guide: `archive/DEPLOY_RAILWAY.md`),
-and Railway keeps serving the old version until the switch-over in §6.
+The backend runs on AWS only, defined as code in `infra/` (AWS CDK, TypeScript).
 
 ```
 Phone apps ──HTTPS──▶ CloudFront ──(AWS private network, VPC origin)──▶ private load balancer
@@ -71,8 +69,8 @@ Confirm the SNS and budget emails AWS sends. Then:
    - Where: Secrets Manager → `weyro-staging/providers`.
    - Staging uses Razorpay **test** keys and real MSG91 keys (Razorpay key id, key secret, webhook secret; MSG91 auth key, OTP template id, sender id). Empty values are ignored at start-up, so the API will refuse to start until all six are set.
    - **Then:** run the workflow again for `staging` with "Start the API" ticked (the default). It runs the database migrations and starts the API; the last step checks `/ready`.
-5. **Point a staging app build at it.** Use the `ApiUrl` stack output (`https://<id>.cloudfront.net/api/v1`) as `EXPO_PUBLIC_API_URL` in the `staging` profile of `apps/mobile/eas.json`.
-6. **Production:** only as part of the switch-over in §6, never while Railway is still live. Use **live** Razorpay keys only when payments are switched on for real.
+5. **Point a staging app build at it.** Use the `ApiUrl` stack output (`https://<id>.cloudfront.net/api/v1`) as `EXPO_PUBLIC_API_URL` in the `staging` profile's `env` in `apps/mobile/eas.json` (OTA updates read it from there too). Release builds without it fail at start-up instead of calling a dead address.
+6. **Production:** as described in §6. Use **live** Razorpay keys only when payments are switched on for real.
 
 ## 2. Everyday deploys
 
@@ -116,35 +114,23 @@ Confirm the SNS and budget emails AWS sends. Then:
 3. **Load test** against staging (see the plan in the project notes).
 4. **Privacy policy:** mention the anonymised activity history (docs/DATA.md).
 
-## 6. Switch-over: one live production at a time (owner)
+## 6. Going live in production (owner)
 
-Railway is the live production until this section is done. AWS production deploys stay blocked until
-`AWS_PRODUCTION_LIVE=true`, so the two can never both deploy `main` and migrate different databases.
-Do these in order, in one sitting:
+AWS production deploys stay blocked until `AWS_PRODUCTION_LIVE=true`. Do these in order, in one sitting:
 
 1. **Staging on AWS verified** (§1 steps 3–5), with a staging app build tested end to end.
-2. **Stop Railway deploying:** Railway → `weyro-api` → Settings → turn off automatic deploys from GitHub.
-   Railway keeps serving the current version. **Only now merge the pending work into `main`** (PR #9 and
-   anything after it): the code no longer contains Railway's config, so a Railway deploy of it would break.
+2. **Merge the pending work into `main`.**
+   If real data exists in the old Supabase database by then, copy it into the AWS database first
+   (`pg_dump` / `pg_restore`), with the app paused.
 3. **GitHub → Variables:** set `AWS_PRODUCTION_LIVE=true`, then Actions → "Deploy to AWS" → Run workflow →
    `production` with "Start the API" unticked, fill `weyro-production/providers` (live or test keys), run it
    again ticked (§1 steps 3–4 with `production`).
-4. **Data:** production holds test data only today. If real data exists by then, copy it from Supabase
-   into the AWS database before step 5 (`pg_dump` / `pg_restore`), with the app paused.
-5. **Point the production app build at AWS** (`apps/mobile/eas.json`, `production` and `preview`
-   profiles) and publish it. Check `/api/v1/ready` on the new address.
-6. Only after a few days on AWS, switch off the old providers below.
+4. **Point the production app build at AWS:** set `EXPO_PUBLIC_API_URL` in the `production` and `preview`
+   profiles of `apps/mobile/eas.json` and publish it. Check
+   `/api/v1/ready` on the new address.
 
-### Switching off the old providers
-
-1. **Supabase:**
-   - production has test data only;
-   - still, take a final dump if you want a copy (`pg_dump`);
-   - then pause or delete the project.
-2. **Railway:** delete the API and Redis services.
-3. **Cloudflare R2:** if a bucket was used, copy anything worth keeping to S3 first.
-4. **Repository:** already done (Railway config removed, guide archived). Point `apps/mobile/eas.json`
-   at the AWS address (step 5 above) and remove the last Railway URLs there.
+After a few days on AWS, take a final `pg_dump` of Supabase if you want a copy, then delete that project,
+and copy anything worth keeping from a Cloudflare R2 bucket (if one was used) to S3.
 
 ## Checks that protect this setup
 

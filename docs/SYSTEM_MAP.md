@@ -214,12 +214,11 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
   Open issue: the hero picture still shows Toyota logos; replace before launch.
 - Suspension rule: §4.7.
-- Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"; 2026-12-04: "There is
-  no railway… there's just the AWS"). Railway and Supabase are being removed entirely; don't plan,
-  test or wait for them. Railway config and `docker-compose.prod.yml` are removed from the code. The AWS
+- Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"). Supabase is being removed
+  entirely; don't plan, test or wait for it. The AWS
   production deploy needs `AWS_PRODUCTION_LIVE=true`. First deploy of each environment: run the deploy
   workflow with "Start the API" unticked, fill the provider keys, run it again ticked.
-- Merging PR #9 into `main` is the user's decision, and only during the AWS switch-over (above).
+- Merging PR #9 into `main` is the user's decision.
 
 ## 7. Known open problems (fix in this order unless the user says otherwise)
 1. **Deploy (Batch 5): fixed 2026-11-30.** BUG-26: first deploy runs with the API off

@@ -10,14 +10,11 @@ import {
   ViewStyle,
 } from 'react-native';
 import Animated, {
-  cancelAnimation,
-  Easing,
   FadeInDown,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSpring,
   withTiming,
   ZoomIn,
@@ -108,49 +105,6 @@ export function PressableScale({
     >
       {children}
     </AnimatedPressable>
-  );
-}
-
-/**
- * Slow expanding ring behind an urgent control (SOS). One ring, low amplitude,
- * every ~2 s; nothing under Reduce Motion.
- */
-export function Pulse({
-  children,
-  color = palette.accent,
-  radius = 8,
-  style,
-}: {
-  children: ReactNode;
-  color?: string;
-  radius?: number;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const reducedMotion = useReducedMotion();
-  const t = useSharedValue(0);
-
-  useEffect(() => {
-    if (reducedMotion) return;
-    t.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }), -1);
-    // Stop the endless loop on unmount or when Reduce Motion turns on.
-    return () => cancelAnimation(t);
-  }, [reducedMotion, t]);
-
-  const ring = useAnimatedStyle(() => ({
-    opacity: 0.55 * (1 - t.value),
-    transform: [{ scale: 1 + 0.18 * t.value }],
-  }));
-
-  return (
-    <View style={style}>
-      {reducedMotion ? null : (
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: 2, borderColor: color }, ring]}
-        />
-      )}
-      {children}
-    </View>
   );
 }
 

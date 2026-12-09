@@ -1,17 +1,16 @@
 # Weyro — road to production
 
-> **2026-11-30:** hosting is now AWS Mumbai only. Railway/Supabase steps below are history; follow
-> `docs/DEPLOY_AWS.md` and `docs/SYSTEM_MAP.md`.
+> **2026-11-30:** hosting is AWS Mumbai only; follow `docs/DEPLOY_AWS.md` and `docs/SYSTEM_MAP.md`.
 
 Written 2026-11-20. Plain-language status and the ordered steps to a safe launch.
-Details live in `AUDIT.md` (findings and fixes), `DEPLOY_RAILWAY.md` (deploy steps),
+Details live in `AUDIT.md` (findings and fixes), `DEPLOY_AWS.md` (deploy steps),
 `PHASE1_BACKLOG.md` (external blockers).
 
 ## Where we are
 
 - **Code:** the four-phase audit fix (PR #8, `audit-fix-pass` → `main`) and the follow-up work
   (PR #9, `cleanup-dead-code` → `audit-fix-pass`) are on GitHub with green CI. **Nothing is merged.**
-  Merging to `main` deploys to Railway and runs the pending migrations.
+  Production deploys from `main` go to AWS (see `DEPLOY_AWS.md` §6) and run the pending migrations.
 - **Production** runs an older commit: 5 of 14 migrations applied (OpenCode's check, 2026-11-18).
 - **Core marketplace flow works end to end in a browser** (2026-11-20 walk-through on Expo web, local
   API, throwaway database): customer posts a request → garage quotes → customer accepts → booking →
@@ -28,11 +27,11 @@ Details live in `AUDIT.md` (findings and fixes), `DEPLOY_RAILWAY.md` (deploy ste
 | 2 | **SMS provider** — MSG91 (start DLT registration now, takes days to weeks) or Twilio | You | Registration and password reset need an OTP. Production refuses to start without a real provider. |
 | 3 | **Private uploads bucket** + least-privilege keys (`PHASE1_BACKLOG.md` §1) | You | Damage photos and KYC documents must not be publicly readable. |
 | 4 | **Build item 1** (payment screen and/or cash option) | Code | Follows your decision. |
-| 5 | **Staging**: Supabase project in Mumbai + Railway `staging` environment | You (≈30 min), then code | First place the pending migrations, Razorpay test mode, OTP and uploads run against real services. |
+| 5 | **Staging**: AWS staging environment (`DEPLOY_AWS.md` §1) | You (≈30 min), then code | First place the pending migrations, Razorpay test mode, OTP and uploads run against real services. |
 | 6 | **Device builds** (`eas build --profile staging`), one iPhone and one Android | You + code | Verify push, push-tap routing, background location for tow/roadside, photo upload, error screens. |
 | 7 | **Merge PR #9 → PR #8 → `main`** with the prerequisites below | You | Deploys everything. |
 
-**Before merging to `main`** (from `DEPLOY_RAILWAY.md` and the audit):
+**Before merging to `main`** (from `DEPLOY_AWS.md` and the audit):
 - Run the duplicate-active-bookings check in production; the H6 migration refuses to run if any exist.
 - Set `TRUST_PROXY=1`, the `MSG91_*` (or Twilio) variables, production Razorpay keys and an
   independent `RAZORPAY_WEBHOOK_SECRET`.
@@ -48,8 +47,6 @@ Details live in `AUDIT.md` (findings and fixes), `DEPLOY_RAILWAY.md` (deploy ste
 - **Chat over the existing socket gateway** instead of the 5-second polling added on 2026-11-20.
 - **Backfill `completedJobs`** from completed bookings (the counter only started counting garage
   bookings on 2026-11-20). One SQL update; needs your go-ahead because it changes public numbers.
-- **API region.** API in Railway Singapore, database in Supabase Mumbai: about 60 ms per query.
-  Moving the API to Mumbai (AWS/GCP) is the largest speed gain available.
 - **Image processing off the request path** (`sharp` currently runs inside the upload request).
 - **Sentry source maps** (needs `SENTRY_AUTH_TOKEN` in EAS).
 
