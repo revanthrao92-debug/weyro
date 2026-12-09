@@ -163,25 +163,25 @@ export class AuthService {
       );
     }
 
-    // Check existing
+    // H1: the caller must prove they own this phone before an account (and a
+    // password) can be bound to it — otherwise anyone could pre-register a
+    // victim's number and keep a live password/session on it.
+    // H9: and only THEN is anything said about existing accounts, with one message for both
+    // email and phone, so sign-up can't be used to check who uses Weyro.
+    await this.consumeRegisterOtp(phone, dto.otpCode);
+
     const existing = await this.prisma.user.findFirst({
       where: {
         OR: [{ email }, { phone }],
       },
+      select: { id: true },
     });
 
     if (existing) {
       throw new ConflictException(
-        existing.email === email
-          ? 'An account with this email already exists'
-          : 'An account with this phone number already exists',
+        'An account with this email or phone number already exists. Log in instead, or reset your password.',
       );
     }
-
-    // H1: the caller must prove they own this phone before an account (and a
-    // password) can be bound to it — otherwise anyone could pre-register a
-    // victim's number and keep a live password/session on it.
-    await this.consumeRegisterOtp(phone, dto.otpCode);
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_COST);
 

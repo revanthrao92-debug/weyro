@@ -159,7 +159,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   counters fall back to the task's memory instead of failing the request (H3,
   `FailOpenThrottlerStorage`).
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
-  2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose). Password login only works for an
+  2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
+  whether an account exists, with one message for email and phone (H9). Password login only works for an
   account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
   `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, and a global hourly cap counted separately
   for registered numbers and new numbers, so random-number spam can't lock existing users out, H8) and attempt-capped

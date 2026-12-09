@@ -123,6 +123,26 @@ describe('Security foundations (Postgres)', () => {
     await prisma.otpSend.deleteMany({ where: { phone } });
   });
 
+  it('H9: sign-up says nothing about existing accounts until the phone is proven, then one message for both', async () => {
+    const existing = await register('h9', 'CUSTOMER');
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: existing.userId } });
+    const attempt = (phone: string, email: string, otpCode: string) =>
+      authService.register({ email, phone, otpCode, password, role: 'CUSTOMER', firstName: 'H', lastName: '9' } as never);
+
+    // Existing email, attacker's own phone, wrong code: refused for the code, not for the email.
+    const otherPhone = `+918${String(Date.now()).slice(-9)}`;
+    await seedRegisterOtp(prisma, otherPhone, '111111');
+    await expect(attempt(otherPhone, user.email!, '222222')).rejects.toMatchObject({ status: 400 });
+
+    // With a valid code: existing email and existing phone get the same answer.
+    const viaEmail = await attempt(otherPhone, user.email!, await seedRegisterOtp(prisma, otherPhone)).catch((e) => e);
+    const viaPhone = await attempt(user.phone, `h9-new-${suffix}@example.com`, await seedRegisterOtp(prisma, user.phone)).catch((e) => e);
+    expect(viaEmail.status).toBe(409);
+    expect(viaPhone.status).toBe(409);
+    expect(viaEmail.message).toBe(viaPhone.message);
+    await prisma.oTP.deleteMany({ where: { phone: { in: [otherPhone, user.phone] } } });
+  });
+
   it('rejects a forged JWT signature', async () => {
     const forged = await new JwtService().signAsync(
       { sub: 'attacker', role: 'ADMIN' },
