@@ -1,4 +1,4 @@
-import { serializeBooking } from './booking-serializer';
+import { redactForSuspendedProvider, serializeBooking } from './booking-serializer';
 import { bookingUpdateMessage } from './booking-messages';
 import {
   BadRequestException,
@@ -9,7 +9,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
+import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -125,7 +125,11 @@ export class BookingsService {
       );
     }
 
-    return serializeBooking(booking, user.role);
+    const serialized = serializeBooking(booking, user.role);
+    if (isProviderOwner && !isCustomerOwner && (await isProviderSuspended(this.prisma, user.providerProfileId))) {
+      return redactForSuspendedProvider(serialized);
+    }
+    return serialized;
   }
 
   async getBookings(
@@ -174,10 +178,15 @@ export class BookingsService {
       include: user.role === 'ADMIN' ? ADMIN_LIST_INCLUDE : PUBLIC_LIST_INCLUDE,
     });
 
+    const suspended = await isProviderSuspended(this.prisma, user.providerProfileId);
     return {
-      items: items.map((item) =>
-        serializeBooking(item, user.role),
-      ),
+      items: items.map((item) => {
+        const serialized = serializeBooking(item, user.role);
+        // A BOTH account's own customer-side bookings stay fully visible.
+        return suspended && item.providerId === user.providerProfileId && item.customerId !== user.customerProfileId
+          ? redactForSuspendedProvider(serialized)
+          : serialized;
+      }),
       nextCursor:
         items.length === boundedLimit
           ? encodeCursor({

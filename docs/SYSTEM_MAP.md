@@ -191,6 +191,10 @@ A SUSPENDED business **can still log in** (BOTH accounts keep their customer sid
 action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
 messages, starting/completing jobs, moving driver trips, shipping parts orders. New work was already
 blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer).
+While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
+orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
+shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
+(`isProviderSuspended`, `redactForSuspendedProvider`). A BOTH account's customer side is unchanged.
 Suspending also cuts live sessions and sockets (re-checked every 60 s), clears the public profile
 cache, and notifies each customer with open work once.
 

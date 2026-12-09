@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
+import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -107,18 +107,21 @@ export class ChatService {
     const where: any = { deletedAt: null };
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
+    // H2: a suspended business no longer sees its customer conversations.
+    const suspended = user.role !== 'ADMIN' && (await isProviderSuspended(this.prisma, user.providerProfileId));
+
     if (user.role === 'ADMIN') {
       // admin sees all
     } else if (user.customerProfileId && user.role === 'CUSTOMER') {
       where.customerId = user.customerProfileId;
     } else if (user.providerProfileId && user.role === 'PROVIDER') {
-      where.providerId = user.providerProfileId;
+      where.providerId = suspended ? 'none' : user.providerProfileId;
     } else if (user.role === 'BOTH') {
       where.OR = [
         user.customerProfileId
           ? { customerId: user.customerProfileId }
           : undefined,
-        user.providerProfileId
+        user.providerProfileId && !suspended
           ? { providerId: user.providerProfileId }
           : undefined,
       ].filter(Boolean);
@@ -252,7 +255,11 @@ export class ChatService {
     cursor?: string,
     limit: number = 30,
   ) {
-    await this.verifyParticipant(threadId, user);
+    const thread = await this.verifyParticipant(threadId, user);
+    const isCustomerSide = !!user.customerProfileId && thread.customerId === user.customerProfileId;
+    if (user.role !== 'ADMIN' && !isCustomerSide) {
+      await assertProviderNotSuspended(this.prisma, thread.providerId); // H2
+    }
     const boundedLimit = Math.min(50, Math.max(1, limit));
 
     const items = await this.prisma.message.findMany({
