@@ -335,7 +335,9 @@ export class ChatService {
       .sendPushNotification({
         userId: recipientUserId,
         title: `New message from ${senderName}`,
-        body: content.length > 80 ? `${content.slice(0, 77)}...` : content,
+        // M24: never the message text. Push bodies pass through Expo/FCM/APNs and sit on lock screens;
+        // chats often carry phone numbers and addresses. The app shows the text once opened.
+        body: 'Open Weyro to read it.',
         data: { threadId, messageId: message.id, type: 'chat_message' },
       })
       .catch(() => {});

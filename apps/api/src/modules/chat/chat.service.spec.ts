@@ -209,7 +209,7 @@ describe('ChatService', () => {
         expect.objectContaining({
           userId: 'user-p',
           title: 'New message from A B',
-          body: 'Hello provider!',
+          body: 'Open Weyro to read it.',
         }),
       );
     });

@@ -16,7 +16,7 @@ import {
 } from '@/auth/entryRole';
 import { tokenStorage } from '@/services/token-storage';
 import { stopJobLocationUpdates } from '@/services/background-location';
-import { clearOfflineQueue } from '@/services/offline-queue';
+import { clearOfflineQueue, setQueueOwner } from '@/services/offline-queue';
 import {
   UserRole,
   User,
@@ -301,6 +301,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(res.accessToken);
     setUser(res.user);
   }, []);
+
+  // M1: queued offline actions are stamped with, and only replayed for, the signed-in user.
+  useEffect(() => {
+    setQueueOwner(user?.id ?? null);
+  }, [user?.id]);
 
   // Module-level registration so the api-client's 401 interceptor can use
   // the same single-flight refresh and force clean logout on failure.

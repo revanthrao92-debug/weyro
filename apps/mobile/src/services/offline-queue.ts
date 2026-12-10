@@ -40,6 +40,8 @@ export type QueuedMutation = {
   nextAttemptAt: string;
   status: QueuedMutationStatus;
   lastError?: string;
+  /** M1: the signed-in user who queued it. Never replayed for anyone else. */
+  ownerId?: string;
 };
 
 type Listener = (items: QueuedMutation[]) => void;
@@ -47,6 +49,12 @@ type Listener = (items: QueuedMutation[]) => void;
 const listeners = new Set<Listener>();
 let flushing = false;
 let memoryCache: QueuedMutation[] | null = null;
+let queueOwner: string | null = null;
+
+/** M1: set by AuthProvider whenever the signed-in user changes (null when signed out). */
+export function setQueueOwner(userId: string | null) {
+  queueOwner = userId;
+}
 
 /**
  * Serialises every mutation of the queue. `enqueueMutation` and the flusher
@@ -164,6 +172,7 @@ export function enqueueMutation(input: {
       attempts: 0,
       nextAttemptAt: new Date().toISOString(),
       status: 'PENDING',
+      ownerId: queueOwner ?? undefined,
     };
     await persist([...items, mutation]);
     return mutation;
@@ -195,7 +204,15 @@ async function flushOfflineQueueUnlocked(): Promise<number> {
   flushing = true;
   let synced = 0;
   try {
+    // M1: nobody signed in, nothing replays. Anything queued by another account (or before owners
+    // were recorded) is dropped: user A's request, address or photos must never land in B's account.
+    if (!queueOwner) return 0;
     let items = await listQueuedMutations();
+    const mine = items.filter((item) => item.ownerId === queueOwner);
+    if (mine.length !== items.length) {
+      items = mine;
+      await persist(items);
+    }
     const now = Date.now();
 
     for (const item of items) {
