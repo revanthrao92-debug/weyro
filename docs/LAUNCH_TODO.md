@@ -18,7 +18,7 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [ ] Test a full store build on a real Android phone and an iPhone (fresh install, no crash), and once on iPad
 
 ## 2. Business and accounts (You), start the slow ones first
-- [ ] Register the company (Pvt Ltd, or OPC if alone), ~2-3 weeks
+- [ ] Register the company (Pvt Ltd, or OPC if alone), ~2-3 weeks. DECIDED 2026-12-11: Path B, company first (brief: docs/CA_BRIEF.md)
 - [ ] D-U-N-S number for the company (free, ~1-2 weeks, needs the company)
 - [x] Buy the domain `weyro.in` (GoDaddy, DNS on Cloudflare, website + policy pages live)
 - [ ] Google Play Console account as an **organisation** (avoids 12 testers x 14 days)
