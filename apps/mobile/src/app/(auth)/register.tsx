@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiClient } from '@/services/api-client';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
+import { LOCATION_PURPOSE, requestForegroundLocation } from '@/lib/location-disclosure';
 import { Input, Chip, BackButton, Button } from '@/components/ui';
 import { palette, spacing, radii, typography, displayFamily } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -101,7 +102,7 @@ export default function RegisterScreen() {
   async function captureCurrentLocation() {
     setLocating(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
+      const permission = await requestForegroundLocation(LOCATION_PURPOSE.businessAddress);
       if (!permission.granted) {
         notice(
           'Location needed',
