@@ -1,3 +1,4 @@
+import { formatPhone } from '@/utils/format';
 import * as WebBrowser from 'expo-web-browser';
 import { LEGAL_URLS, SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -159,7 +160,7 @@ export function ProviderProfileScreen() {
         ) : null}
 
         <SectionHead title="Business details" />
-        <Row label="Phone" value={profile.phone} />
+        <Row label="Phone" value={formatPhone(profile.phone)} />
         <Row label="Address" value={profile.address} />
         <Row label="Service area" value={`${profile.serviceRadiusKm} km around you`} />
         <Row label="Work" value={WORK_LABEL[profile.providerType] ?? 'Repair and maintenance'} />

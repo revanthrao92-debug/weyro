@@ -21,7 +21,7 @@ import {
   typography,
   displayFamily,
 } from '@/theme';
-import { formatDate, labelize } from '@/utils/format';
+import { formatDate, labelize, plural } from '@/utils/format';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 
 const FILTERS = ['OPEN', 'QUOTES_RECEIVED', 'ACCEPTED', 'CANCELLED', 'COMPLETED'];
@@ -57,7 +57,7 @@ function RequestRow({
     <PressableScale
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}, ${labelize(item.status)}, ${quotes} quotes`}
+      accessibilityLabel={`${item.title}, ${labelize(item.status)}, ${plural(quotes, 'quote')}`}
       scaleTo={0.99}
       style={[styles.row, divider && styles.rowDivider]}
     >

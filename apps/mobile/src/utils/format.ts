@@ -146,3 +146,19 @@ export function verificationStatusTone(status: string): StatusTone {
   if (status === 'PENDING') return 'warning';
   return 'danger';
 }
+
+/** "1 job", "3 jobs". Pass `many` for irregular words ("1 person", "2 people"). */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Show an Indian mobile number the way people write it: +91 98765 43210.
+ * Anything else (or a partial number) is shown as given.
+ */
+export function formatPhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const digits = phone.replace(/[^\d+]/g, '');
+  const m = /^(?:\+91|91|0)?([6-9]\d{4})(\d{5})$/.exec(digits);
+  return m ? `+91 ${m[1]} ${m[2]}` : phone;
+}

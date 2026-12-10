@@ -30,7 +30,7 @@ import { useProviderDashboard } from '@/hooks/useProviderDashboard';
 import { useUpdateProviderProfile } from '@/hooks/useProfile';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { formatDate, labelize, formatRupees as money, verificationStatusTone } from '@/utils/format';
+import { formatDate, labelize, formatRupees as money, verificationStatusTone, plural } from '@/utils/format';
 
 
 const stagger = (i: number) => 60 + i * 70;
@@ -176,7 +176,7 @@ export function DealerDashboard() {
               <StatusPill label={labelize(data.provider.verificationStatus)} tone={verificationTone} />
               <Text style={styles.meta}>
                 {data.provider.avgRating > 0
-                  ? `${data.provider.avgRating.toFixed(1)} rating, ${data.provider.totalReviews} reviews`
+                  ? `${data.provider.avgRating.toFixed(1)} rating, ${plural(data.provider.totalReviews, 'review')}`
                   : 'New dealer'}
               </Text>
             </View>
@@ -219,11 +219,9 @@ export function DealerDashboard() {
                   idle={{
                     label: 'Last 30 days',
                     value: money(sales.summary.netSales),
-                    meta: `${sales.summary.paidOrders} paid orders. Drag along the line to see each day.`,
+                    meta: `${plural(sales.summary.paidOrders, 'paid order')}. Drag along the line to see each day.`,
                   }}
-                  accessibilityLabel={`Earnings chart. Last 30 days ${money(sales.summary.netSales)} from ${
-                    sales.summary.paidOrders
-                  } orders.${forecast ? ` Next ${forecast.horizonDays} days, about ${money(forecast.projectedTotal)}.` : ''}`}
+                  accessibilityLabel={`Earnings chart. Last 30 days ${money(sales.summary.netSales)} from ${plural(sales.summary.paidOrders, 'order')}.${forecast ? ` Next ${forecast.horizonDays} days, about ${money(forecast.projectedTotal)}.` : ''}`}
                 />
               ) : (
                 <Text style={styles.emptyLine}>Your earnings will show here after your first sale.</Text>

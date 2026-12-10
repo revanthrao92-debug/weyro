@@ -22,7 +22,7 @@ import { useBroadcastFeed } from '@/hooks/useRequests';
 import { useProviderProfile, useUpdateProviderProfile } from '@/hooks/useProfile';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { formatRupees as money, titleize, verificationStatusTone } from '@/utils/format';
+import { formatRupees as money, titleize, verificationStatusTone, plural } from '@/utils/format';
 import { nextJobStep } from '@/utils/jobSteps';
 
 const TYPE_LABEL: Record<string, string> = {
@@ -104,6 +104,7 @@ export function MechanicDashboard() {
   const isRoadside = data.provider.providerType === 'ROADSIDE';
   const isAssist = isTowing || isRoadside;
   const kind = isTowing ? 'tows' : isRoadside ? 'calls' : 'jobs';
+  const kindOne = isTowing ? 'tow' : isRoadside ? 'call' : 'job';
   const profile = profileQuery.data;
   const equipment = isTowing
     ? [
@@ -148,7 +149,7 @@ export function MechanicDashboard() {
               <StatusPill label={titleize(data.provider.verificationStatus)} tone={verificationTone} />
               <Text style={styles.meta}>
                 {data.provider.avgRating > 0
-                  ? `${data.provider.avgRating.toFixed(1)} rating, ${data.provider.totalReviews} reviews`
+                  ? `${data.provider.avgRating.toFixed(1)} rating, ${plural(data.provider.totalReviews, 'review')}`
                   : 'New on Weyro'}
               </Text>
             </View>
@@ -195,7 +196,7 @@ export function MechanicDashboard() {
                   idle={{
                     label: 'Last 30 days',
                     value: money(sales.summary.netSales),
-                    meta: `${sales.summary.paidOrders} paid ${kind}. Drag along the line to see each day.`,
+                    meta: `${plural(sales.summary.paidOrders, `paid ${kindOne}`, `paid ${kind}`)}. Drag along the line to see each day.`,
                   }}
                   accessibilityLabel={`Earnings chart. Last 30 days ${money(sales.summary.netSales)} from ${sales.summary.paidOrders} ${kind}.${
                     forecast ? ` Next ${forecast.horizonDays} days, about ${money(forecast.projectedTotal)}.` : ''
@@ -289,7 +290,7 @@ export function MechanicDashboard() {
                   <Text style={styles.rowMeta} numberOfLines={1}>
                     {[
                       Number(request.distanceKm) > 0 ? `${Number(request.distanceKm).toFixed(1)} km away` : null,
-                      Number(request.quotationsCount ?? 0) === 0 ? 'Be the first to quote' : `${request.quotationsCount} quotes so far`,
+                      Number(request.quotationsCount ?? 0) === 0 ? 'Be the first to quote' : `${plural(Number(request.quotationsCount), 'quote')} so far`,
                     ]
                       .filter(Boolean)
                       .join(', ')}
@@ -333,7 +334,7 @@ export function MechanicDashboard() {
           />
 
           <Text style={styles.footer}>
-            {data.jobs.completed} {kind} finished, {data.provider.serviceRadiusKm} km service area
+            {plural(data.jobs.completed, kindOne, kind)} finished, {data.provider.serviceRadiusKm} km service area
           </Text>
         </View>
       </ScrollView>

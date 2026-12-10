@@ -34,7 +34,6 @@ import {
 import {
   palette,
   spacing,
-  radii,
   typography,
   displayFamily,
 } from '@/theme';
@@ -329,17 +328,14 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
   },
   iconPad: { width: 28 },
+  // Plain red text rows, no box (house rule).
   signOut: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    marginTop: spacing.xl,
-    paddingVertical: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.dangerSoftBg,
-    backgroundColor: palette.dangerSoftBg,
+    marginTop: spacing.lg,
+    minHeight: 48,
   },
   signOutText: { ...typography.captionMedium, color: palette.danger },
 });

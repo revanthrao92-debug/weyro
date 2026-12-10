@@ -183,10 +183,12 @@ export default function HomeScreen() {
           {/* 3b. Detail Studio: car detailing quotes */}
           <DetailStudioBand router={router} />
 
-          {/* 4. The one dedicated ad space, right after your own things */}
-          <View style={styles.adGap}>
-            <AdSlot placement="home-sponsored" height={120} />
-          </View>
+          {/* 4. The one dedicated ad space, right after your own things (off until real ads exist) */}
+          {FEATURES.ads ? (
+            <View style={styles.adGap}>
+              <AdSlot placement="home-sponsored" height={120} />
+            </View>
+          ) : null}
 
           {/* 5. Things you can buy, in one row */}
           <PopularRow router={router} parts={parts} />

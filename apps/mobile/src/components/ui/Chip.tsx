@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from './Motion';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 
 export interface ChipProps {
   label: string;
@@ -9,7 +9,10 @@ export interface ChipProps {
   accessibilityLabel?: string;
 }
 
-/** Selectable chip for categories/filters. Selection shown by fill + border + weight (not color alone). */
+/**
+ * Selectable filter/option as plain text (house rule: no pills or boxes around text). Selection is
+ * shown by accent colour + a short underline + weight, so not by colour alone. 44pt touch target.
+ */
 export function Chip({ label, selected = false, onPress, accessibilityLabel }: ChipProps) {
   return (
     <PressableScale
@@ -56,22 +59,18 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    columnGap: spacing.lg,
   },
   chip: {
     minHeight: 44,
     minWidth: 44,
     justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.borderStrong,
-    backgroundColor: palette.transparent,
+    paddingHorizontal: spacing.xs,
+    borderBottomWidth: 2,
+    borderBottomColor: palette.transparent,
   },
   selected: {
-    backgroundColor: palette.accentSoftBg,
-    borderColor: palette.accent,
+    borderBottomColor: palette.accent,
   },
   label: {
     ...typography.captionMedium,
@@ -79,6 +78,7 @@ const styles = StyleSheet.create({
   },
   labelSelected: {
     color: palette.accent,
+    fontWeight: '700',
   },
 });
 

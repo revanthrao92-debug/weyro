@@ -24,10 +24,11 @@ const VARIANTS = {
     textColor: palette.textPrimary,
     borderColor: palette.borderStrong,
   },
+  // Red text, no box (house rule: no boxes around text). Same 48pt touch target.
   destructive: {
     backgroundColor: palette.transparent,
     textColor: palette.danger,
-    borderColor: palette.dangerSoftBg,
+    borderColor: palette.transparent,
   },
 } as const;
 
@@ -62,7 +63,7 @@ export function Button({
           backgroundColor: v.backgroundColor,
           borderColor: v.borderColor,
         },
-        (variant === 'secondary' || variant === 'destructive') && styles.outlined,
+        variant === 'secondary' && styles.outlined,
         isDisabled && styles.disabled,
         style,
       ]}

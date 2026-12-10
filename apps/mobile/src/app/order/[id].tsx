@@ -32,7 +32,7 @@ import {
   typography,
   type StatusTone,
 } from '@/theme';
-import { formatDate, titleize, formatRupees, refOf, partOrderStatusTone } from '@/utils/format';
+import { formatDate, titleize, formatRupees, refOf, partOrderStatusTone, formatPhone } from '@/utils/format';
 import { Check } from 'lucide-react-native';
 import { notice } from '@/lib/confirm';
 import { usePay } from '@/hooks/usePayment';
@@ -260,7 +260,7 @@ export default function OrderDetailScreen() {
 
         <Text style={styles.dealerSection}>Deliver to</Text>
         <DealerRow label="Name" value={order.shippingName ?? order.customer?.firstName ?? 'Not given'} />
-        <DealerRow label="Phone" value={order.shippingPhone ?? 'Not given'} />
+        <DealerRow label="Phone" value={order.shippingPhone ? formatPhone(order.shippingPhone) : 'Not given'} />
         <DealerRow label="Address" value={address || 'Not given'} last />
         {order.shippingPhone ? (
           <Button
@@ -455,7 +455,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
         <Card style={styles.card}>
           <Text style={styles.sectionTitle}>Delivering to</Text>
           <Row label="Name" value={order.shippingName ?? '—'} />
-          <Row label="Phone" value={order.shippingPhone ?? '—'} />
+          <Row label="Phone" value={order.shippingPhone ? formatPhone(order.shippingPhone) : '—'} />
           <Row label="Address" value={address || 'Not provided'} />
         </Card>
 

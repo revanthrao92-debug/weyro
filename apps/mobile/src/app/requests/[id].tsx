@@ -38,7 +38,7 @@ import {
   PhotoStrip,
 } from '@/components/ui';
 import { palette, spacing, radii, typography } from '@/theme';
-import { titleize as labelize, requestStatusTone as statusTone, formatRupees, refOf } from '@/utils/format';
+import { titleize as labelize, requestStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
 import { isNotFound } from '@/services/api-client';
 import { confirmAction, notice } from '@/lib/confirm';
 
@@ -230,7 +230,7 @@ export default function RequestDetailScreen() {
                     />
                   ))}
                 </View>
-                <Text style={styles.swipeHint}>Swipe to compare {quotes.length} quotes</Text>
+                <Text style={styles.swipeHint}>Swipe to compare {plural(quotes.length, 'quote')}</Text>
               </>
             ) : null}
             <FlatList
@@ -398,7 +398,7 @@ function QuoteCard({
           <View style={styles.dealerMetaRow}>
             {provider?.verificationStatus === 'VERIFIED' ? <StatusPill label="Verified" tone="success" /> : null}
             {rating ? <Text style={styles.dealerRating}>★ {rating}</Text> : null}
-            <Text style={styles.dealerMeta}>{jobs} jobs done</Text>
+            <Text style={styles.dealerMeta}>{plural(jobs, 'job')} done</Text>
           </View>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>

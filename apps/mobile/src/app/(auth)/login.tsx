@@ -140,7 +140,6 @@ export default function LoginScreen() {
           <View style={styles.form}>
             <View style={styles.formHead}>
               <Text style={styles.formTitle}>Log in</Text>
-              <Text style={styles.formMeta}>Member access</Text>
             </View>
 
             <View style={styles.roleSection}>
@@ -423,12 +422,6 @@ const styles = StyleSheet.create({
     fontFamily: displayFamily,
     fontSize: 18,
     color: palette.textPrimary,
-  },
-  formMeta: {
-    fontFamily: fontFamilyMono,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    color: palette.textMuted,
   },
   field: { marginTop: spacing.md },
   label: {

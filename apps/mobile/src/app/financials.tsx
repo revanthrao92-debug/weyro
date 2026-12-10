@@ -6,7 +6,7 @@ import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { formatRupees as money } from '@/utils/format';
+import { formatRupees as money, plural } from '@/utils/format';
 
 const RANGES = [7, 30, 90] as const;
 
@@ -40,7 +40,8 @@ export default function FinancialsScreen() {
 
   const { summary, buckets, forecast } = data;
   const fromJobs = data.earningsFrom === 'jobs';
-  const unit = fromJobs ? 'paid jobs and parts sales' : 'orders';
+  // "1 paid sale" / "3 paid sales" (jobs and parts together), or orders for a parts-only dealer.
+  const count = fromJobs ? plural(summary.paidOrders, 'paid sale') : plural(summary.paidOrders, 'order');
   const fc = forecast.available ? forecast : null;
   const biggest = fc ? Math.max(1, ...fc.factors.map((f) => Math.abs(f.amount))) : 1;
 
@@ -68,9 +69,9 @@ export default function FinancialsScreen() {
             idle={{
               label: `Last ${days} days`,
               value: money(summary.netSales),
-              meta: `${summary.paidOrders} ${unit}${summary.refundAmount > 0 ? `, ${money(summary.refundAmount)} refunded` : ''}. Drag along the line to see each day.`,
+              meta: `${count}${summary.refundAmount > 0 ? `, ${money(summary.refundAmount)} refunded` : ''}. Drag along the line to see each day.`,
             }}
-            accessibilityLabel={`Earnings chart. Last ${days} days ${money(summary.netSales)} from ${summary.paidOrders} ${unit}.${
+            accessibilityLabel={`Earnings chart. Last ${days} days ${money(summary.netSales)} from ${count}.${
               fc ? ` Next ${fc.horizonDays} days about ${money(fc.projectedTotal)}.` : ''
             }`}
           />
