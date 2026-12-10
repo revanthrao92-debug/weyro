@@ -253,7 +253,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   cut-outs of the hero picture; Car service (oil can) and Towing (stickers painted out) = free
   Unsplash photos, subject lifted out; Driver Go = original drawing of a man in a T-shirt (theme accent colour) driving a car,
   seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
-  Open issue: the hero picture still shows Toyota logos; replace before launch.
+  Toyota emblems/badges and wheel-cap logos were painted out of the hero picture and the Roadside tile
+  (2026-12-10, clone-stamp; originals in git history before that commit).
 - Suspension rule: §4.7.
 - Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"; 2026-12-04: "There is
   no railway… there's just the AWS"). Railway and Supabase are being removed entirely; don't plan,

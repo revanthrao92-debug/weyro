@@ -12,7 +12,7 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [ ] Privacy Policy, Terms and Refund policy links inside the app
 - [ ] Reviewer demo login that skips the SMS code, never expires (both stores, #1 rejection cause)
 - [ ] Demo data: a demo customer and garage with requests, quotes, a booking, parts, so the app isn't empty
-- [ ] Paint the Toyota logos out of the Home picture (trademark)
+- [x] Paint the Toyota logos out of the Home picture (trademark)
 - [ ] Add the Mapbox key to the store build settings (maps are blank without it)
 - [x] Replace `support@weyro.app` with the real contact (weyrocare@gmail.com, or hello@weyro.in once the domain exists)
 - [ ] Test a full store build on a real Android phone and an iPhone (fresh install, no crash), and once on iPad
