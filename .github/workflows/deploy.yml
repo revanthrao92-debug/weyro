@@ -56,7 +56,7 @@ jobs:
       # Automatic (main) deploys always run the API; only a manual run can leave it off.
       START_API: ${{ github.event.inputs.start_api || 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SHA }}
 
