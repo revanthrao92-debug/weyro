@@ -256,22 +256,29 @@ async function main() {
   // ── A chat (shows messages, Report and Block) ──
   let thread = await prisma.thread.findFirst({ where: { customerId: customer.id, providerId: garage.id, requestId: openRequest.id } });
   if (!thread) {
-    thread = await prisma.thread.create({ data: { customerId: customer.id, providerId: garage.id, requestId: openRequest.id } });
+    // Question first, answer a few minutes later (same timestamps made the order random).
+    const asked = new Date(Date.now() - 2 * 3_600_000);
+    const answered = new Date(asked.getTime() + 6 * 60_000);
+    thread = await prisma.thread.create({
+      data: { customerId: customer.id, providerId: garage.id, requestId: openRequest.id, lastMessageAt: answered },
+    });
     await prisma.message.createMany({
       data: [
-        { threadId: thread.id, senderId: customerUser.id, senderRole: 'CUSTOMER', content: 'Hi, can you match the paint exactly? It is a grey Baleno.' },
-        { threadId: thread.id, senderId: garageUser.id, senderRole: 'PROVIDER', content: 'Yes, we mix the paint by your car\'s colour code. It will match.' },
+        { threadId: thread.id, senderId: customerUser.id, senderRole: 'CUSTOMER', content: 'Hi, can you match the paint exactly? It is a grey Baleno.', createdAt: asked },
+        { threadId: thread.id, senderId: garageUser.id, senderRole: 'PROVIDER', content: 'Yes, we mix the paint by your car\'s colour code. It will match.', createdAt: answered },
       ],
     });
   }
 
   // ── Dealer's shop ──
+  // Realistic part numbers (store screenshots come from this data). `was` renames the first version's codes.
   const parts = [
-    { name: 'Front brake pads (set)', partNumber: 'REVIEW-BP-BALENO', price: 1450, compatibleMakes: ['Maruti Suzuki'], compatibleModels: ['Baleno', 'Swift'] },
-    { name: 'Engine oil filter', partNumber: 'REVIEW-OF-K12', price: 290, compatibleMakes: ['Maruti Suzuki'], compatibleModels: ['Baleno', 'Dzire', 'Swift'] },
-    { name: 'Cabin air filter', partNumber: 'REVIEW-CAF-I20', price: 520, compatibleMakes: ['Hyundai'], compatibleModels: ['i20', 'Venue'] },
+    { name: 'Front brake pads (set)', partNumber: '55810M68P00', was: 'REVIEW-BP-BALENO', price: 1450, compatibleMakes: ['Maruti Suzuki'], compatibleModels: ['Baleno', 'Swift'] },
+    { name: 'Engine oil filter', partNumber: '16510M68K00', was: 'REVIEW-OF-K12', price: 290, compatibleMakes: ['Maruti Suzuki'], compatibleModels: ['Baleno', 'Dzire', 'Swift'] },
+    { name: 'Cabin air filter', partNumber: '97133C8000', was: 'REVIEW-CAF-I20', price: 520, compatibleMakes: ['Hyundai'], compatibleModels: ['i20', 'Venue'] },
   ];
-  for (const part of parts) {
+  for (const { was, ...part } of parts) {
+    await prisma.sparePart.updateMany({ where: { providerId: dealer.id, partNumber: was }, data: { partNumber: part.partNumber } });
     const existing = await prisma.sparePart.findFirst({ where: { providerId: dealer.id, partNumber: part.partNumber } });
     if (!existing) {
       await prisma.sparePart.create({

@@ -299,7 +299,7 @@ export function forecastEarnings(input: ForecastInput): Forecast {
       label: 'Day of the week',
       reason:
         salesDays < 28
-          ? `Needs 4 weeks of ${income} (you have ${salesDays} days).`
+          ? `Needs 4 weeks of ${income} (you have ${salesDays} ${salesDays === 1 ? 'day' : 'days'}).`
           : `No day of the week stands out in your ${income} yet.`,
     });
   }
@@ -318,7 +318,7 @@ export function forecastEarnings(input: ForecastInput): Forecast {
       label: 'Start of the month',
       reason:
         salesDays < 60
-          ? `Needs 2 months of ${income} (you have ${salesDays} days).`
+          ? `Needs 2 months of ${income} (you have ${salesDays} ${salesDays === 1 ? 'day' : 'days'}).`
           : `No pay-day pattern in your ${income}: the first week is like any other.`,
     });
   }
@@ -351,7 +351,7 @@ export function forecastEarnings(input: ForecastInput): Forecast {
       detail:
         Math.abs(input.demand.last7 - typicalWeek) < 1
           ? `About as many ${word} requests near you as usual (${input.demand.last7} this week).`
-          : `${input.demand.last7} ${word} requests near you this week, against about ${Math.round(typicalWeek)} in a usual week.`,
+          : `${input.demand.last7} ${word} ${input.demand.last7 === 1 ? 'request' : 'requests'} near you this week, against about ${Math.round(typicalWeek)} in a usual week.`,
       amount,
     });
   } else {

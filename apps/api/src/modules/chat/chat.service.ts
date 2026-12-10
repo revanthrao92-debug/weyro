@@ -141,13 +141,14 @@ export class ChatService {
       where.NOT = [{ customer: { userId: { in: blocked } } }, { provider: { userId: { in: blocked } } }];
     }
 
+    // Newest conversation activity first, like any messaging app (paged on lastMessageAt).
     const items = await this.prisma.thread.findMany({
       where: {
-        ...buildCursorWhere(cursorTuple),
+        ...buildCursorWhere<{ lastMessageAt: Date; id: string; createdAt: Date }>(cursorTuple, 'lastMessageAt'),
         ...where,
       },
       take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }],
       include: {
         customer: {
           select: {
@@ -183,16 +184,20 @@ export class ChatService {
 
     return {
       items: items.map((item) => {
-        const { _count, ...thread } = item;
+        const { _count, messages, ...thread } = item;
+        const last = messages[0];
         return {
           ...this.shapeThread(thread),
+          // The app shows this as the preview line (it used to get only a messages array).
+          lastMessage: last?.content ?? null,
+          lastMessageAt: (last?.createdAt ?? thread.lastMessageAt).toISOString(),
           unreadCount: _count.messages,
         };
       }),
       nextCursor:
         items.length === boundedLimit
           ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
+              createdAt: items[items.length - 1].lastMessageAt.toISOString(),
               id: items[items.length - 1].id,
             })
           : null,
