@@ -53,6 +53,9 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [ ] Submit, fix any rejection notes, release
 
 ## 6. Before real users (refinement)
+- [ ] App Integrity (Play Integrity / App Attest) for SMS-code requests: H8 part 2, also the real fix for review M5 (code overwrite / daily-cap burn). Needs Play Console + Apple accounts.
+- [ ] Turn on 2-step login on the Expo account (review M2, you); then check whether the Expo plan supports signed updates
+- [ ] Deploy the infra changes (WAF on production, CloudFront logs, tighter outbound rules) with the first AWS deploy
 - [x] Admin 2-step login (H1, authenticator app; SMS-only admin login refused)
 - [ ] Limited database user for the app
 - [x] Socket.io/ws high warnings fixed (M23); CI now fails on any new high/critical (scripts/audit-gate.mjs)
