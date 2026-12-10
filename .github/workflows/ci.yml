@@ -118,8 +118,8 @@ jobs:
           REDIS_URL: redis://localhost:6379
         run: cd apps/api && npx jest --config jest-e2e.config.js --runInBand --silent
 
-      - name: Dependency audit gate (critical only for now)
-        run: npm audit --audit-level=critical
+      - name: Dependency audit gate (high and critical; known Prisma 6 ones tracked in the script)
+        run: node scripts/audit-gate.mjs
 
   mobile:
     name: Mobile • typecheck, lint, unit tests

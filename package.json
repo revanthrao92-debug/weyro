@@ -1,7 +1,7 @@
 {
   "name": "weyro",
   "version": "1.0.0",
-  "description": "Weyro monorepo — NestJS API backend",
+  "description": "Weyro monorepo \u2014 NestJS API backend",
   "private": true,
   "workspaces": [
     "apps/api",
@@ -31,6 +31,16 @@
   },
   "overrides": {
     "multer": "2.5.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "engine.io": "6.6.13",
+    "socket.io-adapter": {
+      "ws": "8.23.2"
+    },
+    "engine.io-client": {
+      "ws": "8.23.2"
+    },
+    "@socket.io/redis-adapter": {
+      "ws": "8.23.2"
+    }
   }
 }

@@ -55,7 +55,8 @@ accounts), **Together** (submission). Background on why each item matters is at 
 ## 6. Before real users (refinement)
 - [x] Admin 2-step login (H1, authenticator app; SMS-only admin login refused)
 - [ ] Limited database user for the app
-- [ ] Clear the 9 high-risk package warnings
+- [x] Socket.io/ws high warnings fixed (M23); CI now fails on any new high/critical (scripts/audit-gate.mjs)
+- [ ] Prisma 7 upgrade (clears the last 4 high warnings; then remove them from scripts/audit-gate.mjs)
 - [ ] Encrypt driver licence numbers and provider documents
 - [ ] Backup restore test
 - [ ] Small bugs: parts order status can go backwards; health check says OK when Redis is down;
