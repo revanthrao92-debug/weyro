@@ -111,7 +111,7 @@ jobs:
         run: |
           jq -r --arg p "${{ inputs.channel }}" '.build[$p].env // {} | to_entries[] | "\(.key)=\(.value)"' eas.json >> "$GITHUB_ENV"
 
-      - uses: expo/expo-github-action@v8
+      - uses: expo/expo-github-action@v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
