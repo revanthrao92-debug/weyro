@@ -1,5 +1,6 @@
+import { plural } from '@/utils/format';
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MessageCircle, Search } from 'lucide-react-native';
 import {
@@ -10,16 +11,18 @@ import {
   EmptyState,
   Skeleton,
   Button,
+  ErrorState,
 } from '@/components/ui';
 import {
   palette,
   spacing,
   typography,
   displayFamily,
-  fontFamilyMono,
 } from '@/theme';
-import { useChatThreads } from '@/hooks/useChatThreads';
+import { type ChatThread } from '@/hooks/useChatThreads';
+import { usePagedList } from '@/hooks/usePagedList';
 import { useAuth } from '@/hooks/useAuth';
+import { useRefreshControl } from '@/hooks/useRefreshControl';
 
 const timeLabel = (iso?: string) =>
   iso
@@ -30,9 +33,17 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
   const router = useRouter();
   const { role } = useAuth();
   const [query, setQuery] = useState('');
-  const { data, isLoading } = useChatThreads();
+  // Every conversation, page by page (the API sends 20 at a time); refreshed every 30 s like before.
+  const {
+    items: allThreads,
+    isLoading,
+    isError,
+    refetch,
+    loadMore,
+    isLoadingMore,
+  } = usePagedList<ChatThread>(['chatThreads'], '/chat/threads', undefined, { refetchInterval: 30_000 });
+  const refreshControl = useRefreshControl(refetch);
 
-  const allThreads = data?.items ?? [];
   const threads = allThreads.filter((t) => {
     if (!query.trim()) return true;
     const who = t.customer?.firstName ?? '';
@@ -46,10 +57,14 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
   return (
     <ScreenContainer chrome="dark" safeBottom>
       <FlatList
+        refreshControl={refreshControl}
         data={isLoading ? [] : threads}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginVertical: 16 }} /> : undefined}
         ListHeaderComponent={
           <View>
             {pushed ? (
@@ -62,7 +77,7 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
             <Text style={styles.summary}>
               {allThreads.length === 0
                 ? 'No conversations yet'
-                : `${allThreads.length} conversations · ${unread} unread`}
+                : `${plural(allThreads.length, 'conversation')}, ${unread} unread`}
             </Text>
 
             <View style={styles.search}>
@@ -93,7 +108,9 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
           </View>
         }
         ListEmptyComponent={
-          isLoading ? undefined : (
+          isLoading ? undefined : isError ? (
+            <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
+          ) : (
             <View style={styles.empty}>
               <EmptyState
                 icon={<MessageCircle size={26} color={palette.textMuted} strokeWidth={1.7} />}
@@ -176,8 +193,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   summary: {
-    fontFamily: fontFamilyMono,
-    fontSize: 11,
+    fontSize: 12,
     color: palette.textMuted,
     marginTop: spacing.xs,
   },
@@ -193,6 +209,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minHeight: 44,
     ...typography.caption,
     color: palette.textPrimary,
     paddingVertical: 0,
@@ -210,18 +227,16 @@ const styles = StyleSheet.create({
   },
   rowText: { flex: 1 },
   context: {
-    fontFamily: fontFamilyMono,
-    fontSize: 9,
+    fontSize: 12,
     color: palette.textMuted,
     marginBottom: 2,
   },
   name: { ...typography.bodyMedium, color: palette.textPrimary },
   preview: { ...typography.caption, color: palette.textSecondary, marginTop: 2 },
   meta: { alignItems: 'flex-end', gap: 4 },
-  time: { fontFamily: fontFamilyMono, fontSize: 10, color: palette.textMuted },
+  time: { fontSize: 12, color: palette.textMuted },
   unread: {
-    fontFamily: fontFamilyMono,
-    fontSize: 11,
+    fontSize: 12,
     color: palette.onAccent,
     backgroundColor: palette.accent,
     minWidth: 18,

@@ -112,6 +112,7 @@ export class DriverGoCustomerService {
     const driver = booking.driver;
     return {
       id: booking.id,
+      ref: booking.ref,
       status: booking.status,
       engagement: booking.engagement,
       scheduleMode: booking.scheduleMode,
@@ -159,6 +160,8 @@ export class DriverGoCustomerService {
         providerType: 'DRIVER',
         verificationStatus: 'VERIFIED',
         deletedAt: null,
+        // A driver who switched themselves offline isn't taking new bookings.
+        driverProfile: { isOnline: true },
       },
       include: DRIVER_INCLUDE,
     });
@@ -254,7 +257,14 @@ export class DriverGoCustomerService {
     if (!provider?.driverProfile) {
       throw new NotFoundException('Driver not found');
     }
+    // M21: a BOTH account can't hire itself (would inflate its own jobs, rating badge and earnings).
+    if (provider.userId === user.sub) {
+      throw new ConflictException('You cannot book yourself as a driver.');
+    }
     const driver = provider.driverProfile;
+    if (!driver.isOnline) {
+      throw new ConflictException('This driver is not taking bookings right now. Please choose another driver.');
+    }
 
     if (!windowFitsAvailability(driver.availability, startAt, endAt)) {
       throw new BadRequestException(
@@ -332,7 +342,7 @@ export class DriverGoCustomerService {
         .sendPushNotification({
           userId: provider.user.id,
           title: 'New Driver Go request',
-          body: `${dto.pickupAddress} · ${dto.engagement === 'HOURLY' ? `${dto.durationHours} hours` : `${dto.durationDays} day`}`,
+          body: `${dto.pickupAddress}, ${dto.engagement === 'HOURLY' ? `${dto.durationHours} hours` : `${dto.durationDays} day${dto.durationDays === 1 ? '' : 's'}`}. Ref ${booking.ref}.`,
           data: { type: 'DRIVER_JOB_REQUESTED', driverBookingId: booking.id },
         })
         .catch(() => {});
@@ -375,13 +385,21 @@ export class DriverGoCustomerService {
       );
     }
 
-    const updated = await this.prisma.driverBooking.update({
-      where: { id },
+    // M2: compare-and-set — if the driver moved the job on (en route, arrived…)
+    // since we read it, do not cancel underneath them.
+    const cancelled = await this.prisma.driverBooking.updateMany({
+      where: { id, customerId, status: booking.status },
       data: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
         cancellationReason: 'Cancelled by customer',
       },
+    });
+    if (cancelled.count === 0) {
+      throw new ConflictException('Booking changed, refresh and try again');
+    }
+    const updated = await this.prisma.driverBooking.findUniqueOrThrow({
+      where: { id },
       include: BOOKING_INCLUDE,
     });
 
@@ -389,8 +407,8 @@ export class DriverGoCustomerService {
       this.notifications
         .sendPushNotification({
           userId: booking.driver.user.id,
-          title: 'Driver Go booking cancelled',
-          body: 'The customer cancelled this booking.',
+          title: 'Booking cancelled',
+          body: `The customer cancelled this trip. Ref ${booking.ref}.`,
           data: { type: 'DRIVER_JOB_CANCELLED', driverBookingId: id },
         })
         .catch(() => {});
@@ -412,13 +430,13 @@ export class DriverGoCustomerService {
       );
     }
 
-    const code = String(randomInt(1000, 10000));
+    // M7: 6 digits (1,000,000 combinations) — a 4-digit code falls to guessing.
+    // Showing a fresh code does NOT reset the attempt counter: otherwise every "show code" tap would
+    // give a guesser 5 new tries. The counter resets only when the trip starts.
+    const code = String(randomInt(100000, 1000000));
     await this.prisma.driverBooking.update({
       where: { id },
-      data: {
-        startOtpHash: hashDriverStartOtp(code),
-        startOtpAttempts: 0,
-      },
+      data: { startOtpHash: hashDriverStartOtp(code) },
     });
     return { code };
   }

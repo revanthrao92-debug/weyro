@@ -6,10 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SUSPENDED_MESSAGE } from '../../common/guards/verified-provider.guard';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { verifyDriverStartOtp } from './driver-otp';
+import { PLATFORM_COMMISSION } from './driver-pricing';
 import { canTransitionDriverJob, type DriverJobStatus } from './driver-state';
+import { istDayStart, istMonthStart, istWeekStart } from '../../common/utils/ist-day';
 import type {
   DeclineDriverJobDto,
   DriverAvailabilityDto,
@@ -33,6 +36,12 @@ const JOB_INCLUDE = {
     },
   },
 } as const;
+
+/** Wrong start-code guesses allowed per booking before it locks. */
+const MAX_START_OTP_ATTEMPTS = 5;
+
+/** Trips still in play: a request to answer or a trip not yet finished. */
+const OPEN_STATUSES: DriverJobStatus[] = ['REQUESTED', 'CONFIRMED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'];
 
 @Injectable()
 export class DriverGoService {
@@ -68,6 +77,7 @@ export class DriverGoService {
   private shapeJob(job: any) {
     return {
       id: job.id,
+      ref: job.ref,
       status: job.status,
       engagement: job.engagement,
       scheduleMode: job.scheduleMode,
@@ -114,8 +124,7 @@ export class DriverGoService {
   async getMe(user: AuthUserPayload) {
     const provider = await this.driverFor(user);
     const driver = provider.driverProfile!;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = istDayStart();
 
     const [upcoming, completedToday, earningsToday] = await Promise.all([
       this.prisma.driverBooking.count({
@@ -234,17 +243,36 @@ export class DriverGoService {
 
   async getJobs(user: AuthUserPayload, status?: DriverJobStatus) {
     const provider = await this.driverFor(user);
-    const jobs = await this.prisma.driverBooking.findMany({
-      where: {
-        driverId: provider.id,
-        deletedAt: null,
-        ...(status ? { status } : {}),
-      },
-      include: JOB_INCLUDE,
-      orderBy: [{ startAt: 'asc' }],
-      take: 100,
-    });
-    return { items: jobs.map((job) => this.shapeJob(job)) };
+    const base = { driverId: provider.id, deletedAt: null };
+    if (status) {
+      // Open trips: soonest first. Finished ones: newest first, so the latest 100 show.
+      const open = OPEN_STATUSES.includes(status);
+      const jobs = await this.prisma.driverBooking.findMany({
+        where: { ...base, status },
+        include: JOB_INCLUDE,
+        orderBy: [{ startAt: open ? 'asc' : 'desc' }],
+        take: 100,
+      });
+      return { items: jobs.map((job) => this.shapeJob(job)) };
+    }
+    // Every open trip (requests and upcoming, soonest first) plus the latest 50
+    // finished ones. One list of the OLDEST 100 used to fill up with history and
+    // hide new requests once a driver had done 100 trips.
+    const [open, finished] = await Promise.all([
+      this.prisma.driverBooking.findMany({
+        where: { ...base, status: { in: OPEN_STATUSES } },
+        include: JOB_INCLUDE,
+        orderBy: [{ startAt: 'asc' }],
+        take: 100,
+      }),
+      this.prisma.driverBooking.findMany({
+        where: { ...base, status: { notIn: OPEN_STATUSES } },
+        include: JOB_INCLUDE,
+        orderBy: [{ startAt: 'desc' }],
+        take: 50,
+      }),
+    ]);
+    return { items: [...open, ...finished].map((job) => this.shapeJob(job)) };
   }
 
   async getJob(user: AuthUserPayload, id: string) {
@@ -253,7 +281,7 @@ export class DriverGoService {
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,
     });
-    if (!job) throw new NotFoundException('Driver job not found');
+    if (!job) throw new NotFoundException('Trip not found.');
     return this.shapeJob(job);
   }
 
@@ -262,13 +290,14 @@ export class DriverGoService {
     title: string,
     body: string,
     data: Record<string, string>,
+    ref?: string | null,
   ) {
     if (!userId) return;
     try {
       await this.notifications.sendPushNotification({
         userId,
         title,
-        body,
+        body: ref ? `${body} Ref ${ref}.` : body,
         data,
       });
     } catch {
@@ -279,7 +308,7 @@ export class DriverGoService {
   async accept(user: AuthUserPayload, id: string) {
     const provider = await this.driverFor(user);
     if (provider.verificationStatus !== 'VERIFIED') {
-      throw new BadRequestException('Driver is not verified yet.');
+      throw new BadRequestException('Your account is not verified yet.');
     }
 
     const result = await this.prisma.driverBooking.updateMany({
@@ -287,7 +316,7 @@ export class DriverGoService {
       data: { status: 'CONFIRMED', acceptedAt: new Date() },
     });
     if (result.count === 0) {
-      throw new ConflictException('This job is no longer available.');
+      throw new ConflictException('This trip is no longer available.');
     }
 
     const job = await this.prisma.driverBooking.findUniqueOrThrow({
@@ -299,22 +328,41 @@ export class DriverGoService {
       'Driver confirmed',
       `${provider.businessName} accepted your Driver Go booking.`,
       { type: 'DRIVER_JOB_ACCEPTED', driverBookingId: id },
+      job.ref,
     );
     return this.shapeJob(job);
   }
 
+  /** Declines a new request, or cancels an accepted trip that has not started yet. */
   async decline(user: AuthUserPayload, id: string, dto: DeclineDriverJobDto) {
     const provider = await this.driverFor(user);
+    const current = await this.prisma.driverBooking.findFirst({
+      where: { id, driverId: provider.id, deletedAt: null },
+      select: { status: true },
+    });
+    if (!current) throw new NotFoundException('Trip not found.');
+    const status = current.status as DriverJobStatus;
+    // Once the start code is used the trip is running: it can only be completed or disputed.
+    if (status === 'IN_PROGRESS' || !canTransitionDriverJob(status, 'CANCELLED')) {
+      throw new ConflictException(
+        status === 'IN_PROGRESS'
+          ? 'This trip has started, so it can no longer be cancelled. Contact support.'
+          : 'This trip is no longer available.',
+      );
+    }
+    const accepted = status !== 'REQUESTED';
+    // Compare-and-set on the status we checked, so a customer cancel or a start in between wins.
     const result = await this.prisma.driverBooking.updateMany({
-      where: { id, driverId: provider.id, status: 'REQUESTED', deletedAt: null },
+      where: { id, driverId: provider.id, status: status as never, deletedAt: null },
       data: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
-        cancellationReason: dto.reason?.trim() || 'Declined by driver',
+        cancellationReason:
+          dto.reason?.trim() || (accepted ? 'Cancelled by driver' : 'Declined by driver'),
       },
     });
     if (result.count === 0) {
-      throw new ConflictException('This job is no longer available.');
+      throw new ConflictException('This trip just changed. Refresh and try again.');
     }
     const job = await this.prisma.driverBooking.findUniqueOrThrow({
       where: { id },
@@ -322,20 +370,24 @@ export class DriverGoService {
     });
     await this.notify(
       job.customer?.userId,
-      'Driver unavailable',
-      'Your Driver Go request was declined. Please choose another driver.',
-      { type: 'DRIVER_JOB_DECLINED', driverBookingId: id },
+      accepted ? 'Driver cancelled' : 'Driver unavailable',
+      accepted
+        ? `${provider.businessName} cancelled your Driver Go trip. Please book another driver.`
+        : 'Your Driver Go request was declined. Please choose another driver.',
+      { type: accepted ? 'DRIVER_JOB_CANCELLED' : 'DRIVER_JOB_DECLINED', driverBookingId: id },
+      job.ref,
     );
     return this.shapeJob(job);
   }
 
   async updateStatus(user: AuthUserPayload, id: string, dto: DriverJobStatusDto) {
     const provider = await this.driverFor(user);
+    if (provider.verificationStatus === 'SUSPENDED') throw new ForbiddenException(SUSPENDED_MESSAGE);
     const job = await this.prisma.driverBooking.findFirst({
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,
     });
-    if (!job) throw new NotFoundException('Driver job not found');
+    if (!job) throw new NotFoundException('Trip not found.');
 
     const current = job.status as DriverJobStatus;
     const next = dto.status as DriverJobStatus;
@@ -352,9 +404,16 @@ export class DriverGoService {
     if (next === 'COMPLETED') data.completedAt = now;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.driverBooking.update({
+      // M2: compare-and-set on the status we validated the transition against.
+      const claimed = await tx.driverBooking.updateMany({
+        where: { id, driverId: provider.id, status: current as never },
+        data: data as never,
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('This trip just changed. Refresh and try again.');
+      }
+      const result = await tx.driverBooking.findUniqueOrThrow({
         where: { id },
-        data,
         include: JOB_INCLUDE,
       });
       if (next === 'COMPLETED') {
@@ -382,44 +441,60 @@ export class DriverGoService {
     };
     const message = messages[next];
     if (message) {
-      await this.notify(updated.customer?.userId, message.title, message.body, {
-        type: `DRIVER_JOB_${next}`,
-        driverBookingId: id,
-      });
+      await this.notify(
+        updated.customer?.userId,
+        message.title,
+        message.body,
+        { type: `DRIVER_JOB_${next}`, driverBookingId: id },
+        updated.ref,
+      );
     }
     return this.shapeJob(updated);
   }
 
   async verifyStartOtp(user: AuthUserPayload, id: string, code: string) {
     const provider = await this.driverFor(user);
+    if (provider.verificationStatus === 'SUSPENDED') throw new ForbiddenException(SUSPENDED_MESSAGE);
     const job = await this.prisma.driverBooking.findFirst({
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,
     });
-    if (!job) throw new NotFoundException('Driver job not found');
+    if (!job) throw new NotFoundException('Trip not found.');
     if (job.status !== 'ARRIVED') {
       throw new BadRequestException('Start code can only be used after arrival.');
     }
-    if (job.startOtpAttempts >= 5) {
+    // M7: spend an attempt BEFORE comparing, atomically. A conditional
+    // increment (attempts < 5) means N parallel guesses can never get more
+    // than 5 tries in total — a read-check-then-increment would let them all
+    // pass the check at once.
+    const attempt = await this.prisma.driverBooking.updateMany({
+      where: { id, startOtpAttempts: { lt: MAX_START_OTP_ATTEMPTS } },
+      data: { startOtpAttempts: { increment: 1 } },
+    });
+    if (attempt.count === 0) {
       throw new BadRequestException(
         'Too many start-code attempts. Contact support.',
       );
     }
     if (!verifyDriverStartOtp(code, job.startOtpHash)) {
-      await this.prisma.driverBooking.update({
-        where: { id },
-        data: { startOtpAttempts: { increment: 1 } },
-      });
       throw new BadRequestException('That start code is not correct.');
     }
 
-    const updated = await this.prisma.driverBooking.update({
-      where: { id },
+    // M2: only start a trip that is still ARRIVED (it may have been cancelled
+    // between the code check and this write).
+    const started = await this.prisma.driverBooking.updateMany({
+      where: { id, status: 'ARRIVED' },
       data: {
         status: 'IN_PROGRESS',
         startedAt: new Date(),
         startOtpAttempts: 0,
       },
+    });
+    if (started.count === 0) {
+      throw new ConflictException('This trip just changed. Refresh and try again.');
+    }
+    const updated = await this.prisma.driverBooking.findUniqueOrThrow({
+      where: { id },
       include: JOB_INCLUDE,
     });
     await this.notify(
@@ -427,6 +502,7 @@ export class DriverGoService {
       'Trip started',
       'Your Driver Go trip has started. Stay safe.',
       { type: 'DRIVER_JOB_STARTED', driverBookingId: id },
+      updated.ref,
     );
     return this.shapeJob(updated);
   }
@@ -436,6 +512,7 @@ export class DriverGoService {
     const jobs = await this.prisma.driverBooking.findMany({
       where: {
         driverId: provider.id,
+        deletedAt: null,
         status: 'COMPLETED',
         completedAt: { not: null },
       },
@@ -445,21 +522,26 @@ export class DriverGoService {
     });
 
     const now = new Date();
-    const dayStart = new Date(now);
-    dayStart.setHours(0, 0, 0, 0);
-    const weekStart = new Date(dayStart);
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const dayStart = istDayStart(now);
+    const weekStart = istWeekStart(now);
+    const monthStart = istMonthStart(now);
 
-    const total = (from: Date) =>
-      jobs
-        .filter((job) => job.completedAt && job.completedAt >= from)
-        .reduce((sum, job) => sum + Number(job.driverEarning), 0);
+    // Totals come from the database over ALL trips in the period; the list
+    // above is only the latest 100 for display (a busy month passes 100).
+    const total = async (from: Date) => {
+      const sum = await this.prisma.driverBooking.aggregate({
+        where: { driverId: provider.id, deletedAt: null, status: 'COMPLETED', completedAt: { gte: from } },
+        _sum: { driverEarning: true },
+      });
+      return Number(sum._sum.driverEarning ?? 0);
+    };
+    const [today, week, month] = await Promise.all([total(dayStart), total(weekStart), total(monthStart)]);
 
     return {
-      today: total(dayStart),
-      week: total(weekStart),
-      month: total(monthStart),
+      today,
+      week,
+      month,
+      platformFeeRate: PLATFORM_COMMISSION,
       trips: jobs.map((job) => this.shapeJob(job)),
     };
   }

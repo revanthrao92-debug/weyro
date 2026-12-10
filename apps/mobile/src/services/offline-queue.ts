@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { apiClient, ApiError } from './api-client';
 
@@ -8,6 +9,11 @@ import { apiClient, ApiError } from './api-client';
  * Only explicitly queueable mutations (currently request creation) are stored.
  * Payments and other money movements must never enter this queue: the caller
  * is responsible for that policy, and this module rejects payment endpoints.
+ *
+ * The queue holds no secrets (endpoints, request bodies, retry state), so it
+ * lives in AsyncStorage. It used to be in SecureStore, which is meant for
+ * credentials and has a small per-value size limit that a long queue could
+ * silently exceed; `readRaw` migrates a leftover SecureStore copy once.
  */
 
 const STORAGE_KEY = 'weyro_offline_mutation_queue_v1';
@@ -34,6 +40,8 @@ export type QueuedMutation = {
   nextAttemptAt: string;
   status: QueuedMutationStatus;
   lastError?: string;
+  /** M1: the signed-in user who queued it. Never replayed for anyone else. */
+  ownerId?: string;
 };
 
 type Listener = (items: QueuedMutation[]) => void;
@@ -41,13 +49,36 @@ type Listener = (items: QueuedMutation[]) => void;
 const listeners = new Set<Listener>();
 let flushing = false;
 let memoryCache: QueuedMutation[] | null = null;
+let queueOwner: string | null = null;
+
+/** M1: set by AuthProvider whenever the signed-in user changes (null when signed out). */
+export function setQueueOwner(userId: string | null) {
+  queueOwner = userId;
+}
+
+/**
+ * Serialises every mutation of the queue. `enqueueMutation` and the flusher
+ * both read-modify-write the same array; without this, whichever persists last
+ * wins and a mutation the user was told is queued can silently disappear.
+ */
+let writeChain: Promise<unknown> = Promise.resolve();
+
+function withQueueLock<T>(op: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(op, op);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 function notify(items: QueuedMutation[]) {
   memoryCache = items;
   listeners.forEach((listener) => listener(items));
 }
 
-function randomId(): string {
+/** A fresh idempotency key: send it on the first attempt and reuse it for any retry. */
+export function randomId(): string {
   return `q_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -58,7 +89,22 @@ async function readRaw(): Promise<string | null> {
         ? null
         : localStorage.getItem(STORAGE_KEY);
     }
-    return await SecureStore.getItemAsync(STORAGE_KEY);
+    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    if (stored !== null) return stored;
+    return await migrateLegacySecureStoreQueue();
+  } catch {
+    return null;
+  }
+}
+
+/** One-time move of a queue written by older app versions into AsyncStorage. */
+async function migrateLegacySecureStoreQueue(): Promise<string | null> {
+  try {
+    const legacy = await SecureStore.getItemAsync(STORAGE_KEY);
+    if (legacy === null) return null;
+    await AsyncStorage.setItem(STORAGE_KEY, legacy);
+    await SecureStore.deleteItemAsync(STORAGE_KEY);
+    return legacy;
   } catch {
     return null;
   }
@@ -72,7 +118,7 @@ async function writeRaw(value: string): Promise<void> {
       }
       return;
     }
-    await SecureStore.setItemAsync(STORAGE_KEY, value);
+    await AsyncStorage.setItem(STORAGE_KEY, value);
   } catch {
     // Storage unavailable — keep the in-memory copy so this session can retry.
   }
@@ -105,29 +151,32 @@ export function subscribeToQueue(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
-export async function enqueueMutation(input: {
+export function enqueueMutation(input: {
   endpoint: string;
   method: QueuedMutation['method'];
   body?: unknown;
   idempotencyKey?: string;
 }): Promise<QueuedMutation> {
-  if (BLOCKED_PATH.test(input.endpoint)) {
-    throw new Error('Financial operations cannot be queued for offline retry.');
-  }
-  const items = await listQueuedMutations();
-  const mutation: QueuedMutation = {
-    id: randomId(),
-    idempotencyKey: input.idempotencyKey ?? randomId(),
-    endpoint: input.endpoint,
-    method: input.method,
-    body: input.body,
-    createdAt: new Date().toISOString(),
-    attempts: 0,
-    nextAttemptAt: new Date().toISOString(),
-    status: 'PENDING',
-  };
-  await persist([...items, mutation]);
-  return mutation;
+  return withQueueLock(async () => {
+    if (BLOCKED_PATH.test(input.endpoint)) {
+      throw new Error('Financial operations cannot be queued for offline retry.');
+    }
+    const items = await listQueuedMutations();
+    const mutation: QueuedMutation = {
+      id: randomId(),
+      idempotencyKey: input.idempotencyKey ?? randomId(),
+      endpoint: input.endpoint,
+      method: input.method,
+      body: input.body,
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      nextAttemptAt: new Date().toISOString(),
+      status: 'PENDING',
+      ownerId: queueOwner ?? undefined,
+    };
+    await persist([...items, mutation]);
+    return mutation;
+  });
 }
 
 export function isNetworkFailure(error: unknown): boolean {
@@ -146,12 +195,24 @@ function backoffIso(attempts: number): string {
  * Attempt every due mutation once. Safe to call on mount, on foreground and
  * after enqueueing. Returns the number of mutations that synced.
  */
-export async function flushOfflineQueue(): Promise<number> {
+export function flushOfflineQueue(): Promise<number> {
+  return withQueueLock(flushOfflineQueueUnlocked);
+}
+
+async function flushOfflineQueueUnlocked(): Promise<number> {
   if (flushing) return 0;
   flushing = true;
   let synced = 0;
   try {
+    // M1: nobody signed in, nothing replays. Anything queued by another account (or before owners
+    // were recorded) is dropped: user A's request, address or photos must never land in B's account.
+    if (!queueOwner) return 0;
     let items = await listQueuedMutations();
+    const mine = items.filter((item) => item.ownerId === queueOwner);
+    if (mine.length !== items.length) {
+      items = mine;
+      await persist(items);
+    }
     const now = Date.now();
 
     for (const item of items) {
@@ -206,7 +267,11 @@ export async function flushOfflineQueue(): Promise<number> {
   return synced;
 }
 
-export async function clearOfflineQueue(): Promise<void> {
+export function clearOfflineQueue(): Promise<void> {
+  return withQueueLock(clearOfflineQueueUnlocked);
+}
+
+async function clearOfflineQueueUnlocked(): Promise<void> {
   memoryCache = [];
   notify([]);
   try {
@@ -214,7 +279,8 @@ export async function clearOfflineQueue(): Promise<void> {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
       return;
     }
-    await SecureStore.deleteItemAsync(STORAGE_KEY);
+    await AsyncStorage.removeItem(STORAGE_KEY);
+    await SecureStore.deleteItemAsync(STORAGE_KEY).catch(() => undefined); // any legacy copy
   } catch {
     // Best effort — the in-memory queue is already empty.
   }

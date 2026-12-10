@@ -1,134 +1,11 @@
 import { Prisma } from '@prisma/client';
 
-export interface NearbyProviderResult {
-  id: string;
-  businessName: string;
-  providerType: string;
-  phone: string;
-  address: string;
-  latitude: number;
-  longitude: number;
-  serviceRadiusKm: number;
-  avgRating: number;
-  totalReviews: number;
-  distanceKm: number;
-}
-
-export interface ProviderFeedItem {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  urgency: string;
-  status: string;
-  isBroadcast: boolean;
-  damagePhotos: string[];
-  fulfillmentType: string | null;
-  address: string;
-  latitude: number;
-  longitude: number;
-  expiresAt: Date;
-  createdAt: Date;
-  distanceKm: number;
-}
-
-/**
- * SQL migration statement to enable PostGIS.
- */
-export const ENABLE_POSTGIS_SQL = Prisma.sql`CREATE EXTENSION IF NOT EXISTS postgis;`;
-
-/**
- * Query nearby providers within a given radius (in kilometers) using PostGIS ST_DWithin
- * on the GiST-indexed geography column for sub-millisecond indexed spatial search.
- */
-export function getNearbyProvidersQuery(
-  lat: number,
-  lng: number,
-  radiusKm: number = 15,
-  providerType?: string,
-): Prisma.Sql {
-  const radiusMeters = radiusKm * 1000;
-  const pointGeog = Prisma.sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`;
-
-  return Prisma.sql`
-    SELECT 
-      id,
-      "businessName",
-      "providerType",
-      phone,
-      address,
-      latitude,
-      longitude,
-      "serviceRadiusKm",
-      "avgRating",
-      "totalReviews",
-      ROUND(
-        (ST_Distance(
-          COALESCE(location, ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography),
-          ${pointGeog}
-        ) / 1000.0)::numeric,
-        2
-      )::float AS "distanceKm"
-    FROM provider_profiles
-    WHERE "verificationStatus" = 'VERIFIED'
-      AND "isAvailable" = true
-      ${providerType ? Prisma.sql`AND "providerType" = ${providerType}::"ProviderType"` : Prisma.empty}
-      AND ST_DWithin(
-        COALESCE(location, ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography),
-        ${pointGeog},
-        ${radiusMeters}
-      )
-    ORDER BY "distanceKm" ASC;
-  `;
-}
-
-/**
- * Haversine fallback query for standard PostgreSQL without PostGIS extension.
- */
-export function getNearbyProvidersHaversineQuery(
-  lat: number,
-  lng: number,
-  radiusKm: number = 15,
-  providerType?: string,
-): Prisma.Sql {
-  return Prisma.sql`
-    SELECT 
-      id,
-      "businessName",
-      "providerType",
-      phone,
-      address,
-      latitude,
-      longitude,
-      "serviceRadiusKm",
-      "avgRating",
-      "totalReviews",
-      ROUND(
-        (6371 * acos(
-          LEAST(1.0, GREATEST(-1.0,
-            cos(radians(${lat})) * cos(radians(latitude)) *
-            cos(radians(longitude) - radians(${lng})) +
-            sin(radians(${lat})) * sin(radians(latitude))
-          ))
-        ))::numeric,
-        2
-      )::float AS "distanceKm"
-    FROM provider_profiles
-    WHERE "verificationStatus" = 'VERIFIED'
-      AND "isAvailable" = true
-      ${providerType ? Prisma.sql`AND "providerType" = ${providerType}::"ProviderType"` : Prisma.empty}
-      AND (6371 * acos(
-        LEAST(1.0, GREATEST(-1.0,
-          cos(radians(${lat})) * cos(radians(latitude)) *
-          cos(radians(longitude) - radians(${lng})) +
-          sin(radians(${lat})) * sin(radians(latitude))
-        ))
-      )) <= ${radiusKm}
-    ORDER BY "distanceKm" ASC;
-  `;
-}
-
 export interface ProviderFeedQueryParams {
+  /**
+   * The calling provider. Requests this provider has already quoted are
+   * excluded so the feed only shows work they can still act on.
+   */
+  providerId?: string;
   providerLat?: number;
   providerLng?: number;
   radiusKm?: number;
@@ -140,9 +17,67 @@ export interface ProviderFeedQueryParams {
   /** Provider's maximum vehicle weight; omit when unrestricted. */
   maxVehicleWeightKg?: number;
   limit?: number;
-  cursorCreatedAt?: Date;
-  cursorId?: string;
+  /** Position after which to continue (see encodeFeedCursor). */
+  cursor?: FeedCursor;
 }
+
+/**
+ * M1: the feed is ordered by (urgency rank ASC, createdAt DESC, id DESC), so a
+ * page boundary must remember all three. A cursor with only (createdAt, id)
+ * skips or repeats rows whenever urgencies are mixed.
+ */
+export interface FeedCursor {
+  /** 1 = EMERGENCY, 2 = URGENT, 3 = everything else (see urgencyRank). */
+  urgencyRank: number;
+  createdAt: Date;
+  id: string;
+}
+
+/** Sort rank of an urgency: lower comes first in the feed. */
+export function urgencyRank(urgency: string | null | undefined): number {
+  switch (urgency) {
+    case 'EMERGENCY':
+      return 1;
+    case 'URGENT':
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+/** Opaque base64url(JSON) cursor for the last item of a page. */
+export function encodeFeedCursor(item: {
+  urgency?: string | null;
+  createdAt: Date | string;
+  id: string;
+}): string {
+  const createdAt = item.createdAt instanceof Date ? item.createdAt : new Date(item.createdAt);
+  return Buffer.from(
+    JSON.stringify({ r: urgencyRank(item.urgency), c: createdAt.toISOString(), i: item.id }),
+  ).toString('base64url');
+}
+
+/** Returns null for anything that is not a well-formed feed cursor. */
+export function decodeFeedCursor(cursor: string): FeedCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    const createdAt = new Date(parsed?.c);
+    if (
+      ![1, 2, 3].includes(parsed?.r) ||
+      typeof parsed?.i !== 'string' ||
+      parsed.i.length === 0 ||
+      Number.isNaN(createdAt.getTime())
+    ) {
+      return null;
+    }
+    return { urgencyRank: parsed.r, createdAt, id: parsed.i };
+  } catch {
+    return null;
+  }
+}
+
+/** The urgency a cursor rank stands for (rank 3 is NORMAL, the only other value). */
+const RANK_URGENCY: Record<number, string> = { 1: 'EMERGENCY', 2: 'URGENT', 3: 'NORMAL' };
 
 /**
  * Returns incoming service requests for a provider's feed:
@@ -152,6 +87,7 @@ export interface ProviderFeedQueryParams {
  */
 export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sql {
   const {
+    providerId,
     providerLat,
     providerLng,
     radiusKm = 25,
@@ -160,8 +96,7 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
     towingVehicleTypes,
     maxVehicleWeightKg,
     limit = 20,
-    cursorCreatedAt,
-    cursorId,
+    cursor,
   } = params;
 
   const boundedLimit = Math.min(50, Math.max(1, limit));
@@ -203,6 +138,7 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
   return Prisma.sql`
     SELECT 
       sr.id,
+      sr.ref,
       sr.title,
       sr.description,
       sr.category,
@@ -222,12 +158,22 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
       sr.latitude,
       sr.longitude,
       sr."expiresAt",
+      sr."quotesUntil",
       sr."createdAt",
+      -- The car: a saved vehicle, or what the customer typed.
+      sr."vehicleMake",
+      sr."vehicleModel",
+      sr."vehicleYear",
+      (SELECT json_build_object('make', v.make, 'model', v.model, 'year', v.year)
+         FROM vehicles v WHERE v.id = sr."vehicleId") AS vehicle,
+      -- How many providers have already quoted (competition at a glance).
+      (SELECT COUNT(*)::int FROM quotations q
+         WHERE q."requestId" = sr.id AND q."deletedAt" IS NULL) AS "quotationsCount",
       ${
         hasCoordinates && pointGeog
           ? Prisma.sql`ROUND(
               (ST_Distance(
-                COALESCE(sr.location, ST_SetSRID(ST_MakePoint(sr.longitude, sr.latitude), 4326)::geography),
+                sr.location,
                 ${pointGeog}
               ) / 1000.0)::numeric,
               2
@@ -235,38 +181,91 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
           : Prisma.sql`0.0::float`
       } AS "distanceKm"
     FROM service_requests sr
-    WHERE sr.status = 'OPEN'
+    WHERE sr.status IN ('OPEN', 'QUOTES_RECEIVED')
       AND sr."isBroadcast" = true
       AND sr."deletedAt" IS NULL
-      AND sr."expiresAt" > NOW()
+      AND COALESCE(sr."quotesUntil", sr."expiresAt") > NOW()
+      ${
+        providerId
+          ? Prisma.sql`AND NOT EXISTS (
+              SELECT 1 FROM quotations q
+              WHERE q."requestId" = sr.id AND q."providerId" = ${providerId}
+            )`
+          : Prisma.empty
+      }
       ${categorySql}
       ${towingSql}
       ${weightSql}
       ${
+        // Same rule as ST_DWithin (spheroid distance <= radius), written as box + distance:
+        // PostGIS estimates ST_DWithin on geography at ~1 row however many match, which made the
+        // planner sort every nearby request; the box (&&, GiST-indexed) gets a real estimate, so
+        // the planner can read the feed index in order when most requests are nearby.
         hasCoordinates && pointGeog
-          ? Prisma.sql`AND ST_DWithin(
-              COALESCE(sr.location, ST_SetSRID(ST_MakePoint(sr.longitude, sr.latitude), 4326)::geography),
-              ${pointGeog},
-              ${radiusMeters}
-            )`
+          ? Prisma.sql`AND sr.location && _ST_Expand(${pointGeog}, ${radiusMeters})
+              AND ST_Distance(sr.location, ${pointGeog}) <= ${radiusMeters}`
           : Prisma.empty
       }
       ${
-        cursorCreatedAt && cursorId
-          ? Prisma.sql`AND (
-              sr."createdAt" < ${cursorCreatedAt}
-              OR (sr."createdAt" = ${cursorCreatedAt} AND sr.id < ${cursorId})
+        // The "Urgency" enum is declared NORMAL < URGENT < EMERGENCY, so `urgency DESC` is the
+        // same order as rank ASC (emergency first), and the whole key sorts one way: a plain row
+        // comparison continues after the cursor, and the partial index
+        // service_requests_feed_order_idx returns rows already in order (no sort step).
+        cursor
+          ? Prisma.sql`AND (sr.urgency, sr."createdAt", sr.id) < (
+              ${RANK_URGENCY[cursor.urgencyRank]}::"Urgency", ${cursor.createdAt}, ${cursor.id}
             )`
           : Prisma.empty
       }
-    ORDER BY 
-      CASE sr."urgency"
-        WHEN 'EMERGENCY' THEN 1
-        WHEN 'URGENT' THEN 2
-        ELSE 3
-      END ASC,
-      sr."createdAt" DESC,
-      sr.id DESC
+    ORDER BY sr.urgency DESC, sr."createdAt" DESC, sr.id DESC
     LIMIT ${boundedLimit};
+  `;
+}
+
+export interface BroadcastRecipientsParams {
+  latitude: number;
+  longitude: number;
+  /** Provider types that serve the request's category (from PROVIDER_TYPE_CATEGORIES). */
+  providerTypes: string[];
+  towingVehicleType?: string | null;
+  vehicleWeightKg?: number | null;
+  limit?: number;
+}
+
+/**
+ * Who to ping about a new request: verified, switched-on providers of a matching type whose OWN
+ * service radius covers the customer, nearest first. Towing also needs the right truck and capacity.
+ */
+export function getBroadcastRecipientsQuery(params: BroadcastRecipientsParams): Prisma.Sql {
+  const { latitude, longitude, providerTypes, towingVehicleType, vehicleWeightKg, limit = 50 } = params;
+  const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography`;
+  const providerPoint = Prisma.sql`pp.location`;
+  const towingSql =
+    towingVehicleType && towingVehicleType !== 'ANY'
+      ? Prisma.sql`AND (
+          cardinality(pp."towingVehicleTypes") = 0
+          OR 'ANY'::"TowingVehicleType" = ANY(pp."towingVehicleTypes")
+          OR ${towingVehicleType}::"TowingVehicleType" = ANY(pp."towingVehicleTypes")
+        )`
+      : Prisma.empty;
+  const weightSql =
+    typeof vehicleWeightKg === 'number'
+      ? Prisma.sql`AND (pp."maxVehicleWeightKg" IS NULL OR pp."maxVehicleWeightKg" >= ${vehicleWeightKg})`
+      : Prisma.empty;
+  return Prisma.sql`
+    SELECT pp.id AS "providerId", pp."userId" AS "userId",
+           ST_Distance(${providerPoint}, ${point}) / 1000 AS "distanceKm"
+    FROM provider_profiles pp
+    JOIN users u ON u.id = pp."userId"
+    WHERE pp."deletedAt" IS NULL
+      AND u."isActive" = true
+      AND pp."verificationStatus" = 'VERIFIED'
+      AND pp."isAvailable" = true
+      AND pp."providerType"::text IN (${Prisma.join(providerTypes)})
+      AND ST_DWithin(${providerPoint}, ${point}, pp."serviceRadiusKm" * 1000)
+      ${towingSql}
+      ${weightSql}
+    ORDER BY "distanceKm" ASC
+    LIMIT ${Math.min(50, Math.max(1, limit))}
   `;
 }

@@ -26,6 +26,8 @@ type Harness = {
 function makeHarness(): Harness {
   const prisma: any = {
     payment: {
+      // paid-after-cancel refund check: nothing to refund by default
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -44,11 +46,12 @@ function makeHarness(): Harness {
     sparePart: {
       findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
       findFirst: jest.fn(),
-      update: jest.fn().mockResolvedValue({ stockQuantity: 99 }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     webhookEvent: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
     },
     booking: { findUnique: jest.fn().mockResolvedValue(null) },
     customerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'usr_c' }) },
@@ -173,6 +176,8 @@ describe('STEP 1 — race matrix (booking payments)', () => {
       return cb({
         ...h.prisma,
         payment: {
+          // paid-after-cancel refund check: nothing to refund by default
+          findMany: jest.fn().mockResolvedValue([]),
           ...h.prisma.payment,
           updateMany: jest
             .fn()
@@ -251,7 +256,7 @@ describe('STEP 1 — race matrix (spare-part orders)', () => {
     await h.payments.handleWebhook('raw', 'sig', webhookPayload());
 
     expect(h.prisma.sparePartOrder.updateMany).toHaveBeenCalledTimes(1);
-    expect(h.prisma.sparePart.update).toHaveBeenCalledTimes(1); // ONE decrement
+    expect(h.prisma.sparePart.updateMany).toHaveBeenCalledTimes(1); // ONE decrement
   });
 
   it('webhook-then-verify: verify settles nothing twice', async () => {
@@ -273,10 +278,10 @@ describe('STEP 1 — race matrix (spare-part orders)', () => {
     });
 
     expect(h.prisma.sparePartOrder.updateMany).toHaveBeenCalledTimes(1);
-    expect(h.prisma.sparePart.update).toHaveBeenCalledTimes(1);
+    expect(h.prisma.sparePart.updateMany).toHaveBeenCalledTimes(1);
   });
 
-  it('wrong amount on webhook is rejected before any claim (order stays untouched)', async () => {
+  it('wrong amount on webhook is recorded as rejected before any claim (order stays untouched)', async () => {
     const h = makeHarness();
     h.prisma.payment.findUnique.mockResolvedValue(null);
     h.prisma.sparePartOrder.findUnique.mockResolvedValue(spareSeed('PENDING'));
@@ -284,9 +289,10 @@ describe('STEP 1 — race matrix (spare-part orders)', () => {
     const bad = webhookPayload();
     (bad.payload.payment.entity as Record<string, unknown>).amount = 5;
 
-    await expect(h.payments.handleWebhook('raw', 'sig', bad)).rejects.toThrow(
-      /amount or currency/i,
-    );
+    // M5: answered 200 ("ignored") instead of throwing, so the gateway stops retrying.
+    await expect(h.payments.handleWebhook('raw', 'sig', bad)).resolves.toMatchObject({
+      status: 'ignored',
+    });
     expect(h.prisma.sparePartOrder.updateMany).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import {
   PresignedUrlParams,
   PresignedUrlResult,
   StorageService,
+  cleanedKey,
 } from '../interfaces/storage.interface';
 import { env } from '../../../config/env.config';
 import {
@@ -79,8 +80,8 @@ export class LocalStorageService implements StorageService {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
 
-  private fileUrl(key: string): string {
-    return `${this.apiBase()}/api/v1/uploads/local-file?key=${encodeURIComponent(key)}&token=${encodeURIComponent(this.sign(key))}`;
+  private fileUrl(key: string, ttlSeconds?: number): string {
+    return `${this.apiBase()}/api/v1/uploads/local-file?key=${encodeURIComponent(key)}&token=${encodeURIComponent(this.sign(key, ttlSeconds))}`;
   }
 
   async getPresignedUploadUrl(
@@ -112,7 +113,7 @@ export class LocalStorageService implements StorageService {
     params: PresignedDownloadUrlParams,
   ): Promise<PresignedDownloadUrlResult> {
     return {
-      downloadUrl: this.fileUrl(params.key),
+      downloadUrl: this.fileUrl(params.key, params.expiresInSeconds),
       key: params.key,
       expiresInSeconds: params.expiresInSeconds ?? 300,
     };
@@ -128,6 +129,23 @@ export class LocalStorageService implements StorageService {
     }
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, body);
+  }
+
+  async putPrivateObject(params: { key: string; body: Buffer; contentType: string }): Promise<void> {
+    const target = this.resolveKey(params.key);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, params.body);
+  }
+
+  async objectExists(key: string): Promise<boolean> {
+    return fs
+      .access(this.resolveKey(key))
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  async deletePrivateObject(key: string): Promise<void> {
+    await fs.rm(this.resolveKey(key), { force: true });
   }
 
   async readLocalFile(
@@ -156,7 +174,10 @@ export class LocalStorageService implements StorageService {
     contentType: string;
   }): Promise<FinalizeImageResult> {
     const target = this.resolveKey(params.key);
-    const stat = await fs.stat(target);
+    const stat = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') throw new BadRequestException('Uploaded object is empty or missing');
+      throw error;
+    });
     if (stat.size > MAX_UPLOAD_FILE_SIZE) {
       throw new BadRequestException('Uploaded object exceeds the size limit');
     }
@@ -167,9 +188,11 @@ export class LocalStorageService implements StorageService {
 
     this.imageProcessor.assertValidImage(original, params.contentType);
     const cleaned = await this.imageProcessor.stripExif(original);
-    await fs.writeFile(target, cleaned);
+    const key = cleanedKey(params.key);
+    await fs.writeFile(this.resolveKey(key), cleaned);
+    await fs.rm(target, { force: true });
 
-    this.logger.log(`Sanitized local image metadata for key: ${params.key}`);
-    return { fileUrl: this.fileUrl(params.key), key: params.key };
+    this.logger.log(`Sanitized local image metadata: ${params.key} -> ${key}`);
+    return { key, previewUrl: this.fileUrl(key) };
   }
 }

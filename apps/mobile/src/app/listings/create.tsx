@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -17,11 +16,11 @@ import {
   Input,
   Button,
   Chip,
-  AppHeader,
-  BackButton,
+  PageHeader,
 } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { plainTitleize as labelize } from '@/utils/format';
+import { notice } from '@/lib/confirm';
 
 const CONDITIONS = ['OEM', 'AFTERMARKET', 'USED'];
 
@@ -56,9 +55,9 @@ export default function CreateListingScreen() {
   const insets = useSafeAreaInsets();
 
   const handleSubmit = async () => {
-    const { name, partNumber, compatibleMakes, compatibleModels, condition, price, stockQuantity, imageUrl, description } = form;
+    const { name, partNumber, compatibleMakes, compatibleModels, condition, price, stockQuantity, description } = form;
     if (!name || !partNumber || !price || !stockQuantity) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      notice('Error', 'Please fill in all required fields');
       return;
     }
     setSubmitting(true);
@@ -71,13 +70,14 @@ export default function CreateListingScreen() {
         condition: condition as any,
         price: parseFloat(price),
         stockQuantity: parseInt(stockQuantity, 10),
-        imageUrl: images[0]?.url || imageUrl || undefined,
+        // C3: send the uploaded file's key, never a URL.
+        imageUrl: images[0]?.key,
         description: description || undefined,
       });
-      Alert.alert('Success', 'Part listed successfully');
+      notice('Success', 'Part listed successfully');
       router.replace('/my-listings');
     } catch (e: any) {
-      Alert.alert('Failed', e.message || 'Unable to create listing');
+      notice('Failed', e.message || 'Unable to create listing');
     } finally {
       setSubmitting(false);
     }
@@ -88,12 +88,8 @@ export default function CreateListingScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={[styles.container, { paddingTop: insets.top }]}
     >
-      <AppHeader
-        title="List a Part"
-        subtitle="Add a new spare part to your inventory"
-        left={<BackButton />}
-      />
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <PageHeader back title="Add a part" subtitle="It shows in the shop as soon as you save." />
         <View>
           <Input
             label="Part name"
@@ -126,7 +122,7 @@ export default function CreateListingScreen() {
             {CONDITIONS.map((c) => (
               <Chip
                 key={c}
-                label={labelize(c)}
+                label={c === 'OEM' ? 'OEM' : labelize(c)}
                 selected={form.condition === c}
                 onPress={() => setForm({ ...form, condition: c })}
               />
@@ -180,9 +176,6 @@ export default function CreateListingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  header: { marginBottom: spacing.xl },
-  title: { ...typography.display, color: palette.textPrimary },
-  subtitle: { ...typography.body, color: palette.textSecondary, marginTop: spacing.xs },
   label: { ...typography.captionMedium, color: palette.textSecondary, marginBottom: spacing.xs },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   textarea: { minHeight: 88, textAlignVertical: 'top' },

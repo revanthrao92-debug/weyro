@@ -1,5 +1,5 @@
 import { DriverGoLandingScreen } from '@/components/driver-go/DriverGoLandingScreen';
+import { withDriverGo } from '@/components/DriverGoGate';
 
-export default function DriverGoLandingRoute() {
-  return <DriverGoLandingScreen />;
-}
+// Hidden while Driver Go is switched off (config/features.ts): opens Home instead.
+export default withDriverGo(DriverGoLandingScreen);

@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 
@@ -22,14 +23,7 @@ const ROADSIDE_TITLES = [
 ];
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   const passwordHash = await bcrypt.hash('WeyroDev@2026', 12);
 
@@ -187,9 +181,9 @@ async function main() {
         category: input.category,
         title: input.title,
         description: input.description,
-        address: '12th Main Road, Indiranagar, Bengaluru',
-        latitude: 12.9716,
-        longitude: 77.5946,
+        address: 'Road No. 12, Banjara Hills, Hyderabad, Telangana 500034',
+        latitude: 17.4126,
+        longitude: 78.4357,
         urgency: input.urgency ?? 'NORMAL',
         status: input.status,
         isBroadcast: true,
@@ -197,8 +191,8 @@ async function main() {
           input.category === 'TOWING' ? 'TOW_TO_GARAGE' : 'ON_SITE',
         roadsideKind: input.roadsideKind,
         dropoffAddress: input.dropoffAddress,
-        dropoffLatitude: input.dropoffAddress ? 12.9352 : undefined,
-        dropoffLongitude: input.dropoffAddress ? 77.6245 : undefined,
+        dropoffLatitude: input.dropoffAddress ? 17.4474 : undefined,
+        dropoffLongitude: input.dropoffAddress ? 78.3762 : undefined,
         towingVehicleType: input.towingVehicleType,
         vehicleWeightKg: input.vehicleWeightKg,
         towingDistanceKm: input.towingDistanceKm,
@@ -262,6 +256,7 @@ async function main() {
     const booking = await prisma.booking.create({
       data: {
         quotationId: quotation.id,
+        requestId: request.id,
         customerId,
         providerId: input.providerId,
         status: input.bookingStatus,
@@ -367,7 +362,7 @@ async function main() {
     completedAt: new Date(now - 4 * day + 2 * hour),
     paymentStatus: 'CAPTURED',
     notes: 'Delivered to the customer address, keys handed over.',
-    dropoffAddress: '12th Main Road, Indiranagar, Bengaluru',
+    dropoffAddress: 'HITEC City, Madhapur, Hyderabad, Telangana 500081',
     towingVehicleType: 'HOOK_AND_CHAIN',
     vehicleWeightKg: 1580,
     towingDistanceKm: 18.5,

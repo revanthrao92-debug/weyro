@@ -3,7 +3,8 @@ export type UserRole = 'CUSTOMER' | 'PROVIDER' | 'BOTH' | 'ADMIN';
 
 export interface User {
   id: string;
-  email: string;
+  /** Null for accounts created by phone OTP that never added an email. */
+  email: string | null;
   phone: string;
   role: UserRole;
   emailVerified: boolean;
@@ -27,28 +28,6 @@ export interface CustomerProfile {
   lastName: string;
   avatarUrl?: string;
   savedAddresses?: SavedAddress[];
-}
-
-export interface UpdateCustomerProfileInput {
-  firstName?: string;
-  lastName?: string;
-  avatarUrl?: string | null;
-}
-
-export interface VehicleInput {
-  make: string;
-  model: string;
-  year: number;
-  registrationNumber: string;
-  vinNumber?: string;
-  fuelType?: FuelType;
-  color?: string;
-}
-
-export interface AuthTokens {
-  accessToken: string;
-  refreshToken: string;
-  user: User;
 }
 
 // Vehicles
@@ -75,7 +54,8 @@ export type ProviderType =
   | 'PARTS_DEALER'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'DRIVER';
+  | 'DRIVER'
+  | 'DETAILING_STUDIO';
 
 export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
 
@@ -130,12 +110,14 @@ export function estimateTowingFare(
  */
 export const PROVIDER_TYPE_CATEGORIES: Record<ProviderType, ServiceCategory[]> = {
   MECHANIC: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
-  GARAGE: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
+  // Garages can take detailing jobs too (more supply from day one); mechanics and service centres can't.
+  GARAGE: ['REPAIR', 'MAINTENANCE', 'INSPECTION', 'DETAILING'],
   AUTHORIZED_CENTER: ['REPAIR', 'MAINTENANCE', 'INSPECTION'],
   PARTS_DEALER: ['SPARE_PART'],
   TOWING: ['TOWING'],
   ROADSIDE: ['ROADSIDE'],
   DRIVER: [],
+  DETAILING_STUDIO: ['DETAILING'],
 };
 
 /**
@@ -204,7 +186,8 @@ export type ServiceCategory =
   | 'SPARE_PART'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'INSPECTION';
+  | 'INSPECTION'
+  | 'DETAILING';
 
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 
@@ -218,13 +201,16 @@ export type ServiceRequestStatus =
   | 'CANCELLED'
   | 'EXPIRED';
 
-export type BroadcastScope = 'LOCAL_RADIUS' | 'BROADCAST_ALL';
-
 export interface ServiceRequest {
   id: string;
   customerId: string;
-  vehicleId: string;
-  vehicle?: Vehicle;
+  /** Null when the request used free-form vehicle details instead of a saved vehicle. */
+  vehicleId?: string | null;
+  vehicle?: Vehicle | null;
+  /** Free-form vehicle details for requests without a saved vehicle. */
+  vehicleMake?: string | null;
+  vehicleModel?: string | null;
+  vehicleYear?: number | null;
   category: ServiceCategory;
   title: string;
   description: string;
@@ -313,7 +299,14 @@ export interface SparePart {
 }
 
 // Payment
-export type PaymentStatus = 'PENDING' | 'AUTHORIZED' | 'CAPTURED' | 'RELEASED' | 'REFUNDED' | 'FAILED';
+export type PaymentStatus =
+  | 'PENDING'
+  | 'AUTHORIZED'
+  | 'CAPTURED'
+  | 'RELEASED'
+  | 'REFUND_PENDING'
+  | 'REFUNDED'
+  | 'FAILED';
 export type PaymentMethod = 'CARD' | 'UPI' | 'NET_BANKING' | 'WALLET';
 
 export interface Payment {
@@ -348,7 +341,10 @@ export interface AdminOverviewMetrics {
   acceptedQuotations: number;
   totalBookings: number;
   completedBookings: number;
+  /** Booking payments held or captured (kept for older app versions; see moneyIn). */
   totalEscrowVolume: number;
+  /** All money customers paid through Weyro, by where it came from. */
+  moneyIn: { total: number; jobs: number; parts: number; trips: number };
   pendingVerifications: number;
   verifiedProviders: number;
 }
@@ -369,10 +365,14 @@ export interface ProviderVerificationRecord {
 export interface EscrowLedgerEntry {
   bookingId: string;
   paymentId?: string;
+  /** Weyro reference numbers of the payment (P-…) and the job it pays for (J-…). */
+  paymentRef?: string;
+  bookingRef?: string;
   customerName: string;
   providerName: string;
   amount: number;
-  status: 'HELD_IN_ESCROW' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
+  /** AWAITING_PAYMENT: the customer hasn't paid yet, so nothing is held. */
+  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'REFUND_IN_PROGRESS' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
   bookingStatus?: BookingStatus;
   payoutReference?: string;
   confirmedAt: string;
@@ -381,7 +381,7 @@ export interface EscrowLedgerEntry {
 }
 
 export interface AdminProviderDetail extends ProviderVerificationRecord {
-  email: string;
+  email: string | null;
   verificationDocuments?: Record<string, string> | null;
   verifiedAt?: string;
   counts: {
@@ -392,55 +392,6 @@ export interface AdminProviderDetail extends ProviderVerificationRecord {
   };
 }
 
-/** Marketing-safe provider projection returned to customers. */
-export interface PublicProvider {
-  id: string;
-  businessName: string;
-  providerType: ProviderType;
-  description: string | null;
-  serviceRadiusKm: number | null;
-  avgRating: number;
-  totalReviews: number;
-  completedJobs: number;
-  isAvailable: boolean;
-  badge: ProviderBadge;
-  towingVehicleTypes?: TowingVehicleType[];
-  maxVehicleWeightKg?: number | null;
-  towingBaseFee?: number | null;
-  towingPerKmFee?: number | null;
-}
-
-export interface PublicCustomer {
-  id: string;
-  firstName: string;
-  lastName: string;
-  avatarUrl: string | null;
-}
-
-export interface PaymentSummary {
-  id: string;
-  status: PaymentStatus;
-  amount: number;
-  currency: string;
-  method: PaymentMethod | null;
-  paidAt: string | null;
-  releasedAt: string | null;
-}
-
-export interface ProviderReview {
-  id: string;
-  rating: number;
-  comment?: string;
-  createdAt: string;
-  customerName: string;
-}
-
-export interface NotificationItem {
-  id: string;
-  userId: string;
-  title: string;
-  body: string;
-  data?: Record<string, unknown> | null;
-  readAt?: string | null;
-  createdAt: string;
-}
+export * from './sentry-scrub';
+export * from './ref';
+export * from './training-scrub';

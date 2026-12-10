@@ -1,3 +1,4 @@
+import { MediaUrlService } from '../uploads/media-url.service';
 import {
   ConnectedSocket,
   MessageBody,
@@ -8,15 +9,17 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { env as appEnv } from '../../config/env.config';
 import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { ChatService } from './chat.service';
 import { env } from '../../config/env.config';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
+import { Inject, Optional } from '@nestjs/common';
+import { ThrottlerStorage, getStorageToken } from '@nestjs/throttler';
+import { socketAllowed } from '../../common/throttling/socket-allowance';
+import { SessionRevocationService } from '../../common/auth/session-revocation.service';
+import { startSocketSession, stopSocketSession } from '../../common/auth/socket-session';
 
 const allowedOrigins = env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
 
@@ -28,7 +31,7 @@ const socketSendMessageSchema = z
   .object({
     threadId: z.string().uuid(),
     content: z.string().min(1).max(2000),
-    mediaUrls: z.array(z.string().url()).max(4).default([]),
+    mediaUrls: z.array(z.string().min(1).max(1000)).max(4).default([]),
   })
   .strict();
 
@@ -41,6 +44,8 @@ const socketMarkReadSchema = z
 
 const SOCKET_SEND_LIMIT = 30;
 const SOCKET_SEND_WINDOW_MS = 60_000;
+const SOCKET_READ_LIMIT = 120;
+const SOCKET_JOIN_LIMIT = 60;
 
 @WebSocketGateway({
   cors:
@@ -67,23 +72,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly jwtService: JwtService,
     private readonly chatService: ChatService,
+    private readonly mediaUrls: MediaUrlService,
+    @Optional() private readonly revocation?: SessionRevocationService,
+    @Optional() @Inject(getStorageToken()) private readonly throttleStorage?: ThrottlerStorage,
   ) {}
 
   afterInit(server: Server) {
+    // Cross-replica broadcast comes from RedisIoAdapter (main.ts), not here.
     this.server = server;
-    // STEP 7 — when REDIS_URL is set, publish/broadcast works across
-    // replicas via the socket.io-redis adapter. Without it (single
-    // instance dev/test), the in-memory adapter stays.
-    if (appEnv.REDIS_URL) {
-      try {
-        const pub = new Redis(appEnv.REDIS_URL);
-        const sub = pub.duplicate();
-        server.adapter(createAdapter(pub, sub));
-        this.logger.log('socket.io redis adapter initialized');
-      } catch (err: any) {
-        this.logger.error(`socket.io redis adapter failed: ${err?.message}`);
-      }
-    }
   }
 
   async handleConnection(client: Socket) {
@@ -114,6 +110,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         throw new Error('Token has expired');
       }
+      await startSocketSession(client, this.revocation, payload.sub, (payload as { iat?: number }).iat);
       client.data.user = payload;
       client.data.expiresAt = expiresAt;
       // A socket must not outlive the access token that authenticated it.
@@ -122,6 +119,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         Math.min(expiresAt - Date.now(), 2_147_483_647),
       );
       timer.unref?.();
+      client.data.expiryTimer = timer; // M12: cleared on disconnect
       this.logger.log(
         `WebSocket client connected: ${client.id} (user: ${payload.sub})`,
       );
@@ -132,6 +130,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   handleDisconnect(client: Socket) {
+    clearTimeout(client.data?.expiryTimer);
+    stopSocketSession(client);
     this.logger.log(`WebSocket client disconnected: ${client.id}`);
   }
 
@@ -140,6 +140,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: unknown,
   ) {
+    const joiner: AuthUserPayload | undefined = client.data.user;
+    if (joiner && !(await socketAllowed(this.throttleStorage, `join:${joiner.sub}`, SOCKET_JOIN_LIMIT))) {
+      return { error: 'Rate limit exceeded' };
+    }
     const parsed = joinThreadSchema.safeParse(data);
     if (!parsed.success) {
       return { error: 'Invalid payload' };
@@ -176,6 +180,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (recentSends.length >= SOCKET_SEND_LIMIT) {
       return { error: 'Rate limit exceeded' };
     }
+    // M11: the same budget across all of this user's connections (a reconnect used to reset it).
+    if (!(await socketAllowed(this.throttleStorage, `send:${user.sub}`, SOCKET_SEND_LIMIT))) {
+      return { error: 'Rate limit exceeded' };
+    }
     recentSends.push(now);
     client.data.sendTimestamps = recentSends;
 
@@ -194,11 +202,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         mediaUrls,
       );
 
+      // C3: the DB stores keys; sockets carry freshly signed URLs.
+      const outbound = {
+        ...message,
+        mediaUrls: await Promise.all(
+          (message.mediaUrls ?? []).map(async (m) => (await this.mediaUrls.resolve(m)) ?? m),
+        ),
+      };
+
       this.server
         .to(`thread_${threadId}`)
-        .emit('new_message', { threadId, message });
+        .emit('new_message', { threadId, message: outbound });
 
-      return { status: 'sent', message };
+      return { status: 'sent', message: outbound };
     } catch (err: any) {
       return { error: err.message };
     }
@@ -212,6 +228,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const user: AuthUserPayload = client.data.user;
     if (!user) {
       return { error: 'Unauthorized' };
+    }
+
+    // M11: each mark_read is a DB write plus a room broadcast.
+    if (!(await socketAllowed(this.throttleStorage, `read:${user.sub}`, SOCKET_READ_LIMIT))) {
+      return { error: 'Rate limit exceeded' };
     }
 
     const parsed = socketMarkReadSchema.safeParse(data);

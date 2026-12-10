@@ -1,14 +1,18 @@
+// Must stay first: Sentry has to instrument modules loaded after it (M9).
+import './instrument';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import express from 'express';
+import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 
 import pinoHttp from 'pino-http';
 import { AppModule } from './app.module';
 import { env } from './config/env.config';
 import { PinoLogger } from './common/logger/pino.logger';
 import { httpSerializers } from './common/logger/http-serializers';
+import { RedisIoAdapter } from './common/redis/redis-io.adapter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -18,6 +22,12 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
+
+  // Chat and live tracking broadcast across replicas through Redis. Without
+  // REDIS_URL (single instance, dev) the default in-memory adapter is used.
+  if (env.REDIS_URL) {
+    app.useWebSocketAdapter(new RedisIoAdapter(app, env.REDIS_URL));
+  }
 
   // Behind a load balancer Express only sees the proxy socket. Without this,
   // the per-IP throttler would bucket every user under one address.
@@ -48,8 +58,14 @@ async function bootstrap() {
     );
   }
 
-  // Security headers with helmet
-  app.use(helmet());
+  // Security headers with helmet. The hosted checkout page is opened in a
+  // popup and must be able to talk back to the opener (payment-result.tsx);
+  // the default `same-origin` severs window.opener and hangs the pay flow.
+  app.use(
+    helmet({
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    }),
+  );
 
   // Structured HTTP request logging with pino (includes request ID correlation)
   app.use(
@@ -96,7 +112,10 @@ async function bootstrap() {
         }
         return `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       },
-      customLogLevel: (res: any, err: any) => {
+      // pino-http calls this as (req, res, err). Naming the first argument
+      // `res` made `res.statusCode` undefined and `err` the always-truthy
+      // response object, so every 200 was logged at level "error".
+      customLogLevel: (_req: any, res: any, err: any) => {
         if (res.statusCode >= 500 || err) return 'error';
         if (res.statusCode >= 400) return 'warn';
         return 'info';
@@ -116,16 +135,20 @@ async function bootstrap() {
     .map((o) => o.trim())
     .filter(Boolean);
 
-  app.enableCors({
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-        callback(null, true);
-      } else {
-        callback(new Error(`Origin ${origin} is not allowed by CORS policy`));
-      }
-    },
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
+  // Razorpay's checkout posts the payment result to this route as a plain form submission, from its
+  // own site (or with Origin "null" under our no-referrer policy). CORS only guards cross-site
+  // *reads*; this route is protected by its signed link and Razorpay's signature, and returns a
+  // redirect. So it skips the origin allowlist; every other route keeps it.
+  const CHECKOUT_CALLBACK = '/api/v1/payments/checkout-callback';
+  app.enableCors((req: express.Request, done: (err: Error | null, options: CorsOptions) => void) => {
+    // No cookies anywhere (Bearer tokens), so browsers never need to send credentials cross-site.
+    const base: CorsOptions = { methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS', credentials: false };
+    if (req.path === CHECKOUT_CALLBACK) return done(null, { ...base, origin: false });
+    const origin = req.header('Origin');
+    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      return done(null, { ...base, origin: true });
+    }
+    return done(new Error(`Origin ${origin} is not allowed by CORS policy`), { origin: false });
   });
 
   // Development-only local storage driver: accept raw image bytes before the

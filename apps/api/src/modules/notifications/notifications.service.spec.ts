@@ -31,8 +31,10 @@ describe('NotificationsService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn(),
       },
+      user: { findFirst: jest.fn().mockResolvedValue({ id: 'user-1' }) },
       notification: {
         create: jest.fn(),
+        upsert: jest.fn(),
         findMany: jest.fn(),
         updateMany: jest.fn(),
       },
@@ -51,38 +53,28 @@ describe('NotificationsService', () => {
       expect(result).toEqual({ status: 'ignored', reason: 'invalid_format' });
       expect(mockPrisma.pushToken.upsert).not.toHaveBeenCalled();
     });
-
-    it('upserts valid expo push token for user', async () => {
-      const validToken = 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]';
-      mockPrisma.pushToken.upsert.mockResolvedValue({
-        id: 'pt-1',
-        userId: 'user-1',
-        token: validToken,
-      });
-
-      const result = await service.registerPushToken('user-1', {
-        token: validToken,
-        deviceOs: 'android',
-      });
-
-      expect(result).toHaveProperty('id', 'pt-1');
-      expect(mockPrisma.pushToken.upsert).toHaveBeenCalledWith({
-        where: { token: validToken },
-        update: {
-          userId: 'user-1',
-          deviceOs: 'android',
-          updatedAt: expect.any(Date),
-        },
-        create: {
-          userId: 'user-1',
-          token: validToken,
-          deviceOs: 'android',
-        },
-      });
-    });
   });
 
   describe('sendPushNotification', () => {
+    it('skips deleted or deactivated accounts entirely', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(null);
+      const result = await service.sendPushNotification({ userId: 'gone', title: 'T', body: 'B' });
+      expect(result).toEqual({ notification: null, sentPushCount: 0 });
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      expect(mockPrisma.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'gone', deletedAt: null, isActive: true } }),
+      );
+    });
+
+    it('an outbox retry reuses the same notification row (id = outbox event id)', async () => {
+      mockPrisma.notification.upsert.mockResolvedValue({ id: 'evt-1' });
+      await service.deliverOutboxRow({ id: 'evt-1', type: 'push.user', channel: 'expo-push', payload: { userId: 'user-1', title: 'T', body: 'B' } });
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      expect(mockPrisma.notification.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'evt-1' }, update: {} }),
+      );
+    });
+
     it('always creates an in-app notification in database', async () => {
       mockPrisma.notification.create.mockResolvedValue({
         id: 'notif-1',

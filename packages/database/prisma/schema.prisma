@@ -38,6 +38,7 @@ enum ProviderType {
   TOWING
   ROADSIDE
   DRIVER
+  DETAILING_STUDIO
 }
 
 enum VerificationStatus {
@@ -54,6 +55,7 @@ enum ServiceCategory {
   TOWING
   ROADSIDE
   INSPECTION
+  DETAILING
 }
 
 enum TowingVehicleType {
@@ -108,7 +110,15 @@ enum PaymentStatus {
   AUTHORIZED
   CAPTURED
   RELEASED
+  // A refund was requested at the gateway and is not confirmed yet (M3).
+  REFUND_PENDING
   REFUNDED
+  FAILED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
   FAILED
 }
 
@@ -182,7 +192,8 @@ enum DriverBookingStatus {
 
 model User {
   id              String           @id @default(uuid())
-  email           String           @unique
+  // Null for OTP-created accounts that never gave an email (no placeholder addresses).
+  email           String?          @unique
   phone           String           @unique
   passwordHash    String
   role            UserRole         @default(CUSTOMER)
@@ -190,11 +201,18 @@ model User {
   phoneVerified   Boolean          @default(false)
   isActive        Boolean          @default(true)
   deletedAt       DateTime?
+  // Admin 2-step login (TOTP). Secret is set at first admin login; enabled once a code is accepted.
+  // shortcut: secret stored as plain base32; move to field encryption with the KYC/licence work.
+  totpSecret      String?
+  totpEnabledAt   DateTime?
+  // Last accepted 30-second step, so one code can't be used twice.
+  totpLastStep    Int?
   customerProfile CustomerProfile?
   providerProfile ProviderProfile?
   refreshTokens   RefreshToken[]
   notifications   Notification[]
   pushTokens      PushToken[]
+  uploadedObjects UploadedObject[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -230,7 +248,8 @@ model Vehicle {
   make               String
   model              String
   year               Int
-  registrationNumber String           @unique
+  // Normalized (uppercase, no spaces) and unique per customer, not globally.
+  registrationNumber String
   vinNumber          String?
   fuelType           FuelType         @default(PETROL)
   color              String?
@@ -241,6 +260,7 @@ model Vehicle {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
+  @@unique([customerId, registrationNumber])
   @@index([customerId])
   @@map("vehicles")
 }
@@ -256,7 +276,7 @@ model ProviderProfile {
   address               String
   latitude              Float
   longitude             Float
-  location              Unsupported("geography(Point, 4326)")?
+  location              Unsupported("geography(Point, 4326)")? @default(dbgenerated("(st_setsrid(st_makepoint(longitude, latitude), 4326))::geography"))
   serviceRadiusKm       Float                                  @default(15.0)
   verificationStatus    VerificationStatus                     @default(PENDING)
   // Towing / roadside capabilities
@@ -287,6 +307,7 @@ model ProviderProfile {
   @@index([verificationStatus])
   @@index([providerType])
   @@index([avgRating])
+  @@index([location], map: "provider_profiles_location_gix", type: Gist)
   @@map("provider_profiles")
 }
 
@@ -325,6 +346,8 @@ model DriverAvailability {
 
 model DriverBooking {
   id                      String              @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref                     String              @unique @default("")
   customerId              String
   customer                CustomerProfile     @relation(fields: [customerId], references: [id], onDelete: Restrict)
   driverId                String
@@ -375,17 +398,23 @@ model DriverBooking {
 
 model ServiceRequest {
   id                  String                                 @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref                 String                                 @unique @default("")
   customerId          String
   customer            CustomerProfile                        @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  vehicleId           String
-  vehicle             Vehicle                                @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  // Optional: a request may use a saved vehicle OR carry free-form details.
+  vehicleId           String?
+  vehicle             Vehicle?                               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vehicleMake         String?
+  vehicleModel        String?
+  vehicleYear         Int?
   category            ServiceCategory
   title               String
   description         String
   address             String
   latitude            Float
   longitude           Float
-  location            Unsupported("geography(Point, 4326)")?
+  location            Unsupported("geography(Point, 4326)")? @default(dbgenerated("(st_setsrid(st_makepoint(longitude, latitude), 4326))::geography"))
   urgency             Urgency                                @default(NORMAL)
   status              ServiceRequestStatus                   @default(OPEN)
   isBroadcast         Boolean                                @default(true)
@@ -397,16 +426,19 @@ model ServiceRequest {
   dropoffAddress      String?
   dropoffLatitude     Float?
   dropoffLongitude    Float?
-  dropoffLocation     Unsupported("geography(Point, 4326)")?
+  dropoffLocation     Unsupported("geography(Point, 4326)")? @default(dbgenerated("(st_setsrid(st_makepoint(\"dropoffLongitude\", \"dropoffLatitude\"), 4326))::geography"))
   towingVehicleType   TowingVehicleType?
   vehicleWeightKg     Int?
   towingDistanceKm    Float?
   towingEstimatedFare Decimal?                               @db.Decimal(10, 2)
   expiresAt           DateTime
+  /// New quotes stop here (accepting a quote still works until expiresAt). Null = expiresAt.
+  quotesUntil         DateTime?
   deletedAt           DateTime?
   quotations          Quotation[]
   media               RequestMedia[]
   threads             Thread[]
+  bookings            Booking[]
   createdAt           DateTime                               @default(now())
   updatedAt           DateTime                               @updatedAt
 
@@ -417,6 +449,8 @@ model ServiceRequest {
   @@index([category, status])
   @@index([expiresAt])
   @@index([deletedAt])
+  @@index([location], map: "service_requests_location_gix", type: Gist)
+  @@index([dropoffLocation], map: "service_requests_dropoffLocation_gix", type: Gist)
   @@map("service_requests")
 }
 
@@ -436,6 +470,8 @@ model RequestMedia {
 
 model Quotation {
   id             String          @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref            String          @unique @default("")
   requestId      String
   request        ServiceRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
   providerId     String
@@ -447,6 +483,9 @@ model Quotation {
   partCondition  PartCondition?
   warrantyDays   Int             @default(30)
   etaDescription String
+  /// Earliest the provider can start, and how long the job takes (to compare and sort quotes).
+  startsAt       DateTime?
+  durationHours  Int?
   deliveryMethod String?
   notes          String?
   status         QuotationStatus @default(PENDING)
@@ -465,8 +504,15 @@ model Quotation {
 
 model Booking {
   id                        String          @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref                       String          @unique @default("")
   quotationId               String          @unique
   quotation                 Quotation       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  // Denormalized from the quotation so the database can enforce "one active
+  // booking per request" (partial unique index in the migration, not
+  // expressible in Prisma: bookings_one_active_per_request).
+  requestId                 String
+  request                   ServiceRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
   customerId                String
   customer                  CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
   providerId                String
@@ -491,6 +537,7 @@ model Booking {
 
   @@index([customerId])
   @@index([providerId])
+  @@index([requestId])
   @@index([status, createdAt])
   @@index([deletedAt])
   @@map("bookings")
@@ -498,6 +545,8 @@ model Booking {
 
 model Payment {
   id               String        @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref              String        @unique @default("")
   bookingId        String
   booking          Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   amount           Decimal       @db.Decimal(10, 2)
@@ -510,6 +559,7 @@ model Payment {
   // Escrow payout fields
   payoutReference  String?
   paidToProviderAt DateTime?
+  refunds          Refund[]
   deletedAt        DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -518,6 +568,28 @@ model Payment {
   @@index([status, createdAt])
   @@index([deletedAt])
   @@map("payments")
+}
+
+/// M3: one row per refund requested at the gateway for a booking payment. The
+/// payment sits in REFUND_PENDING until the refund.processed webhook confirms.
+model Refund {
+  id              String       @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref             String       @unique @default("")
+  paymentId       String
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  amount          Decimal      @db.Decimal(10, 2)
+  currency        String       @default("INR")
+  status          RefundStatus @default(PENDING)
+  gatewayRefundId String?      @unique
+  reason          String?
+  failureReason   String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([paymentId])
+  @@index([status, createdAt])
+  @@map("refunds")
 }
 
 model Review {
@@ -571,6 +643,8 @@ model SparePart {
 
 model SparePartOrder {
   id                String               @id @default(uuid())
+  /// Weyro reference number, e.g. J-261127-0042-6. Assigned by a database trigger on insert, never changes.
+  ref               String               @unique @default("")
   sparePartId       String
   sparePart         SparePart            @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
   providerId        String
@@ -738,6 +812,30 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+/// H4: every object that passed POST /uploads/finalize. Media references sent to
+/// the API are only accepted when the key is owned by the caller AND listed here.
+/// Every presigned upload key. The raw key is never used after finalize (the clean copy gets its own
+/// key), so the hourly cleanup deletes the stored object and the row after 24 h: abandoned uploads and
+/// raw files re-sent with a still-valid link both carry the original GPS/EXIF data.
+model PendingUpload {
+  key       String   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("pending_uploads")
+}
+
+model UploadedObject {
+  id          String   @id @default(uuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  key         String   @unique
+  finalizedAt DateTime @default(now())
+
+  @@index([ownerId])
+  @@map("uploaded_objects")
+}
+
 model OTP {
   id          String    @id @default(uuid())
   phone       String    @unique
@@ -751,6 +849,20 @@ model OTP {
 
   @@index([expiresAt])
   @@map("otps")
+}
+
+/// H5: one row per OTP SMS send attempt. Backs the per-phone (1 per 30s, 5 per
+/// 24h) and global hourly limits when Redis is not configured.
+model OtpSend {
+  id        String   @id @default(uuid())
+  phone     String
+  // H8: sends to registered numbers have their own hourly cap, so random-number spam can't lock users out.
+  knownUser Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+  @@index([createdAt])
+  @@map("otp_sends")
 }
 
 model IdempotencyKey {
@@ -793,4 +905,75 @@ model OutboxEvent {
   @@index([channel, sentAt, nextAttemptAt])
   @@index([type])
   @@map("outbox_events")
+}
+
+/// Lease lock for scheduled jobs, so only one API replica runs a job at a time.
+/// A row per job; a crashed holder's lease expires and another replica takes over.
+model JobLock {
+  name      String   @id
+  owner     String
+  expiresAt DateTime
+
+  @@map("job_locks")
+}
+
+/// Daily counters behind the reference numbers (one row per type per India day). Used only by
+/// the weyro_next_ref() SQL function; see migration 20261127000000_reference_numbers.
+model RefCounter {
+  type  String @db.Char(1)
+  day   String @db.Char(6)
+  value Int
+
+  @@id([type, day])
+  @@map("ref_counters")
+}
+
+/// Non-personal history of every record created and every status change, written by database
+/// triggers (migration 20261128000000_event_history) plus cleaned text events written by the API.
+/// Append-only. Exported nightly as a dataset. See docs/DATA.md.
+model Event {
+  id         String   @id @default(dbgenerated("(gen_random_uuid())::text"))
+  seq        BigInt   @unique @default(autoincrement())
+  occurredAt DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)"))
+  type       String
+  entityType String
+  entityRef  String
+  fromStatus String?
+  toStatus   String?
+  source     String   @default("live")
+  data       Json     @default("{}")
+
+  @@index([entityRef, seq])
+  @@index([occurredAt])
+  @@map("events")
+}
+
+/// Store rule (Apple 1.2): a user can block another; neither side can then message or quote the other.
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+/// Store rule (Apple 1.2): reports of chat messages, reviews or people; the admin acts within 24 h.
+model ContentReport {
+  id         String    @id @default(uuid())
+  reporterId String
+  targetType String // MESSAGE | REVIEW | USER
+  targetId   String
+  reason     String // SPAM | ABUSE | SCAM | INAPPROPRIATE | OTHER
+  details    String?
+  status     String    @default("OPEN") // OPEN | ACTIONED | DISMISSED
+  resolvedBy String?
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt])
+  @@map("content_reports")
 }

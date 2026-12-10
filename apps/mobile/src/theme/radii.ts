@@ -1,12 +1,13 @@
 /**
  * Weyro theme — corner radii.
- * Reduced from 9 ad-hoc values to 3 + pill. Consistency over novelty.
+ * Nearly square everywhere: content sits in open rows separated by hairlines, not in rounded
+ * boxes. Only things that must look tappable (buttons, inputs, chips) keep a shape.
  */
 
 export const radii = {
-  sm: 4, // inline tags
-  md: 8, // inputs, buttons, standard cards
-  lg: 12, // sheets, modals
+  sm: 2, // chips, small tags
+  md: 4, // buttons, inputs
+  lg: 4, // the few remaining panels (map, modal, photo frame)
   pill: 999, // avatars and circular controls only
 } as const;
 

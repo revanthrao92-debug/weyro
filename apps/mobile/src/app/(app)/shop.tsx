@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
+import { FEATURES } from '@/config/features';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useParts } from '@/hooks/useParts';
+import { type SparePart } from '@/hooks/useParts';
+import { usePagedList } from '@/hooks/usePagedList';
 import {
   Package,
   Wrench,
@@ -10,11 +12,13 @@ import {
   Zap,
   Car,
   Filter,
+  ClipboardCheck,
 } from 'lucide-react-native';
-import { Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale } from '@/components/ui';
+import { Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale, ErrorState } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { Image } from 'expo-image';
-import { photo, photoForCategory } from '@/lib/photos';
+import { useRefreshControl } from '@/hooks/useRefreshControl';
+import { formatRupees } from '@/utils/format';
 
 const CATEGORIES = [
   { label: 'Engine', Icon: Wrench },
@@ -29,9 +33,21 @@ export default function ShopScreen() {
   const [search, setSearch] = useState('');
   const [make, setMake] = useState('');
   const router = useRouter();
-  const { data, isLoading } = useParts({ search, make });
+  // Search after typing pauses, not on every keystroke.
+  const [query, setQuery] = useState({ search, make });
+  useEffect(() => {
+    const t = setTimeout(() => setQuery({ search: search.trim(), make: make.trim() }), 300);
+    return () => clearTimeout(t);
+  }, [search, make]);
+  // Every matching part, page by page (the API sends 20 at a time); old results stay while a search loads.
+  const { items: parts, data, isLoading, isError, refetch, loadMore, isLoadingMore } = usePagedList<SparePart>(
+    ['parts'],
+    '/spare-parts',
+    query,
+    { keepPrevious: true },
+  );
+  const refreshControl = useRefreshControl(refetch);
 
-  const parts = data?.items ?? [];
 
   if (isLoading) {
     return (
@@ -93,9 +109,7 @@ export default function ShopScreen() {
           <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
             Upload a photo and let dealers find it for you.
           </Text>
-          <View style={styles.rareCta}>
-            <Text style={styles.rareCtaText}>Upload photo</Text>
-          </View>
+          <Text style={styles.rareCtaText}>Upload a photo</Text>
         </View>
       </Pressable>
 
@@ -120,7 +134,9 @@ export default function ShopScreen() {
         </View>
       </FilterBar>
 
-      {parts.length === 0 ? (
+      {isError && !data ? (
+        <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
+      ) : parts.length === 0 ? (
         <EmptyState
           icon={<Package size={28} color={palette.textMuted} />}
           title="No parts found"
@@ -128,12 +144,16 @@ export default function ShopScreen() {
         />
       ) : (
         <FlatList
+          refreshControl={refreshControl}
           data={parts}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           ListFooterComponent={
             <View style={{ marginTop: spacing.md }}>
-              <AdBanner placement="shop-section" />
+              {isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginBottom: spacing.md }} /> : null}
+              {FEATURES.ads ? <AdBanner placement="shop-section" /> : null}
             </View>
           }
           renderItem={({ item, index }) => (
@@ -157,12 +177,22 @@ function PartCard({ part, onPress }: { part: any; onPress: () => void }) {
       scaleTo={0.98}
     >
       <View style={styles.cardContent}>
-        <Image
-          source={{ uri: part.imageUrl || photo(photoForCategory(part.category)) }}
-          style={styles.partPhoto}
-          contentFit="cover"
-          transition={120}
-        />
+        {part.imageUrl ? (
+          <Image
+            source={{ uri: part.imageUrl }}
+            style={styles.partPhoto}
+            contentFit="cover"
+            transition={120}
+          />
+        ) : (
+          <View style={[styles.partPhoto, styles.partPhotoEmpty]}>
+            {part.kind === 'PACKAGE' ? (
+              <ClipboardCheck size={24} color={palette.textMuted} strokeWidth={1.6} />
+            ) : (
+              <Package size={24} color={palette.textMuted} strokeWidth={1.6} />
+            )}
+          </View>
+        )}
         <View style={styles.info}>
           <Text style={styles.partName}>{part.name}</Text>
           <Text style={styles.partNumber}>{part.partNumber}</Text>
@@ -172,7 +202,7 @@ function PartCard({ part, onPress }: { part: any; onPress: () => void }) {
           />
         </View>
         <View style={styles.priceStock}>
-          <Text style={styles.price}>₹{Number(part.price).toLocaleString('en-IN')}</Text>
+          <Text style={styles.price}>{formatRupees(part.price)}</Text>
           <StockBadge inStock={part.inStock ?? (part.stockQuantity ?? 0) > 0} />
         </View>
       </View>
@@ -228,14 +258,14 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: palette.textSecondary,
   },
+  // A plain row between hairlines, no card (house rule).
   rareBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: palette.surfaceAlt,
-    borderRadius: 6,
-    borderLeftWidth: 2,
-    borderLeftColor: palette.accent,
-    padding: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    paddingVertical: spacing.lg,
     marginBottom: spacing.md,
   },
   rareTitle: {
@@ -247,14 +277,6 @@ const styles = StyleSheet.create({
     color: palette.textSecondary,
     marginTop: 2,
     marginBottom: spacing.sm,
-  },
-  rareCta: {
-    alignSelf: 'flex-start',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.accent,
-    borderRadius: 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
   },
   rareCtaText: {
     ...typography.label,
@@ -274,9 +296,9 @@ const styles = StyleSheet.create({
   partPhoto: {
     width: 64,
     height: 64,
-    borderRadius: 6,
     backgroundColor: palette.surfaceAlt,
   },
+  partPhotoEmpty: { alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1 },
   partName: { ...typography.bodyMedium, color: palette.textPrimary, marginBottom: spacing.xs },
   partNumber: { ...typography.caption, color: palette.textSecondary, marginBottom: spacing.xs },

@@ -2,10 +2,16 @@ import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { getStorageToken, ThrottlerStorageService } from '@nestjs/throttler';
+import Redis from 'ioredis';
+import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import { AppModule } from '../app.module';
 import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../modules/auth/auth.service';
+import { seedRegisterOtp } from './otp-helper';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 
 /**
  * Phase 1 security regressions — authentication, authorization, validation.
@@ -37,9 +43,12 @@ describe('Security foundations (Postgres)', () => {
     // Use the service directly so the suite doesn't exhaust the HTTP
     // registration throttle (5/min) — the endpoint itself is covered by the
     // validation test below.
+    const phone = `+919${String(Date.now() % 100000).padStart(5, '0')}${String(phoneSeq++).padStart(5, '0')}`;
+    const otpCode = await seedRegisterOtp(prisma, phone);
     const res = await authService.register({
       email: `sec-${tag}-${suffix}@example.com`,
-      phone: `+919${String(Date.now() % 100000).padStart(5, '0')}${String(phoneSeq++).padStart(5, '0')}`,
+      phone,
+      otpCode,
       password,
       role,
       firstName: 'Sec',
@@ -79,6 +88,59 @@ describe('Security foundations (Postgres)', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('H5: a second OTP send within 30s is refused, and the OTP row only exists after a successful send', async () => {
+    const phone = `+9191${String(Date.now()).slice(-8)}`;
+
+    const first = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+    expect(first.status).toBe(201);
+    expect(await prisma.oTP.count({ where: { phone } })).toBe(1);
+    expect(await prisma.otpSend.count({ where: { phone } })).toBe(1);
+
+    const second = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+    expect(second.status).toBe(429);
+    expect(await prisma.otpSend.count({ where: { phone } })).toBe(1); // refused sends are not logged
+
+    await prisma.otpSend.deleteMany({ where: { phone } });
+    await prisma.oTP.deleteMany({ where: { phone } });
+  });
+
+  it('H5: the 6th OTP send in 24h is refused (database limiter, real Postgres)', async () => {
+    const phone = `+9190${String(Date.now()).slice(-8)}`;
+    // Five earlier sends today, all outside the 30s cooldown.
+    await prisma.otpSend.createMany({
+      data: Array.from({ length: 5 }, (_, i) => ({
+        phone,
+        createdAt: new Date(Date.now() - (60 + i * 600) * 1000),
+      })),
+    });
+
+    const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+    expect(res.status).toBe(429);
+    expect(await prisma.oTP.count({ where: { phone } })).toBe(0);
+
+    await prisma.otpSend.deleteMany({ where: { phone } });
+  });
+
+  it('H9: sign-up says nothing about existing accounts until the phone is proven, then one message for both', async () => {
+    const existing = await register('h9', 'CUSTOMER');
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: existing.userId } });
+    const attempt = (phone: string, email: string, otpCode: string) =>
+      authService.register({ email, phone, otpCode, password, role: 'CUSTOMER', firstName: 'H', lastName: '9' } as never);
+
+    // Existing email, attacker's own phone, wrong code: refused for the code, not for the email.
+    const otherPhone = `+918${String(Date.now()).slice(-9)}`;
+    await seedRegisterOtp(prisma, otherPhone, '111111');
+    await expect(attempt(otherPhone, user.email!, '222222')).rejects.toMatchObject({ status: 400 });
+
+    // With a valid code: existing email and existing phone get the same answer.
+    const viaEmail = await attempt(otherPhone, user.email!, await seedRegisterOtp(prisma, otherPhone)).catch((e) => e);
+    const viaPhone = await attempt(user.phone, `h9-new-${suffix}@example.com`, await seedRegisterOtp(prisma, user.phone)).catch((e) => e);
+    expect(viaEmail.status).toBe(409);
+    expect(viaPhone.status).toBe(409);
+    expect(viaEmail.message).toBe(viaPhone.message);
+    await prisma.oTP.deleteMany({ where: { phone: { in: [otherPhone, user.phone] } } });
   });
 
   it('rejects a forged JWT signature', async () => {
@@ -122,7 +184,6 @@ describe('Security foundations (Postgres)', () => {
         urgency: 'NORMAL',
         mediaUrls: [],
         damagePhotos: [],
-        isBroadcast: true,
       });
     expect(created.status).toBe(201);
 
@@ -144,6 +205,7 @@ describe('Security foundations (Postgres)', () => {
     const res = await http().post(`${API}/auth/register`).send({
       email: `extra-${suffix}@example.com`,
       phone: `+9193${suffix.slice(-8)}`,
+      otpCode: '123456',
       password,
       role: 'CUSTOMER',
       firstName: 'Extra',
@@ -157,6 +219,7 @@ describe('Security foundations (Postgres)', () => {
     const res = await http().post(`${API}/auth/register`).send({
       email: `no-business-${suffix}@example.com`,
       phone: `+9194${suffix.slice(-8)}`,
+      otpCode: '123456',
       password,
       role: 'PROVIDER',
       firstName: 'No',
@@ -171,6 +234,7 @@ describe('Security foundations (Postgres)', () => {
     const res = await http().post(`${API}/auth/register`).send({
       email: `weak-${suffix}@example.com`,
       phone: `+9195${suffix.slice(-8)}`,
+      otpCode: '123456',
       password: 'passwordonly',
       role: 'CUSTOMER',
       firstName: 'Weak',
@@ -209,7 +273,6 @@ describe('Security foundations (Postgres)', () => {
         urgency: 'NORMAL',
         mediaUrls: [],
         damagePhotos: [],
-        isBroadcast: true,
       });
     expect(created.status).toBe(201);
 
@@ -259,5 +322,157 @@ describe('Security foundations (Postgres)', () => {
       .post(`${API}/auth/refresh`)
       .send({ refreshToken: session.refreshToken });
     expect(res.status).toBe(401);
+  });
+});
+
+/**
+ * H5 with the Redis limiter (the path production uses when REDIS_URL is set).
+ * Needs a Redis: set TEST_REDIS_URL (CI provides one); skipped otherwise.
+ */
+const testRedisUrl = process.env.TEST_REDIS_URL;
+(testRedisUrl ? describe : describe.skip)('OTP send limits (Redis)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let redis: Redis;
+  let seq = 0;
+  const http = () => request(app.getHttpServer());
+  const newPhone = () => `+9192${String(Date.now()).slice(-6)}${String(seq++).padStart(2, '0')}`;
+  const keys = (phone: string) => ({
+    cooldown: `weyro:otp:send:cooldown:${phone}`,
+    daily: `weyro:otp:send:daily:${phone}`,
+    global: `weyro:otp:send:global:new:${Math.floor(Date.now() / 3_600_000)}`,
+  });
+  const cleanup = async (phone: string) => {
+    const k = keys(phone);
+    await redis.del(k.cooldown, k.daily, k.global);
+    await prisma.otpSend.deleteMany({ where: { phone } });
+    await prisma.oTP.deleteMany({ where: { phone } });
+  };
+
+  beforeAll(async () => {
+    redis = new Redis(testRedisUrl!, { maxRetriesPerRequest: 2 });
+    await redis.ping();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(REDIS_CLIENT)
+      .useValue(redis)
+      // AppModule builds its Redis throttler storage once at import, so the app
+      // closed by the block above already disconnected it. Use a fresh one.
+      .overrideProvider(getStorageToken())
+      .useValue(new ThrottlerStorageService())
+      .compile();
+    app = moduleRef.createNestApplication({ rawBody: true });
+    app.setGlobalPrefix('api/v1');
+    await app.init();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    redis?.disconnect();
+  });
+
+  it('H5 (Redis): a second send within 30s is refused and only the first is logged in otp_sends', async () => {
+    const phone = newPhone();
+    try {
+      const first = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+      expect(first.status).toBe(201);
+      const second = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+      expect(second.status).toBe(429);
+      expect(await prisma.otpSend.count({ where: { phone } })).toBe(1);
+      expect(await redis.get(keys(phone).daily)).toBe('1');
+    } finally {
+      await cleanup(phone);
+    }
+  });
+
+  it('H5 (Redis): the 6th send in 24h is refused when the daily counter is at 5', async () => {
+    const phone = newPhone();
+    try {
+      await redis.set(keys(phone).daily, '5', 'EX', 86400);
+      await redis.del(keys(phone).cooldown);
+      const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+      expect(res.status).toBe(429);
+      expect(await prisma.oTP.count({ where: { phone } })).toBe(0);
+    } finally {
+      await cleanup(phone);
+    }
+  });
+
+  it('one IP is capped across different numbers (Redis, shared by all servers)', async () => {
+    const phones = [newPhone(), newPhone(), newPhone()];
+    const ipKeys = await redis.keys('weyro:otp:send:ip:*');
+    if (ipKeys.length) await redis.del(...ipKeys);
+    const saved = env.OTP_IP_HOURLY_CAP;
+    (env as { OTP_IP_HOURLY_CAP: number }).OTP_IP_HOURLY_CAP = 2;
+    try {
+      for (const phone of phones.slice(0, 2)) {
+        expect((await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' })).status).toBe(201);
+      }
+      const third = await http().post(`${API}/auth/send-otp`).send({ phone: phones[2], purpose: 'login' });
+      expect(third.status).toBe(429);
+      expect(third.body.message).toMatch(/from this network/);
+      expect(await prisma.oTP.count({ where: { phone: phones[2] } })).toBe(0);
+    } finally {
+      (env as { OTP_IP_HOURLY_CAP: number }).OTP_IP_HOURLY_CAP = saved;
+      for (const phone of phones) await cleanup(phone);
+      const left = await redis.keys('weyro:otp:send:ip:*');
+      if (left.length) await redis.del(...left);
+    }
+  });
+
+  it('login lock (Redis): 10 wrong passwords lock the account for everyone, even with the right one', async () => {
+    const email = `e2e-lock-${Date.now()}@example.com`;
+    const user = await prisma.user.create({
+      data: {
+        email, phone: newPhone(), role: 'CUSTOMER', phoneVerified: true,
+        passwordHash: await bcrypt.hash('LockRight123!', 4),
+        customerProfile: { create: { firstName: 'Lock', lastName: 'Test' } },
+      },
+    });
+    const key = `weyro:login:fail:${createHash('sha256').update(email).digest('hex')}`;
+    try {
+      for (let i = 0; i < 10; i++) {
+        expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'Wrong123!' })).status).toBe(401);
+      }
+      expect(await redis.get(key)).toBe('10');
+      const locked = await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' });
+      expect(locked.status).toBe(429);
+      expect(locked.body.message).toMatch(/Too many failed attempts/);
+      await redis.del(key); // the lock lifting (15 min in real life)
+      expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' })).status).toBe(201);
+    } finally {
+      await redis.del(key);
+      await prisma.user.deleteMany({ where: { id: user.id } });
+    }
+  });
+
+  it('H5 (Redis): sends are refused with 503 once the global hourly cap is reached', async () => {
+    const phone = newPhone();
+    try {
+      await redis.set(keys(phone).global, String(env.OTP_GLOBAL_HOURLY_CAP), 'EX', 3660);
+      const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+      expect(res.status).toBe(503);
+      expect(await prisma.otpSend.count({ where: { phone } })).toBe(0);
+    } finally {
+      await cleanup(phone);
+    }
+  });
+
+  it('H8 (Redis): new numbers at their hourly cap do not lock out registered users', async () => {
+    const stranger = newPhone();
+    const member = newPhone();
+    const memberUser = await prisma.user.create({ data: { phone: member, passwordHash: '', phoneVerified: true } });
+    try {
+      await redis.set(keys(stranger).global, String(env.OTP_GLOBAL_HOURLY_CAP), 'EX', 3660);
+      expect((await http().post(`${API}/auth/send-otp`).send({ phone: stranger, purpose: 'login' })).status).toBe(503);
+      const res = await http().post(`${API}/auth/send-otp`).send({ phone: member, purpose: 'login' });
+      expect(res.status).toBe(201);
+      expect(await prisma.otpSend.findFirst({ where: { phone: member } })).toMatchObject({ knownUser: true });
+    } finally {
+      await cleanup(stranger);
+      await cleanup(member);
+      await redis.del(`weyro:otp:send:global:known:${Math.floor(Date.now() / 3_600_000)}`);
+      await prisma.user.delete({ where: { id: memberUser.id } }).catch(() => undefined);
+    }
   });
 });

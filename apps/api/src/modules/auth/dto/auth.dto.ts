@@ -14,6 +14,7 @@ export class RegisterDto implements RegisterInput {
   static readonly schema = RegisterSchema;
   email!: string;
   phone!: string;
+  otpCode!: string;
   password!: string;
   role!: 'CUSTOMER' | 'PROVIDER' | 'BOTH';
   firstName!: string;
@@ -42,6 +43,7 @@ export class LoginDto implements LoginInput {
   emailOrPhone!: string;
   password!: string;
   email?: string;
+  totpCode?: string;
 }
 
 export class RefreshTokenDto implements RefreshTokenInput {

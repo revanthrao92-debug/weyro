@@ -10,6 +10,9 @@ import {
   setTokenRefresher,
   setSessionExpiredHandler,
   refreshTokenSingleFlight,
+  ApiError,
+  isNotFound,
+  shouldRetryQuery,
 } from '../src/services/api-client';
 
 // Avoid loading the real token-storage (SecureStore) in unit tests
@@ -83,13 +86,13 @@ describe('H6 — single-flight token refresh', () => {
     expect(c).toBe('new_token');
   });
 
-  it('a failed refresh logs the user out via the session-expired handler exactly once per batch', async () => {
+  it('a refresh the server REJECTS logs the user out via the session-expired handler exactly once per batch', async () => {
     let expiredCalls = 0;
     setSessionExpiredHandler(() => {
       expiredCalls += 1;
     });
     setTokenRefresher(async () => {
-      throw new Error('refresh failed');
+      throw new ApiError(401, 'refresh token revoked');
     });
 
     const [a, b] = await Promise.all([
@@ -100,6 +103,19 @@ describe('H6 — single-flight token refresh', () => {
     expect(a).toBeNull();
     expect(b).toBeNull();
     expect(expiredCalls).toBe(1);
+  });
+
+  it('BUG-19/20: a refresh that fails for lack of network keeps the session (no logout)', async () => {
+    let expiredCalls = 0;
+    setSessionExpiredHandler(() => {
+      expiredCalls += 1;
+    });
+    setTokenRefresher(async () => {
+      throw new ApiError(0, 'Network request failed');
+    });
+
+    expect(await refreshTokenSingleFlight()).toBeNull();
+    expect(expiredCalls).toBe(0);
   });
 
   it('apiClient retries the original request exactly once after a 401+refresh', async () => {
@@ -178,5 +194,78 @@ describe('network failure handling', () => {
     });
 
     global.fetch = originalFetch;
+  });
+});
+
+describe('request timeout (30s AbortController)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    jest.useRealTimers();
+    global.fetch = realFetch;
+  });
+
+  /** A fetch that never answers, but honours abort like the real one. */
+  const hangingFetch = () =>
+    jest.fn((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        // Like the real fetch: an already-aborted signal rejects immediately.
+        if (init?.signal?.aborted) return reject(new Error('Aborted'));
+        init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+      }),
+    );
+
+  it('aborts a request that has not answered after 30 seconds', async () => {
+    jest.useFakeTimers();
+    const fetchMock = hangingFetch();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const pending = apiClient('/slow').catch((error) => error);
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(2);
+    const error = await pending;
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(error).toMatchObject({ name: 'ApiError', status: 0 });
+    expect(error.message).toMatch(/timed out/i);
+  });
+
+  it('a fast response is untouched and the timer is cleared', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    }) as unknown as typeof fetch;
+
+    await expect(apiClient('/fast')).resolves.toEqual({ ok: true });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('a caller-supplied abort still reads as a connection error, not a timeout', async () => {
+    const caller = new AbortController();
+    global.fetch = hangingFetch() as unknown as typeof fetch;
+    const pending = apiClient('/x', { signal: caller.signal }).catch((error) => error);
+    caller.abort();
+    const error = await pending;
+    expect(error.status).toBe(0);
+    expect(error.message).not.toMatch(/timed out/i);
+  });
+});
+
+describe('query error handling', () => {
+  it('retries network and server failures, but not client errors', () => {
+    expect(shouldRetryQuery(0, new Error('Network request failed'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(503, 'down'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(429, 'slow down'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(404, 'missing'))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError(403, 'forbidden'))).toBe(false);
+    expect(shouldRetryQuery(3, new ApiError(503, 'down'))).toBe(false);
+  });
+
+  it('tells a missing resource apart from a failed request', () => {
+    expect(isNotFound(new ApiError(404, 'missing'))).toBe(true);
+    expect(isNotFound(new ApiError(500, 'boom'))).toBe(false);
+    expect(isNotFound(new Error('Network request failed'))).toBe(false);
   });
 });

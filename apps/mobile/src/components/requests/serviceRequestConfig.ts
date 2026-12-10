@@ -9,7 +9,8 @@ export type ServiceCategory =
   | 'SPARE_PART'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'INSPECTION';
+  | 'INSPECTION'
+  | 'DETAILING';
 
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 export type DraftValues = Record<string, string>;
@@ -38,6 +39,8 @@ export type FieldConfig = {
   future?: boolean;
   /** Date must not be after today. */
   past?: boolean;
+  /** Chips: more than one can be picked (stored as "A, B"). */
+  multiple?: boolean;
 };
 
 export type DraftContext = {
@@ -51,7 +54,6 @@ export type DraftContext = {
   manualVehicle: ManualVehicle;
   spareFulfillment: SpareFulfillment;
   photoCount: number;
-  isBroadcast: boolean;
 };
 
 export type PhotoConfig = {
@@ -576,6 +578,88 @@ const SERVICE_LIST: ServiceConfig[] = [
       return { notes: title };
     },
   },
+  {
+    category: 'DETAILING',
+    label: 'Detail Studio',
+    detail: 'Wash, polish, ceramic, PPF',
+    title: 'Detail Studio',
+    subtitle: 'Pick what your car needs. Detailing studios and garages send quotes.',
+    detailsTitle: 'Detailing',
+    fields: [
+      {
+        key: 'detailingServices',
+        label: 'What should be done?',
+        descriptionLabel: 'Services',
+        type: 'chips',
+        multiple: true,
+        required: true,
+        help: 'Pick one or more.',
+        options: [
+          'Exterior wash',
+          'Foam wash',
+          'Interior deep clean',
+          'Polishing',
+          'Ceramic coating',
+          'PPF',
+          'Headlight restoration',
+          'Engine bay clean',
+          'Anti-rust coating',
+        ].map((value) => ({ value, label: value })),
+      },
+      {
+        key: 'carSize',
+        label: 'Car size',
+        type: 'chips',
+        required: true,
+        help: 'Prices depend on the size of the car.',
+        options: ['Hatchback', 'Sedan', 'SUV', 'MUV'].map((value) => ({ value, label: value })),
+      },
+      {
+        key: 'serviceMode',
+        label: 'Where should it be done?',
+        descriptionLabel: 'Service mode',
+        type: 'chips',
+        required: true,
+        options: [
+          { value: 'WORKSHOP_VISIT', label: 'At the studio' },
+          { value: 'ON_SITE', label: 'At my home/office' },
+        ],
+      },
+      {
+        key: 'preferredDate',
+        label: 'Preferred date',
+        type: 'date',
+        required: true,
+        future: true,
+        help: 'The studio confirms the exact slot.',
+      },
+      {
+        key: 'notes',
+        label: 'Anything else?',
+        descriptionLabel: 'Notes',
+        type: 'textarea',
+        maxLength: 600,
+        placeholder: 'e.g. pet hair in the back seat, coffee stain on the roof',
+      },
+    ],
+    photos: {
+      label: 'Photos of the car',
+      help: 'Optional. Helps the studio quote a fair price.',
+      max: 4,
+    },
+    locationMode: 'optional',
+    locationLabel: 'Your location',
+    locationHelp: 'Your address for doorstep service, or to find studios near you.',
+    locationError: 'Add your location so studios near you can quote.',
+    urgencyMode: 'none',
+    defaults: { serviceMode: 'WORKSHOP_VISIT' },
+    titleFor: (ctx) => {
+      const picked = chipValues(ctx.values.detailingServices);
+      if (picked.length === 0) return 'Car detailing';
+      return picked.length === 1 ? picked[0] : `${picked[0]} + ${picked.length - 1} more`;
+    },
+    prefill: (title): DraftValues => ({ notes: title }),
+  },
 ];
 
 export const SERVICE_CONFIGS = Object.fromEntries(
@@ -625,7 +709,9 @@ export function isValidISODate(value: string): boolean {
 export function prettyDate(value: string): string {
   if (!isValidISODate(value)) return value;
   const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+  // Fixed locale: this text goes into the request providers read, so it must
+  // not depend on the customer's phone settings (matches the app's other en-IN formatting).
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -634,6 +720,22 @@ export function prettyDate(value: string): string {
 
 /** ------------------------------------------------------------- display */
 
+/** The picked values of a multi-select chip field ("A, B" → ["A", "B"]). */
+export function chipValues(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+}
+
+/** Tap on a multi-select chip: add or remove it, keeping the options' order. */
+export function toggleChip(field: FieldConfig, value: string | undefined, tapped: string): string {
+  const picked = new Set(chipValues(value));
+  if (picked.has(tapped)) picked.delete(tapped);
+  else picked.add(tapped);
+  return (field.options ?? [])
+    .filter((option) => picked.has(option.value))
+    .map((option) => option.value)
+    .join(', ');
+}
+
 export function displayFieldValue(
   field: FieldConfig,
   value: string | undefined,
@@ -641,7 +743,9 @@ export function displayFieldValue(
   const raw = (value ?? '').trim();
   if (!raw) return '';
   if (field.type === 'chips') {
-    return field.options?.find((option) => option.value === raw)?.label ?? raw;
+    const labelOf = (part: string) =>
+      field.options?.find((option) => option.value === part)?.label ?? part;
+    return field.multiple ? chipValues(raw).map(labelOf).join(', ') : labelOf(raw);
   }
   if (field.type === 'date') return prettyDate(raw);
   if (field.type === 'number') {
@@ -684,8 +788,9 @@ export function validateField(
   }
 
   if (field.type === 'chips') {
-    const valid = field.options?.some((option) => option.value === raw);
-    return valid === false ? `Choose ${field.label.toLowerCase()}.` : null;
+    const parts = field.multiple ? chipValues(raw) : [raw];
+    const valid = parts.every((part) => field.options?.some((option) => option.value === part) ?? true);
+    return valid ? null : `Choose ${field.label.toLowerCase()}.`;
   }
 
   if (field.type === 'number') {
@@ -865,7 +970,6 @@ export function buildPayload(
   ctx: DraftContext,
   extras: {
     photos: string[];
-    isBroadcast: boolean;
   },
 ): CreateServiceRequest {
   const place = effectiveLocationFor(config, ctx);
@@ -881,7 +985,6 @@ export function buildPayload(
     urgency: resolveUrgency(config, ctx.values, ctx.urgency),
     mediaUrls: extras.photos,
     damagePhotos: extras.photos,
-    isBroadcast: extras.isBroadcast,
   };
 
   if (ctx.selectedVehicle) {
@@ -915,7 +1018,7 @@ export function buildPayload(
     payload.roadsideKind =
       ROADSIDE_KIND_MAP[ctx.values.assistanceType] ?? undefined;
   } else {
-    // Repair, maintenance and inspection all collect an explicit service mode.
+    // Repair, maintenance, inspection and detailing all collect an explicit service mode.
     payload.fulfillmentType =
       ctx.values.serviceMode === 'ON_SITE' ? 'ON_SITE' : 'WORKSHOP_VISIT';
   }

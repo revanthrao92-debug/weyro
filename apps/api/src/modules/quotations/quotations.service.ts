@@ -1,37 +1,22 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
+import { serializeBooking } from './booking-serializer';
+import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { CreateQuotationDto, UpdateQuotationDto } from './dto/create-quotation.dto';
 import { AcceptQuotationDto } from './dto/accept-quotation.dto';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
-import {
-  validateBookingTransition,
-  validateQuotationTransition,
-  validateServiceRequestTransition,
-} from '../../common/state-machines/state-machines';
+import { validateQuotationTransition, validateServiceRequestTransition } from '../../common/state-machines/state-machines';
 import { NotificationsService } from '../notifications/notifications.service';
-import {
-  estimateTowingFare,
-  haversineDistanceKm,
-  PROVIDER_TYPE_CATEGORIES,
-  TOWING_TARIFF,
-} from '@weyro/api-contracts';
+import { quoteTiming, quotesCloseAt } from './quote-time';
+import { estimateTowingFare, PROVIDER_TYPE_CATEGORIES, TOWING_TARIFF } from '@weyro/api-contracts';
 import {
   buildCursorWhere,
   decodeCursor,
   encodeCursor,
 } from '../../common/utils/cursor';
-import {
-  toPaymentSummary,
-  toPublicCustomer,
-  toPublicProvider,
-} from '../../common/serializers/public-provider';
+import { toPublicProvider } from '../../common/serializers/public-provider';
 
 @Injectable()
 export class QuotationsService {
@@ -63,13 +48,18 @@ export class QuotationsService {
       );
     }
 
-    if (request.expiresAt < new Date()) {
-      throw new BadRequestException('Cannot submit quotation: request has expired');
+    if (quotesCloseAt(request) < new Date()) {
+      throw new BadRequestException('Cannot submit quotation: this request has stopped taking quotes');
     }
+    const timing =
+      dto.startsAt !== undefined && dto.durationHours !== undefined
+        ? quoteTiming(dto.startsAt, dto.durationHours)
+        : null;
 
     const providerProfile = await this.prisma.providerProfile.findUnique({
       where: { id: providerId },
       select: {
+        userId: true,
         providerType: true,
         towingVehicleTypes: true,
         maxVehicleWeightKg: true,
@@ -77,6 +67,24 @@ export class QuotationsService {
         towingPerKmFee: true,
       },
     });
+
+    // A BOTH account must not bid on its own request: it could accept its own
+    // quote and, later, review its own work (rating/badge inflation).
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      providerProfile.userId === request.customer.userId
+    ) {
+      throw new ForbiddenException('You cannot quote on your own request');
+    }
+    // Apple 1.2: a customer who blocked this business (or was blocked by it) gets no quotes from it.
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      (await isBlockedEitherWay(this.prisma, providerProfile.userId, request.customer.userId))
+    ) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
+    }
 
     // Enforce category / equipment / capacity matching before quoting.
     if (providerProfile) {
@@ -152,7 +160,7 @@ export class QuotationsService {
       .$transaction(async (tx) => {
         const current = await tx.serviceRequest.findUnique({
           where: { id: requestId },
-          select: { status: true, expiresAt: true },
+          select: { status: true, expiresAt: true, quotesUntil: true },
         });
 
         if (!current) {
@@ -167,31 +175,36 @@ export class QuotationsService {
           );
         }
 
-        if (current.expiresAt < new Date()) {
+        if (quotesCloseAt(current) < new Date()) {
           throw new BadRequestException(
-            'Cannot submit quotation: request has expired',
+            'Cannot submit quotation: this request has stopped taking quotes',
           );
         }
 
-        const created = await tx.quotation.create({
-          data: {
-            requestId,
-            providerId,
-            partsCost: parts,
-            labourCost: labour,
-            shippingCost: shipping,
-            totalCost,
-            partCondition: (dto.partCondition as any) || 'OEM',
-            warrantyDays: dto.warrantyDays || 30,
-            etaDescription: dto.etaDescription,
-            deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
-            notes: dto.notes,
-            status: 'PENDING',
-          },
-          include: {
-            provider: true,
-          },
+        // One quote per provider per request (unique index). A provider who WITHDREW may quote again
+        // while the request is taking quotes: their old row is reopened with the new terms.
+        const previous = await tx.quotation.findUnique({
+          where: { requestId_providerId: { requestId, providerId } },
+          select: { id: true, status: true },
         });
+        const terms = {
+          partsCost: parts,
+          labourCost: labour,
+          shippingCost: shipping,
+          totalCost,
+          partCondition: (dto.partCondition as any) || 'OEM',
+          warrantyDays: dto.warrantyDays || 30,
+          etaDescription: timing?.etaDescription ?? dto.etaDescription ?? '',
+          startsAt: timing?.startsAt ?? null,
+          durationHours: timing?.durationHours ?? null,
+          deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
+          notes: dto.notes ?? null,
+          status: 'PENDING' as const,
+        };
+        const created =
+          previous?.status === 'WITHDRAWN'
+            ? await tx.quotation.update({ where: { id: previous.id }, data: terms, include: { provider: true } })
+            : await tx.quotation.create({ data: { requestId, providerId, ...terms }, include: { provider: true } });
 
         if (current.status === 'OPEN') {
           await tx.serviceRequest.updateMany({
@@ -222,8 +235,8 @@ export class QuotationsService {
       this.notifications
         .sendPushNotification({
           userId: request.customer.userId,
-          title: 'New Quote Received',
-          body: `${providerLabel} submitted a quotation of ₹${totalCost} for "${request.title}".`,
+          title: 'New quote received',
+          body: `${providerLabel} sent a quote of ₹${Number(totalCost).toLocaleString('en-IN')} for "${request.title}".`,
           data: { requestId, quotationId: quote.id, type: 'new_quote' },
         })
         .catch(() => {});
@@ -361,7 +374,7 @@ export class QuotationsService {
     });
 
     if (existingBooking) {
-      return this.serializeBooking(existingBooking, user.role);
+      return serializeBooking(existingBooking, user.role);
     }
 
     // Validate state machine transitions
@@ -382,6 +395,20 @@ export class QuotationsService {
       ) {
         throw new ConflictException(
           'This provider is not currently verified for new work',
+        );
+      }
+
+      // H6: claim the REQUEST first. This conditional update is the single
+      // serialization point: when two quotes are accepted at once, exactly one
+      // transaction moves the request out of OPEN/QUOTES_RECEIVED; the other
+      // sees count 0 and is refused instead of creating a second booking.
+      const claimed = await tx.serviceRequest.updateMany({
+        where: { id: quote.requestId, status: { in: ['OPEN', 'QUOTES_RECEIVED'] } },
+        data: { status: 'ACCEPTED' },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException(
+          'This request has already been accepted by another quotation',
         );
       }
 
@@ -407,20 +434,18 @@ export class QuotationsService {
         data: { status: 'REJECTED' },
       });
 
-      // Update service request status to ACCEPTED
-      await tx.serviceRequest.update({
-        where: { id: quote.requestId },
-        data: { status: 'ACCEPTED' },
-      });
-
       // Create Booking atomically
       const booking = await tx.booking.create({
         data: {
           quotationId: quote.id,
+          requestId: quote.requestId,
           customerId: quote.request.customerId,
           providerId: quote.providerId,
           status: 'CONFIRMED',
-          scheduledAt: dto.scheduledDate ? new Date(dto.scheduledDate) : new Date(),
+          // The booking starts when the quote promised, not when it was accepted.
+          scheduledAt: dto.scheduledDate
+            ? new Date(dto.scheduledDate)
+            : (quote.startsAt ?? new Date()),
           completionNotes: dto.notes || dto.deliveryAddress,
         },
         include: {
@@ -430,6 +455,24 @@ export class QuotationsService {
           provider: true,
           customer: true,
         },
+      });
+
+      // Open the customer <-> provider chat for this job. The app has no
+      // "start chat" button; its Messages screen says chats open on accept.
+      await tx.thread.upsert({
+        where: {
+          customerId_providerId_requestId: {
+            customerId: quote.request.customerId,
+            providerId: quote.providerId,
+            requestId: quote.requestId,
+          },
+        },
+        create: {
+          customerId: quote.request.customerId,
+          providerId: quote.providerId,
+          requestId: quote.requestId,
+        },
+        update: {},
       });
 
       // Create initial Payment record in PENDING
@@ -456,8 +499,8 @@ export class QuotationsService {
         this.notifications
           .sendPushNotification({
             userId: providerUser.userId,
-            title: 'Quotation Accepted!',
-            body: `Your quotation for "${quote.request.title}" was accepted. Booking #${result.id.slice(0, 8)} confirmed.`,
+            title: 'Quote accepted',
+            body: `Your quote for "${quote.request.title}" was accepted. Open it to get started.`,
             data: {
               type: 'QUOTATION_ACCEPTED',
               bookingId: result.id,
@@ -470,7 +513,7 @@ export class QuotationsService {
       // Non-blocking notification dispatch
     }
 
-    return this.serializeBooking(result, user.role);
+    return serializeBooking(result, user.role);
   }
 
   async getMyQuotations(
@@ -497,6 +540,7 @@ export class QuotationsService {
       include: {
         request: {
           select: {
+            ref: true,
             id: true,
             title: true,
             description: true,
@@ -505,6 +549,9 @@ export class QuotationsService {
             urgency: true,
             address: true,
             createdAt: true,
+            vehicleMake: true,
+            vehicleModel: true,
+            vehicleYear: true,
             vehicle: {
               select: {
                 make: true,
@@ -527,6 +574,8 @@ export class QuotationsService {
       request: item.request
         ? {
             ...item.request,
+            // C4: saved vehicle or the request's free-form make/model/year.
+            vehicle: resolveRequestVehicle(item.request),
             address:
               item.status === 'ACCEPTED'
                 ? item.request.address
@@ -595,6 +644,14 @@ export class QuotationsService {
       );
     }
 
+    if (quotesCloseAt(quote.request) < new Date()) {
+      throw new BadRequestException('Cannot edit quotation: this request has stopped taking quotes');
+    }
+    const timing =
+      dto.startsAt !== undefined && dto.durationHours !== undefined
+        ? quoteTiming(dto.startsAt, dto.durationHours)
+        : null;
+
     let parts = Number(dto.partsCost ?? quote.partsCost);
     let labour = Number(dto.labourCost ?? quote.labourCost);
     let shipping = Number(dto.shippingCost ?? quote.shippingCost ?? 0);
@@ -625,8 +682,11 @@ export class QuotationsService {
       shipping = 0;
     }
 
-    return this.prisma.quotation.update({
-      where: { id },
+    // Compare-and-set: only a quote that is STILL pending may change. Checking first and then
+    // updating unconditionally let an edit racing an accept rewrite the price after the booking
+    // and payment amount were fixed.
+    const saved = await this.prisma.quotation.updateMany({
+      where: { id, status: 'PENDING' },
       data: {
         ...(dto.partsCost !== undefined ? { partsCost: parts } : {}),
         ...(dto.labourCost !== undefined ? { labourCost: labour } : {}),
@@ -640,15 +700,21 @@ export class QuotationsService {
         ...(dto.warrantyDays !== undefined
           ? { warrantyDays: dto.warrantyDays }
           : {}),
-        ...(dto.etaDescription !== undefined
-          ? { etaDescription: dto.etaDescription }
-          : {}),
+        ...(timing
+          ? timing
+          : dto.etaDescription !== undefined
+            ? { etaDescription: dto.etaDescription }
+            : {}),
         ...(dto.deliveryMethod !== undefined
           ? { deliveryMethod: dto.deliveryMethod }
           : {}),
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
       },
     });
+    if (saved.count === 0) {
+      throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be edited. Refresh to see it.');
+    }
+    return this.prisma.quotation.findUniqueOrThrow({ where: { id } });
   }
 
   async withdrawQuotation(id: string, user: AuthUserPayload) {
@@ -683,479 +749,5 @@ export class QuotationsService {
     return parts.length >= 2
       ? parts[parts.length - 1]
       : 'Location shared after acceptance';
-  }
-
-  async getBooking(id: string, user: AuthUserPayload) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id },
-      include: {
-        customer: true,
-        provider: true,
-        quotation: {
-          include: { request: { include: { vehicle: true, media: true } } },
-        },
-        payments: true,
-        review: true,
-      },
-    });
-
-    if (!booking) {
-      throw new NotFoundException(`Booking with ID ${id} not found`);
-    }
-
-    const isCustomerOwner =
-      user.customerProfileId && booking.customerId === user.customerProfileId;
-    const isProviderOwner =
-      user.providerProfileId && booking.providerId === user.providerProfileId;
-
-    if (!isCustomerOwner && !isProviderOwner && user.role !== 'ADMIN') {
-      throw new ForbiddenException(
-        'You do not have permission to view this booking',
-      );
-    }
-
-    return this.serializeBooking(booking, user.role);
-  }
-
-  async getBookings(
-    user: AuthUserPayload,
-    cursor?: string,
-    limit: number = 20,
-    status?: string,
-  ) {
-    const where: any = {};
-    if (status) {
-      where.status = status;
-    }
-
-    if (user.role === 'ADMIN') {
-      // Admin sees all
-    } else if (user.customerProfileId && user.role === 'CUSTOMER') {
-      where.customerId = user.customerProfileId;
-    } else if (user.providerProfileId && user.role === 'PROVIDER') {
-      where.providerId = user.providerProfileId;
-    } else if (user.role === 'BOTH') {
-      where.OR = [
-        user.customerProfileId ? { customerId: user.customerProfileId } : undefined,
-        user.providerProfileId ? { providerId: user.providerProfileId } : undefined,
-      ].filter(Boolean);
-    } else {
-      where.id = 'none';
-    }
-
-    const boundedLimit = Math.min(50, Math.max(1, limit));
-    const cursorTuple = cursor ? decodeCursor(cursor) : null;
-
-    const items = await this.prisma.booking.findMany({
-      where: {
-        ...buildCursorWhere(cursorTuple),
-        ...where,
-      },
-      take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: {
-        customer: true,
-        provider: true,
-        quotation: {
-          include: { request: { include: { vehicle: true, media: true } } },
-        },
-        payments: true,
-        review: true,
-      },
-    });
-
-    return {
-      items: items.map((item) =>
-        this.serializeBooking(item, user.role),
-      ),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
-    };
-  }
-
-  /**
-   * Cross-party booking payloads must never carry the other party's phone,
-   * exact address, KYC documents or gateway internals. Admins keep the full
-   * record for reconciliation.
-   */
-  private serializeBooking(booking: any, role: string) {
-    if (role === 'ADMIN') {
-      return booking;
-    }
-
-    const {
-      customer,
-      provider,
-      payments,
-      ...rest
-    } = booking;
-
-    const vehicle = booking.quotation?.request?.vehicle;
-    const safeVehicle = vehicle
-      ? {
-          make: vehicle.make,
-          model: vehicle.model,
-          year: vehicle.year,
-          fuelType: vehicle.fuelType,
-          transmission: vehicle.transmission,
-          color: vehicle.color,
-        }
-      : vehicle ?? null;
-
-    return {
-      ...rest,
-      ...(booking.quotation?.request
-        ? {
-            quotation: {
-              ...booking.quotation,
-              request: {
-                ...booking.quotation.request,
-                vehicle: safeVehicle,
-              },
-            },
-          }
-        : {}),
-      customer: customer ? toPublicCustomer(customer) : null,
-      provider: provider ? toPublicProvider(provider) : null,
-      payments: (payments ?? []).map(toPaymentSummary),
-    };
-  }
-
-  async updateStatus(
-    id: string,
-    user: AuthUserPayload,
-    newStatus: string,
-    metadata?: { trackingNumber?: string; carrierName?: string; completionNotes?: string },
-  ) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id },
-      include: {
-        payments: { orderBy: { createdAt: 'desc' } },
-        quotation: {
-          include: { request: true },
-        },
-      },
-    });
-
-    if (!booking) {
-      throw new NotFoundException(`Booking with ID ${id} not found`);
-    }
-
-    const isCustomerOwner =
-      user.customerProfileId && booking.customerId === user.customerProfileId;
-    const isProviderOwner =
-      user.providerProfileId && booking.providerId === user.providerProfileId;
-    const isAdmin = user.role === 'ADMIN';
-
-    if (!isCustomerOwner && !isProviderOwner && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to update this booking');
-    }
-
-    // A BOTH account can own this booking on either side. The acting side must
-    // come from the ownership relation, not from the account's global role.
-    const actorRole: 'ADMIN' | 'PROVIDER' | 'CUSTOMER' = isAdmin
-      ? 'ADMIN'
-      : isProviderOwner
-        ? 'PROVIDER'
-        : 'CUSTOMER';
-
-    validateBookingTransition(booking.status, newStatus as any, actorRole);
-
-    const data: any = { status: newStatus as any };
-    if (metadata?.trackingNumber !== undefined) {
-      data.trackingNumber = metadata.trackingNumber;
-    }
-    if (metadata?.carrierName !== undefined) {
-      data.carrierName = metadata.carrierName;
-    }
-    if (metadata?.completionNotes !== undefined) {
-      data.completionNotes = metadata.completionNotes;
-    }
-    if (newStatus === 'IN_PROGRESS' && !booking.startedAt) {
-      data.startedAt = new Date();
-    }
-    if (newStatus === 'COMPLETED' && !booking.completedAt) {
-      data.completedAt = new Date();
-    }
-
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const updatedBooking = await tx.booking.update({
-        where: { id },
-        data,
-        include: {
-          customer: true,
-          provider: true,
-          quotation: true,
-          payments: { orderBy: { createdAt: 'desc' } },
-        },
-      });
-
-      // Starting and completing a job must move the request through its own
-      // state machine (ACCEPTED -> IN_PROGRESS -> COMPLETED).
-      if (newStatus === 'IN_PROGRESS' && booking.quotation?.request) {
-        const request = booking.quotation.request;
-        if (request.status === 'ACCEPTED') {
-          validateServiceRequestTransition('ACCEPTED', 'IN_PROGRESS', actorRole);
-          await tx.serviceRequest.update({
-            where: { id: request.id },
-            data: { status: 'IN_PROGRESS' },
-          });
-        }
-      }
-
-      // If work is completed, transition ServiceRequest to COMPLETED as well
-      if (newStatus === 'COMPLETED' && booking.quotation?.request) {
-        const request = booking.quotation.request;
-        if (request.status === 'ACCEPTED') {
-          validateServiceRequestTransition('ACCEPTED', 'IN_PROGRESS', actorRole);
-          await tx.serviceRequest.update({
-            where: { id: request.id },
-            data: { status: 'IN_PROGRESS' },
-          });
-        }
-        validateServiceRequestTransition(
-          request.status === 'ACCEPTED' ? 'IN_PROGRESS' : request.status,
-          'COMPLETED',
-          actorRole,
-        );
-        await tx.serviceRequest.update({
-          where: { id: request.id },
-          data: { status: 'COMPLETED' },
-        });
-
-      }
-
-      return updatedBooking;
-    });
-
-    // Notify opposite party of booking status update
-    try {
-      const targetUserIds: string[] = [];
-      if (isCustomerOwner) {
-        const p = await this.prisma.providerProfile.findUnique({
-          where: { id: booking.providerId },
-          select: { userId: true },
-        });
-        if (p?.userId) targetUserIds.push(p.userId);
-      } else if (isProviderOwner) {
-        const c = await this.prisma.customerProfile.findUnique({
-          where: { id: booking.customerId },
-          select: { userId: true },
-        });
-        if (c?.userId) targetUserIds.push(c.userId);
-      } else {
-        const [c, p] = await Promise.all([
-          this.prisma.customerProfile.findUnique({
-            where: { id: booking.customerId },
-            select: { userId: true },
-          }),
-          this.prisma.providerProfile.findUnique({
-            where: { id: booking.providerId },
-            select: { userId: true },
-          }),
-        ]);
-        if (c?.userId) targetUserIds.push(c.userId);
-        if (p?.userId) targetUserIds.push(p.userId);
-      }
-
-      for (const targetUserId of targetUserIds) {
-        this.notifications
-          .sendPushNotification({
-            userId: targetUserId,
-            title: `Booking Update: ${newStatus}`,
-            body: `Booking #${booking.id.slice(0, 8)} status changed to ${newStatus}.`,
-            data: {
-              type: 'BOOKING_STATUS_CHANGED',
-              bookingId: booking.id,
-              status: newStatus,
-            },
-          })
-          .catch(() => {});
-      }
-    } catch {
-      // Non-blocking notification dispatch
-    }
-
-    return this.serializeBooking(updated, user.role);
-  }
-
-  async updateLocation(
-    bookingId: string,
-    user: AuthUserPayload,
-    input: { latitude: number; longitude: number; etaMinutes?: number },
-  ) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id: bookingId },
-      include: { quotation: { include: { request: true } } },
-    });
-
-    if (!booking) {
-      throw new NotFoundException(`Booking with ID ${bookingId} not found`);
-    }
-
-    const isProviderOwner =
-      user.providerProfileId && booking.providerId === user.providerProfileId;
-    const isAdmin = user.role === 'ADMIN';
-
-    if (!isProviderOwner && !isAdmin) {
-      throw new ForbiddenException(
-        'Only the assigned provider can share location for this booking',
-      );
-    }
-
-    if (
-      booking.status === 'COMPLETED' ||
-      booking.status === 'CANCELLED' ||
-      booking.status === 'DISPUTED'
-    ) {
-      throw new BadRequestException(
-        `Cannot share location for a ${booking.status.toLowerCase()} booking`,
-      );
-    }
-
-    const request = booking.quotation?.request;
-    let etaMinutes = input.etaMinutes;
-    if (etaMinutes === undefined && request) {
-      const isTowing = request.category === 'TOWING';
-      const headingToDropoff =
-        isTowing && booking.status === 'IN_PROGRESS';
-      const destination =
-        headingToDropoff &&
-        typeof request.dropoffLatitude === 'number' &&
-        typeof request.dropoffLongitude === 'number'
-          ? {
-              latitude: request.dropoffLatitude,
-              longitude: request.dropoffLongitude,
-            }
-          : { latitude: request.latitude, longitude: request.longitude };
-
-      // Assume 30 km/h average city speed for a conservative ETA.
-      const distanceKm = haversineDistanceKm(
-        { latitude: input.latitude, longitude: input.longitude },
-        destination,
-      );
-      etaMinutes = Math.max(1, Math.ceil((distanceKm / 30) * 60));
-    }
-
-    const updated = await this.prisma.booking.update({
-      where: { id: bookingId },
-      data: {
-        providerLatitude: input.latitude,
-        providerLongitude: input.longitude,
-        providerLocationUpdatedAt: new Date(),
-        etaMinutes: etaMinutes ?? booking.etaMinutes,
-      },
-      select: {
-        id: true,
-        status: true,
-        providerLatitude: true,
-        providerLongitude: true,
-        providerLocationUpdatedAt: true,
-        etaMinutes: true,
-      },
-    });
-
-    return updated;
-  }
-
-  async getTracking(bookingId: string, user: AuthUserPayload) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id: bookingId },
-      select: {
-        id: true,
-        status: true,
-        customerId: true,
-        providerId: true,
-        providerLatitude: true,
-        providerLongitude: true,
-        providerLocationUpdatedAt: true,
-        etaMinutes: true,
-      },
-    });
-
-    if (!booking) {
-      throw new NotFoundException(`Booking with ID ${bookingId} not found`);
-    }
-
-    const canAccess =
-      user.role === 'ADMIN' ||
-      (user.customerProfileId && user.customerProfileId === booking.customerId) ||
-      (user.providerProfileId && user.providerProfileId === booking.providerId);
-
-    if (!canAccess) {
-      throw new ForbiddenException('You do not have access to this booking');
-    }
-
-    return {
-      bookingId: booking.id,
-      status: booking.status,
-      providerLatitude: booking.providerLatitude,
-      providerLongitude: booking.providerLongitude,
-      providerLocationUpdatedAt: booking.providerLocationUpdatedAt,
-      etaMinutes: booking.etaMinutes,
-    };
-  }
-
-  async addReview(
-    bookingId: string,
-    user: AuthUserPayload,
-    rating: number,
-    comment?: string,
-  ) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id: bookingId },
-    });
-
-    if (!booking) {
-      throw new NotFoundException(`Booking with ID ${bookingId} not found`);
-    }
-
-    if (
-      user.role !== 'ADMIN' &&
-      (!user.customerProfileId || booking.customerId !== user.customerProfileId)
-    ) {
-      throw new ForbiddenException('Only the booking customer can leave a review');
-    }
-
-    if (booking.status !== 'COMPLETED' && user.role !== 'ADMIN') {
-      throw new BadRequestException('Reviews can only be submitted for completed bookings');
-    }
-
-    return await this.prisma.$transaction(async (tx) => {
-      const review = await tx.review.create({
-        data: {
-          bookingId,
-          customerId: booking.customerId,
-          providerId: booking.providerId,
-          rating: Math.max(1, Math.min(5, Math.round(rating))),
-          comment,
-        },
-      });
-
-      // Recompute provider average rating and review count
-      const allReviews = await tx.review.findMany({
-        where: { providerId: booking.providerId, status: 'ACTIVE' },
-        select: { rating: true },
-      });
-
-      const totalReviews = allReviews.length;
-      const sum = allReviews.reduce((acc, r) => acc + r.rating, 0);
-      const avgRating = totalReviews > 0 ? Number((sum / totalReviews).toFixed(1)) : 0;
-
-      await tx.providerProfile.update({
-        where: { id: booking.providerId },
-        data: {
-          avgRating,
-          totalReviews,
-        },
-      });
-
-      return review;
-    });
   }
 }

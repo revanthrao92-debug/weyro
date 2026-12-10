@@ -3,29 +3,35 @@ import {
   View,
   Text,
   Pressable,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
+import { apiClient } from '@/services/api-client';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
+import { LOCATION_PURPOSE, requestForegroundLocation } from '@/lib/location-disclosure';
 import { Input, Chip, BackButton, Button } from '@/components/ui';
 import { palette, spacing, radii, typography, displayFamily } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { notice } from '@/lib/confirm';
+import { FEATURES } from '@/config/features';
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS } from '@/config/contact';
 
 type RoleOption = 'CUSTOMER' | 'PROVIDER' | 'BOTH';
 
 const PROVIDER_TYPES = [
   { value: 'MECHANIC', label: 'Mechanic' },
   { value: 'GARAGE', label: 'Garage' },
+  { value: 'DETAILING_STUDIO', label: 'Detailing studio' },
   { value: 'PARTS_DEALER', label: 'Parts dealer' },
   { value: 'TOWING', label: 'Towing' },
   { value: 'ROADSIDE', label: 'Roadside' },
   { value: 'DRIVER', label: 'Driver' },
-] as const;
+].filter((type) => FEATURES.driverGo || type.value !== 'DRIVER'); // Driver Go off: no driver sign-up
 
 const TOWING_TYPES = [
   { value: 'FLATBED', label: 'Flatbed' },
@@ -56,6 +62,7 @@ export default function RegisterScreen() {
   const [form, setForm] = useState<{
     email: string;
     phone: string;
+    otpCode: string;
     password: string;
     role: RoleOption;
     firstName: string;
@@ -70,6 +77,7 @@ export default function RegisterScreen() {
   }>({
     email: '',
     phone: '',
+    otpCode: '',
     password: '',
     role: roleFromParams(roleKey, apiRole),
     firstName: '',
@@ -87,6 +95,8 @@ export default function RegisterScreen() {
   });
   const [locating, setLocating] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const { register } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -94,9 +104,9 @@ export default function RegisterScreen() {
   async function captureCurrentLocation() {
     setLocating(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
+      const permission = await requestForegroundLocation(LOCATION_PURPOSE.businessAddress);
       if (!permission.granted) {
-        Alert.alert(
+        notice(
           'Location needed',
           'Allow location access so customers can find your business.',
         );
@@ -133,16 +143,41 @@ export default function RegisterScreen() {
         address: address || current.address,
       }));
     } catch {
-      Alert.alert('Could not get location', 'Enter your address and try again.');
+      notice('Could not get location', 'Enter your address and try again.');
     } finally {
       setLocating(false);
     }
   }
 
+  /** H1: the phone must be verified with an SMS code before an account is created. */
+  async function handleSendOtp() {
+    if (!form.phone.trim()) {
+      notice('Error', 'Enter your phone number first');
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      await apiClient('/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phone: form.phone.trim(), purpose: 'register' }),
+      });
+      setOtpSent(true);
+      notice('Code sent', 'We sent a 6-digit verification code to your phone.');
+    } catch (error: any) {
+      notice('Could not send code', error.message || 'Please try again');
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
   async function handleRegister() {
-    const { email, phone, password, role, firstName, lastName, businessName } = form;
+    const { email, phone, otpCode, password, role, firstName, lastName, businessName } = form;
     if (!email || !phone || !password || !firstName || !lastName) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      notice('Error', 'Please fill in all required fields');
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode)) {
+      notice('Verify your phone', 'Tap "Send code" and enter the 6-digit code we text you.');
       return;
     }
     if (
@@ -150,7 +185,7 @@ export default function RegisterScreen() {
       !/[A-Za-z]/.test(password) ||
       !/\d/.test(password)
     ) {
-      Alert.alert(
+      notice(
         'Error',
         'Password must be at least 8 characters and include a letter and a number.',
       );
@@ -159,7 +194,7 @@ export default function RegisterScreen() {
     const isProvider = role === 'PROVIDER' || role === 'BOTH';
     if (isProvider) {
       if (!businessName.trim() || !form.address.trim()) {
-        Alert.alert(
+        notice(
           'Business details needed',
           'Add your business name and address so customers can find you.',
         );
@@ -169,7 +204,7 @@ export default function RegisterScreen() {
         form.latitude === null ||
         form.longitude === null
       ) {
-        Alert.alert(
+        notice(
           'Location needed',
           'Use your current location so Weyro can match nearby work.',
         );
@@ -179,7 +214,7 @@ export default function RegisterScreen() {
         form.providerType === 'TOWING' &&
         form.towingVehicleTypes.length === 0
       ) {
-        Alert.alert(
+        notice(
           'Towing equipment needed',
           'Select at least one towing vehicle type.',
         );
@@ -191,6 +226,7 @@ export default function RegisterScreen() {
       await register({
         email,
         phone,
+        otpCode,
         password,
         role,
         firstName,
@@ -210,7 +246,7 @@ export default function RegisterScreen() {
       });
       router.replace('/(app)');
     } catch (error: any) {
-      Alert.alert('Registration failed', error.message || 'Unable to register');
+      notice('Registration failed', error.message || 'Unable to register');
     } finally {
       setLoading(false);
     }
@@ -251,10 +287,32 @@ export default function RegisterScreen() {
             label="Phone"
             placeholder="+91 98765 43210"
             value={form.phone}
-            onChangeText={(t) => setForm({ ...form, phone: t })}
+            onChangeText={(t) => {
+              // A new number invalidates any code sent to the previous one.
+              setOtpSent(false);
+              setForm({ ...form, phone: t, otpCode: '' });
+            }}
             keyboardType="phone-pad"
             autoCompleteType="tel"
           />
+          <Button
+            title={sendingOtp ? 'Sending…' : otpSent ? 'Resend code' : 'Send code'}
+            variant="secondary"
+            onPress={() => void handleSendOtp()}
+            loading={sendingOtp}
+            disabled={sendingOtp || !form.phone.trim()}
+          />
+          {otpSent && (
+            <Input
+              label="Verification code"
+              placeholder="6-digit code"
+              value={form.otpCode}
+              onChangeText={(t) => setForm({ ...form, otpCode: t.replace(/\D/g, '').slice(0, 6) })}
+              keyboardType="number-pad"
+              autoCompleteType="sms-otp"
+              maxLength={6}
+            />
+          )}
           <Input
             label="Password"
             placeholder="••••••••"
@@ -380,6 +438,18 @@ export default function RegisterScreen() {
           )}
         </View>
 
+        <Text style={styles.agree}>
+          By signing up you agree to the{' '}
+          <Text style={styles.link} onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} accessibilityRole="link">
+            Terms of Service
+          </Text>
+          {' '}(no tolerance for abusive content or users) and the{' '}
+          <Text style={styles.link} onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} accessibilityRole="link">
+            Privacy Policy
+          </Text>
+          .
+        </Text>
+
         <Pressable
           onPress={() => void handleRegister()}
           disabled={loading}
@@ -411,6 +481,7 @@ export default function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
+  agree: { ...typography.caption, color: palette.textMuted, textAlign: 'center', marginBottom: spacing.md },
   container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.xl, paddingBottom: spacing.xxl },
   topBar: {
@@ -442,13 +513,12 @@ const styles = StyleSheet.create({
   },
   signupBtn: {
     height: 54,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     backgroundColor: palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: spacing.xl,
   },
-  signupBtnPressed: { backgroundColor: palette.accentPressed },
   signupBtnLoading: { opacity: 0.7 },
   signupText: {
     fontFamily: displayFamily,

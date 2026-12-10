@@ -7,14 +7,14 @@ import {
   RefundPaymentResult,
   VerifyPaymentParams,
 } from '../interfaces/payment-gateway.interface';
-import { env } from '../../../config/env.config';
+import { isRealProduction } from '../../../config/env.config';
 
 @Injectable()
 export class MockPaymentGateway implements PaymentGateway {
   private readonly logger = new Logger(MockPaymentGateway.name);
 
   constructor() {
-    if (env.NODE_ENV === 'production') {
+    if (isRealProduction()) {
       throw new Error('FATAL: MockPaymentGateway cannot be used in production environment!');
     }
     this.logger.warn('MockPaymentGateway initialized. Only for non-production development.');
@@ -59,6 +59,16 @@ export class MockPaymentGateway implements PaymentGateway {
   /** Mock gateway: fabricates an authoritative matching payment record. */
   supportsServerBinding(): boolean {
     return false;
+  }
+
+  async capturePayment(paymentId: string, amountInPaise: number, currency: string) {
+    return {
+      id: paymentId,
+      order_id: `order_mock_${paymentId}`,
+      amount: amountInPaise,
+      currency,
+      status: 'captured',
+    };
   }
 
   async fetchPayment(paymentId: string) {

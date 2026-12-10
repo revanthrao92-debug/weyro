@@ -1,0 +1,320 @@
+# Weyro system map
+
+**Read this first, every session (Claude and OpenCode).** It is the one place that says what the
+system does, which rules it enforces and why, and what is still broken. Code structure lookups go to
+the graph (`graphify query "..."`, `graphify-out/GRAPH_REPORT.md`). When you change behaviour, update
+the matching section here in the same commit. Last checked against the code: 2026-11-29 (branch
+`cleanup-dead-code`, PR #9).
+
+## 1. What Weyro is
+
+A car-services marketplace for **Hyderabad** (launch city; Warangal later). Customers post a request
+(repair, maintenance, inspection, spare part, towing, roadside). Nearby verified businesses send
+quotes, the customer accepts one, pays, and the work is tracked to completion. There is also a
+spare-parts shop (dealers list parts and packages, customers buy them) and **Driver Go** (book a
+personal driver for your own car, by the hour or day).
+
+## 2. Repository
+
+| Path | What |
+|---|---|
+| `apps/api` | NestJS 11 API (modular monolith). Prisma 6, Postgres 16 + PostGIS 3.4 |
+| `apps/mobile` | Expo SDK 58 app (Expo Router, React Query, Reanimated). Same code runs on phone and web |
+| `packages/database` | `prisma/schema.prisma`, migrations, seeds, `src/geo.ts` (all PostGIS SQL) |
+| `packages/api-contracts` | Shared types and rules (e.g. `PROVIDER_TYPE_CATEGORIES`, provider badge, reference numbers) |
+| `packages/validation` | Shared Zod schemas |
+| `infra/` | AWS CDK (Mumbai): ECS Fargate, RDS, S3, CloudFront. Not deployed yet |
+| `docs/` | This map, `DEPLOY_AWS.md`, `OWNER_CHECKLIST.md` (steps only the owner can do: Razorpay, MSG91/DLT), `REQUEST_FLOWS.md`, `ROADMAP.md`, `SECURITY.md`, `LOAD_TEST.md` (load-test method + numbers; scripts in `scripts/loadtest/`) |
+
+The API reads `packages/*` from their built `dist/`: run `npm run build:packages` after editing them.
+
+## 3. Roles and what each one sees
+
+`User.role` is CUSTOMER, PROVIDER, BOTH or ADMIN. A provider's kind comes from
+`ProviderProfile.providerType`. A **BOTH** account has a customer profile and a provider profile; on
+any record, which side it acts as comes from **ownership, not role** (bookings, orders, chat).
+
+| Who | Tabs (`apps/mobile/src/app/(app)/_layout.tsx`) |
+|---|---|
+| Customer | Home, Bookings, Messages, Shop, Profile |
+| Garage / mechanic / authorised centre, detailing studio, tow, roadside | Dashboard, Requests, Jobs, Quotes, Profile |
+| Parts dealer | Dashboard, Requests, Orders, Listings, Profile |
+| Driver | Dashboard, Trips, Earnings, Messages, Profile |
+| Admin | Overview, Providers, Operations, Payments, Activity, Profile |
+
+**API access:** every route needs a login unless marked `@Public()` (global `JwtAuthGuard`).
+`@Roles(...)` limits roles; ADMIN passes every role check, BOTH passes CUSTOMER and PROVIDER.
+`VerifiedProviderGuard` (DB read) gates new work: request feed, sending quotes, creating/editing
+listings. All admin routes sit behind `AdminAuthGuard` + `@Roles('ADMIN')`.
+
+**Which business sees which request** (`PROVIDER_TYPE_CATEGORIES`, api-contracts):
+mechanic/garage/authorised centre → REPAIR, MAINTENANCE, INSPECTION; garage also → DETAILING;
+detailing studio → DETAILING only; parts dealer → SPARE_PART; towing → TOWING; roadside → ROADSIDE;
+driver → none.
+
+**Detail Studio** (car detailing, user's name for it, Dec 2026): category `DETAILING`, business type
+`DETAILING_STUDIO` (signs up like a garage, gets the garage tabs). Part 1 (built): the customer asks
+for quotes through the normal request flow — one or more services (multi-pick chips stored as
+"A, B"), car size, at the studio (`WORKSHOP_VISIT`) or at home (`ON_SITE`), date, up to 4 photos.
+Entry: the "Detail Studio" band under the Home tiles. Part 2 (not built): fixed-price packages a
+studio lists (price per car size) and books instantly.
+
+## 4. Flows
+
+### 4.1 Service request → quotes → booking
+1. **Create** (`damage-requests.service create`): photos must be finalised uploads owned by the
+   customer; a `vehicleId` must be the customer's own. `expiresAt` = now + 7 days (default),
+   `quotesUntil` = now + 24 h. In the same transaction, an outbox ping goes to up to 50 matching
+   businesses: VERIFIED, `isAvailable`, not deleted, right type, and the request inside **the
+   business's own `serviceRadiusKm`** (`getBroadcastRecipientsQuery`, geo.ts).
+2. **Feed** (garage "Requests"): the business's registered location (never caller-supplied), radius
+   25 km by default, its categories only, towing capacity respected. The customer's exact address and
+   drop-off are masked until the business wins the job.
+3. **Quote** (`quotations.service create`): VERIFIED only, request still OPEN/QUOTES_RECEIVED and
+   before `quotesUntil`. Timing = "can start" (not before yesterday, max 30 days ahead) + duration.
+   One quote per business per request; a WITHDRAWN quote is reopened when the business quotes again.
+   Editing is compare-and-set on PENDING.
+4. **Accept** (customer): one transaction. Claims the request (OPEN/QUOTES_RECEIVED → ACCEPTED: the
+   single point that stops two accepts), quote PENDING → ACCEPTED, all other pending quotes →
+   REJECTED, and a Booking is created (CONFIRMED, scheduled at the quote's start). A business
+   suspended after quoting can't be accepted.
+5. **Expiry job** (`expiry-cron`, every minute): OPEN/QUOTES_RECEIVED requests past `expiresAt` →
+   EXPIRED; pending quotes on expired or cancelled requests → EXPIRED.
+
+### 4.2 Booking (the job)
+Status rules (`common/state-machines/state-machines.ts`, BOOKING_TRANSITIONS):
+CONFIRMED → PROVIDER_EN_ROUTE / IN_PROGRESS / CANCELLED; EN_ROUTE → IN_PROGRESS / CANCELLED (customer
+or admin); IN_PROGRESS → COMPLETED (business) or DISPUTED (customer); DISPUTED is settled only by
+admin. **Payment gate: `PAYMENT_REQUIRED_BEFORE = 'IN_PROGRESS'`**: work can't start until the
+payment is CAPTURED (admin may override with an audited reason). Cancelling a paid booking starts a
+refund. **Cancelling a booking also cancels its request** (otherwise it stays "Accepted" forever); a
+request with a booking can't be cancelled directly (409 "Cancel the booking instead"). Every write is
+compare-and-set on the status it read. Completing increments the business's
+`completedJobs`. The customer can review a completed booking once (`Review.bookingId` is unique).
+
+### 4.3 Payments (Razorpay)
+- **Hosted checkout** (`modules/checkout`): the app opens a signed link (HMAC, purpose
+  `weyro-checkout-v1`, return URL on an allowlist) to a small page that runs Razorpay. Razorpay posts
+  back to `/payments/checkout-callback` (the only CORS-exempt route), which runs the normal checks.
+- **Paid means CAPTURED.** `authorized` is only a hold: `ensureCaptured()` captures it (amount and
+  currency checked) before anything counts as paid. Used by verify, the webhook and the reconcile job.
+- Payment statuses: PENDING → AUTHORIZED/CAPTURED/FAILED; CAPTURED → REFUND_PENDING → REFUNDED (or
+  back to CAPTURED if the refund fails); CAPTURED → RELEASED (admin payout).
+- **One refund path:** `payments.refundCapturedBookingPayment` (cancellation and admin refund both).
+  It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook or the reconcile job.
+- **One payment row per booking:** created on accept; `createOrder` only creates one for older
+  bookings, under a row lock on the booking. Verify uses the row that owns the gateway order.
+- **Paid after cancel:** a payment captured after its booking was cancelled (checkout page left open)
+  is refunded once (`refundIfBookingCancelled`): after verify, after the webhook, and every minute by
+  the reconcile job. Payments with a failed refund attempt are left for support (never retried).
+- **Reconcile job** (`payment-reconcile`, every minute, advisory lock) fixes payments whose webhook
+  never arrived, including parts orders.
+- Locally `PAYMENT_GATEWAY=mock` (start.sh): the page shows "Simulate successful payment". The
+  `.env` Razorpay test keys are rejected by Razorpay; real test keys are still to come.
+- Not built: automatic payouts to businesses (Razorpay Route), Driver Go payments, live keys.
+
+### 4.4 Spare parts shop
+- Public list/detail show only active, non-deleted listings of VERIFIED, non-deleted dealers.
+  PACKAGE listings are booked once (no stock); PART listings have stock.
+- **Order:** PENDING with a Razorpay order (reused for an identical retry, replaced if quantity or
+  address changed). **Stock is taken only when the payment settles** (conditional decrement, no
+  oversell) and returned on refund. Customer can cancel only while PENDING. FAILED orders stay payable.
+- **Fulfilment** (dealer, `fulfillment-state.ts`): PENDING → PROCESSING → (READY →) SHIPPED → DELIVERED;
+  only on PAID orders. Refund is admin only.
+- Order detail returns `viewer: 'seller' | 'buyer'` and the app picks the screen from that.
+
+### 4.5 Driver Go
+**Hidden at launch (feature flag, Dec 2026).** API `FEATURE_DRIVER_GO` and app
+`EXPO_PUBLIC_FEATURE_DRIVER_GO` are off unless set to `true`. While off: every `/driver-go` endpoint
+answers 404 (a middleware in `DriverGoModule`, before login), the expiry job skips driver trips, and
+the app has no Driver Go tile, profile row, driver sign-up, driver tabs or notification links; any
+driver route opened by link redirects Home (`withDriverGo`). Code, tables and data are kept; turning
+both flags on restores the behaviour below. It may return as "pickup & drop for service".
+- Fare (`driver-pricing.ts`): hourly or daily (8 h) rate, +15% night surcharge (22:00–06:00 IST),
+  platform commission 18%. The booking must fit the driver's weekly availability and not clash.
+- Trip: REQUESTED → CONFIRMED (driver accepts, VERIFIED only) → DRIVER_EN_ROUTE → ARRIVED →
+  IN_PROGRESS (only with the customer's 6-digit start code, max 5 tries, counted atomically) →
+  COMPLETED. The driver can decline a request or cancel an accepted trip until it starts. The customer
+  can cancel while REQUESTED or CONFIRMED. Offline drivers aren't listed or bookable; a request nobody
+  accepts by its start time expires. No payment flow yet.
+
+### 4.6 Chat, notifications, uploads, login
+- **Chat:** a customer opens a thread with a business (optionally tied to a request). One thread
+  per customer + business + request, even for quick double taps (per-pair advisory lock; the unique
+  index alone lets NULL requestIds repeat). REST plus the
+  `/chat` socket; rooms `thread_<id>`; participants only. Contact details are never shown in chat.
+- **Notifications:** business code writes outbox rows in the same transaction as the change; the
+  outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) turns each into an
+  in-app row (id = outbox id, so retries don't duplicate) plus Expo push. Deleted/inactive users are
+  skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
+- **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
+  strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
+  presigned key is recorded in `pending_uploads`; the cleanup (every 10 min, 500 at a time) deletes the raw object a day
+  later (abandoned uploads, or a raw file re-sent with a still-valid link). The
+  database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
+  Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
+  Finalize shrinks images to at most 2048 px (JPEG decodes already shrunk), refuses > 50 Mpx, and
+  decodes at most 2 images at a time per API task (H7, 2026-12-10). Upload links: 20/min and 120/hour
+  per user (M15).
+- **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
+  counters fall back to the task's memory instead of failing the request (H3,
+  `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 600 requests a minute per
+  IP whatever the outcome, so bad-token floods are counted too (H4); the per-user 100/min runs last.
+  The provider earnings report is limited to 20/min (H5) and the app reuses it for 60 s.
+- **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
+  2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
+  whether an account exists, with one message for email and phone (H9). Password login only works for an
+  account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
+  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, and a global hourly cap counted separately
+  for registered numbers and new numbers, so random-number spam can't lock existing users out, H8) and attempt-capped
+  atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
+  deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
+  once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
+  re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
+  and reuse detection; two clients refreshing one token at once end the whole login (M4). A password
+  reset revokes access tokens too (M3). Soft-deleted accounts can't log in or refresh (M6).
+  Payout release needs a real transfer reference (UTR/UPI 12-22 chars or pout_…), never reused (M10). The app logs out only on a 401/403 from the server, never on a network error.
+- **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
+  authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). First admin login returns 401
+  `TOTP_SETUP_REQUIRED` with `details.totpSecret` / `otpauthUrl`; the account is enrolled when the
+  first code is accepted, and the secret is never returned again. Codes can't be reused
+  (`totpLastStep` compare-and-set); wrong codes count as failed logins. `verify-otp` (SMS code) is
+  refused for ADMIN. No recovery codes yet: a lost phone means clearing `totpSecret` in the database.
+  The error filter forwards `code` and `details` on 4xx errors.
+- **Delete account (store requirement, user decision 2026-12-10):** `DELETE /auth/me`
+  (`AccountDeletionService`), a button on every profile screen. Refused (409, plain reason) while a
+  booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
+  delivered/cancelled, or a Driver Go trip is open. Otherwise, in one transaction: personal data is
+  erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
+  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications), open
+  requests are cancelled, pending quotes withdrawn, parts listings hidden. Bookings, payments,
+  orders and reviews stay for tax records with no person attached. Then sessions are revoked and
+  the user's uploaded files deleted. Admin accounts can't self-delete.
+
+- **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
+  one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
+  (by chat threadId or userId), `GET /blocks` (names only), `DELETE /blocks/:id`. A block, either way,
+  stops chat messages and new chats, stops quotes from that business to that customer, and hides the
+  conversation from the blocker. Admin: `GET /admin/reports`, `POST /admin/reports/:id/resolve`
+  (REMOVE_CONTENT: message text replaced with "Removed by Weyro", review set REMOVED and rating
+  recomputed; DISMISS). Settles every open report of the item; audit-logged. People: suspend instead.
+
+### 4.7 Suspension (decided 2026-11-29)
+A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
+action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
+messages, starting/completing jobs, moving driver trips, shipping parts orders. New work was already
+blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer).
+While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
+orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
+shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
+(`isProviderSuspended`, `redactForSuspendedProvider`). A BOTH account's customer side is unchanged.
+Suspending also cuts live sessions and sockets (re-checked every 60 s), clears the public profile
+cache, and notifies each customer with open work once.
+
+### 4.8 Reference numbers
+Every request, quote, job, parts order, driver trip, payment and refund gets a readable number like
+`J-261127-0042-6`: type letter (R, Q, J, O, T, P, F), India date the record was created (YYMMDD), a
+daily counter, and a Damm check digit. Assigned by a database trigger (`ref_counters`); the same
+formula is in `packages/api-contracts/src/ref.ts`. Admins find any record with `GET /admin/lookup`.
+
+### 4.9 Scheduled jobs (`modules/tasks`, `uploads`)
+Outbox drain every 10 s; expiry every minute; payment reconcile (plus the paid-after-cancel refund
+sweep) every minute; raw-upload cleanup hourly; anonymised dataset export nightly (03:00 IST). The
+export scrubs phones, emails, UPI, ID and vehicle numbers, labelled addresses, and the record's own
+people and business names (cleaner v3). Names of anyone else and unlabelled addresses typed in free
+text are not detected. All are safe on several servers (locks or
+compare-and-set). The outbox drain starts at a random point in its first 2 s and delivers at most 5
+at a time (it used to take the whole connection pool); a new request's fan-out is one INSERT for all
+recipients. The expiry job also deletes idempotency keys past their 24 h life (≤ 10k per minute).
+The provider feed reads the partial index `service_requests_feed_order_idx` in order and runs with
+`plan_cache_mode = force_custom_plan` (a generic plan made it ~40x slower; `docs/LOAD_TEST.md`).
+
+## 5. Data model (`packages/database/prisma/schema.prisma`)
+User → CustomerProfile (vehicles, saved addresses, requests, bookings, orders, driver bookings) and/or
+ProviderProfile (location, radius, verification, rating, `completedJobs`, `isAvailable`,
+DriverProfile + availability). ServiceRequest → RequestMedia, Quotation → Booking → Payment → Refund,
+Review. SparePart → SparePartOrder. DriverBooking. Thread → Message. Notification, PushToken,
+OutboxEvent, AuditLog, Event (activity history), UploadedObject, PendingUpload, OTP/OtpSend, IdempotencyKey,
+RefreshToken, WebhookEvent, JobLock, RefCounter.
+- `location` / `dropoffLocation` are **generated by the database** from latitude/longitude. Never
+  write them. GiST indexes are modelled in the schema, so `migrate diff` is clean.
+- Soft delete = `deletedAt`. Queries must filter it (deleted dealers, providers, threads, messages
+  are hidden; nothing in the app soft-deletes those yet).
+
+## 6. Decisions the user made (don't undo without asking)
+- Launch city Hyderabad; demo data and map fallback are Hyderabad.
+- Customers pay right after accepting a quote; work can't start before payment is captured.
+- Payment UI is a hosted Razorpay page, not the native SDK.
+- Maps: Mapbox now, Google Maps before launch. All map code goes through `apps/mobile/src/maps`.
+- UI: open "lined rows" style, no rounded boxes; status tags are coloured text only. The Home top
+  photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
+- Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
+  floats on a soft radial "studio light" (no hard edges). Repair/Spare parts/Roadside = transparent
+  cut-outs of the hero picture; Car service (oil can) and Towing (stickers painted out) = free
+  Unsplash photos, subject lifted out; Driver Go = original drawing of a man in a T-shirt (theme accent colour) driving a car,
+  seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
+  Toyota emblems/badges and wheel-cap logos were painted out of the hero picture and the Roadside tile
+  (2026-12-10, clone-stamp; originals in git history before that commit).
+- Suspension rule: §4.7.
+- Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"; 2026-12-04: "There is
+  no railway… there's just the AWS"). Railway and Supabase are being removed entirely; don't plan,
+  test or wait for them. Railway config and `docker-compose.prod.yml` are removed from the code. The AWS
+  production deploy needs `AWS_PRODUCTION_LIVE=true`. First deploy of each environment: run the deploy
+  workflow with "Start the API" unticked, fill the provider keys, run it again ticked.
+- Edge and network (review M18/M19, 2026-12-10, not deployed yet): production gets AWS WAF on the
+  CloudFront distribution (per-IP 3000/5 min, auth routes 100/5 min, AWS IP-reputation, common and
+  known-bad-inputs sets; ~$10/month), created in us-east-1 by a custom resource (`infra/lib/cloudfront-waf.ts`)
+  because CloudFormation is blocked there; WAF logs redact Authorization/Cookie. Both environments log
+  CloudFront requests to a private bucket (90 days). No security group allows all outbound: the API
+  gets HTTPS, the database and Redis only.
+- Merging PR #9 into `main` is the user's decision, and only during the AWS switch-over (above).
+
+## 7. Known open problems (fix in this order unless the user says otherwise)
+1. **Deploy (Batch 5): fixed 2026-11-30.** BUG-26: first deploy runs with the API off
+   (`apiRunning=false`) until keys are filled. BUG-27: Prisma already locks migrations; tasks now retry
+   while locked and get 10 min to start. BUG-28: `docker-compose.prod.yml` removed (AWS only).
+   Not yet proven on real AWS (account still locked to Sydney).
+2. **AWS account:** locked to Sydney (`ap-southeast-2`); Mumbai is blocked by the account's rules
+   until the user upgrades the plan / turns on advanced features. The GitHub OIDC provider is also
+   blocked on the Free plan.
+3. **Lists: fixed 2026-12-01.** The paging rule is wrapped in `AND` (`common/utils/cursor.ts`), so a BOTH
+   account's own `OR` no longer overwrites it (page 2 repeated page 1). The app's Bookings, My requests,
+   Shop, Alerts and Messages screens load every page (`hooks/usePagedList.ts`: scroll lists load on scroll,
+   Bookings/My requests have "Show older"). Still capped: customer part orders (server returns max 50).
+4. **Driver Go: fixed 2026-12-01.** Offline drivers (`isOnline=false`) are hidden and can't be booked;
+   REQUESTED trips still unanswered at their start time expire (expiry job, every minute) and the
+   customer is notified; showing the start code again no longer resets the 5-try limit.
+5. **Login: fixed 2026-12-01.** Reset-password via OTP now sets `phoneVerified` (the code proves the
+   phone), so an older unverified account can log in with its new password.
+6. **Data exposure: fixed 2026-12-01.** `providers.getMyProfile` no longer returns `verifiedBy`,
+   `auditorNotes` or raw KYC keys; it returns `submittedDocuments` (names only). KYC files are opened
+   only by admins via signed links (`admin.getProviderDetail`).
+7. **Smaller (from the user's P2/P3 list):** `updateFulfillment` has no compare-and-set (SHIPPED can go
+   back to READY); `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
+   Mapbox token missing from EAS profiles; notification deep links pick the wrong route for BOTH;
+   forged cursor or duplicate review gives 500 instead of 400/409.
+8. **Flaky test:** the e2e "schedules a failed event for retry" failed 1 in 4 full runs; cause unknown.
+9. **Old docs are unreliable:** `docs/archive/*` and anything older than this map. Trust code + map.
+
+## 8. Running it locally
+- `~/work/weyro-local/start.sh` starts the API (:4000) on the local database **`weyro_ui`** with
+  `PAYMENT_GATEWAY=mock`, and Expo (:8081) with the Mapbox token and the Mac's Wi-Fi address. Logs:
+  `/tmp/weyro-api.log`, `/tmp/weyro-app.log`. Login codes: `grep "DEV ONLY" /tmp/weyro-api.log | tail -1`.
+- **The root `.env` points at PRODUCTION.** Always override `DATABASE_URL`, `DIRECT_URL` and
+  `SUPABASE_DATABASE_URL` (start.sh does). Seeds and `scripts/db-reset.sh` refuse non-local databases.
+- Demo logins (all `WeyroDev@2026`): `rohan.sharma@example.in` (customer); garages
+  `hello@indiranagarauto.in`, `kukatpally.motors@weyro.dev`, `miyapur.autoclinic@weyro.dev`,
+  `support@koramangalamotors.in`, `lbnagar.motors@weyro.dev`; dealer `contact@apexautobangalore.in`;
+  tow `dispatch@bengalurutow24.in`; driver `driver1@weyro.dev` / `DriverGo123`.
+- Tests: `npm run lint`, `npm run typecheck`, `npm test -w @weyro/api`, `npx tsc --noEmit` and
+  `npx jest` in `apps/mobile`. E2E needs a **fresh scratch database** (create one in the
+  `weyro_postgres` container, `prisma migrate deploy`, then `npx jest --config jest-e2e.config.js
+  --runInBand`). Never point tests at `weyro_ui` or production.
+
+## 9. Working rules (from the user)
+- Discuss before changing anything; explain in plain words; verify everything yourself and show proof
+  (for UI: a browser screenshot as the right role).
+- **Never log in as `admin@weyro.in` or take admin actions.** The user does admin.
+- Never commit `CLAUDE.md`'s AWS section, secrets, or `.agent/`. Never run destructive git commands.
+- Never run prettier on `apps/mobile`. Never `git stash` with several paths in zsh.
+- Teach the user manual steps one at a time (command + what it does).

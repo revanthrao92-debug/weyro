@@ -10,8 +10,10 @@ import {
   Query,
   Req,
   Res,
+  Optional,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
+import { Throttle, ThrottlerException, ThrottlerStorage, getStorageToken } from '@nestjs/throttler';
+import { withinLimit } from '../../common/throttling/socket-allowance';
 import {
   STORAGE_SERVICE,
   StorageService,
@@ -26,7 +28,7 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
-import { z } from 'zod';
+import { PrismaService } from '../../prisma/prisma.service';
 
 const UPLOAD_FOLDERS = [
   'damage-requests',
@@ -36,19 +38,16 @@ const UPLOAD_FOLDERS = [
   'verification-documents',
 ] as const;
 
-const presignedDownloadQuerySchema = z
-  .object({
-    key: z.string().min(1).max(512),
-    expiresInSeconds: z.coerce.number().int().min(60).max(3600).default(300),
-  })
-  .strict();
 
-type PresignedDownloadQueryDto = z.infer<typeof presignedDownloadQuerySchema>;
+/** Upload links per user per hour: far above real use (a few car photos per request). */
+export const PRESIGNS_PER_HOUR = 120;
 
 @Controller('uploads')
 export class UploadsController {
   constructor(
     @Inject(STORAGE_SERVICE) private readonly storageService: StorageService,
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(getStorageToken()) private readonly throttleStorage?: ThrottlerStorage,
   ) {}
 
   @Throttle({ default: { limit: 20, ttl: 60000 } })
@@ -58,35 +57,20 @@ export class UploadsController {
     @Query(new ZodValidationPipe(presignedUrlQuerySchema))
     query: PresignedUrlQueryDto,
   ) {
-    return this.storageService.getPresignedUploadUrl({
+    // M15: 20/min alone allowed 28,800 upload links a day per user; each can leave a 10 MB raw file.
+    if (!(await withinLimit(this.throttleStorage, `presign:${user.sub}`, PRESIGNS_PER_HOUR, 3_600_000))) {
+      throw new ThrottlerException('Too many uploads in the last hour. Please try again later.');
+    }
+    const presigned = await this.storageService.getPresignedUploadUrl({
       filename: query.filename,
       contentType: query.contentType,
       folder: query.folder,
       fileSize: query.fileSize,
       ownerId: user.sub,
     });
-  }
-
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
-  @Get('presigned-download-url')
-  async getPresignedDownloadUrl(
-    @CurrentUser() user: AuthUserPayload,
-    @Query(new ZodValidationPipe(presignedDownloadQuerySchema))
-    query: PresignedDownloadQueryDto,
-  ) {
-    // Ownership check: only allow downloading keys that belong to the caller
-    const isOwnedKey = UPLOAD_FOLDERS.some((folder) =>
-      query.key.startsWith(`${folder}/${user.sub}/`),
-    );
-
-    if (!isOwnedKey || query.key.includes('..')) {
-      throw new ForbiddenException('You can only download your own uploads');
-    }
-
-    return this.storageService.getPresignedDownloadUrl({
-      key: query.key,
-      expiresInSeconds: query.expiresInSeconds,
-    });
+    // The raw key is deleted by the cleanup a day later (see UploadsCleanupService).
+    await this.prisma.pendingUpload.create({ data: { key: presigned.key } });
+    return presigned;
   }
 
   @Throttle({ default: { limit: 20, ttl: 60000 } })
@@ -103,10 +87,20 @@ export class UploadsController {
       throw new ForbiddenException('You can only finalize your own uploads');
     }
 
-    return this.storageService.finalizeImage({
+    const finalized = await this.storageService.finalizeImage({
       key: dto.key,
       contentType: dto.contentType,
     });
+
+    // H4: remember that this key was uploaded AND passed validation, so other
+    // endpoints can accept it as a media reference.
+    await this.prisma.uploadedObject.upsert({
+      where: { key: finalized.key },
+      update: { finalizedAt: new Date() },
+      create: { key: finalized.key, ownerId: user.sub },
+    });
+
+    return finalized;
   }
 
   /**
@@ -150,6 +144,9 @@ export class UploadsController {
     const file = await this.storageService.readLocalFile(key);
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Cache-Control', 'private, max-age=0');
+    // helmet's default (same-origin) stops browsers showing the photo inside the web app, which runs
+    // on another origin. The signed, expiring token above is what protects the file.
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.send(file.body);
   }
 }

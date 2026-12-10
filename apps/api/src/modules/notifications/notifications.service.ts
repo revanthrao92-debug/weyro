@@ -38,6 +38,8 @@ export class NotificationsService {
       return Promise.resolve();
     }
     return this.sendPushNotification({
+      // The outbox id doubles as the notification id, so a retried event never shows twice.
+      id: event.id,
       userId: payload.userId,
       title: payload.title ?? 'Weyro',
       body: payload.body ?? '',
@@ -53,71 +55,72 @@ export class NotificationsService {
       return { status: 'ignored', reason: 'invalid_format' };
     }
 
-    const existing = await this.prisma.pushToken.findUnique({
-      where: { token: dto.token },
+    // H4: a push token is a delivery credential, so one user can never take over another user's
+    // binding. Both steps below only ever touch this user's row, and the unique index on token
+    // decides a race: a check-then-upsert would let two users both pass the check and the last
+    // write reassign the device.
+    const refreshed = await this.prisma.pushToken.updateMany({
+      where: { token: dto.token, userId },
+      data: { deviceOs: dto.deviceOs, updatedAt: new Date() },
     });
-
-    // H4: a push token is a delivery credential. Do NOT let an arbitrary
-    // authenticated caller silently steal a device binding owned by someone
-    // else. Legitimate re-registration by the same user is the common case;
-    // cross-user claims are ignored (and surfaced in logs, token masked).
-    if (existing && existing.userId !== userId) {
-      this.logger.warn(
-        `Push token ${maskToken(dto.token)} already bound to another user — registration ignored (authUserId=${userId})`,
-      );
-      return { status: 'ignored', reason: 'owned_by_other' };
+    let tokenRecord;
+    if (refreshed.count === 0) {
+      try {
+        tokenRecord = await this.prisma.pushToken.create({
+          data: { userId, token: dto.token, deviceOs: dto.deviceOs },
+        });
+      } catch (error: any) {
+        if (error?.code !== 'P2002') throw error;
+        this.logger.warn(
+          `Push token ${maskToken(dto.token)} already bound to another user — registration ignored (authUserId=${userId})`,
+        );
+        return { status: 'ignored', reason: 'owned_by_other' };
+      }
+    } else {
+      tokenRecord = await this.prisma.pushToken.findUniqueOrThrow({ where: { token: dto.token } });
     }
 
-    // Cap tokens per user (multi-device support with a sane limit): drop the
-    // oldest beyond MAX_TOKENS_PER_USER, then upsert.
+    // Multi-device with a sane limit: keep this user's newest MAX_TOKENS_PER_USER tokens.
     const MAX_TOKENS_PER_USER = 5;
-    const userTokens = await this.prisma.pushToken.findMany({
+    const stale = await this.prisma.pushToken.findMany({
       where: { userId },
-      orderBy: { updatedAt: 'asc' },
+      orderBy: { updatedAt: 'desc' },
+      skip: MAX_TOKENS_PER_USER,
+      select: { token: true },
     });
-    const isUpdate = !!existing;
-    const overflow = userTokens.length + (isUpdate ? 0 : 1) - MAX_TOKENS_PER_USER;
-    if (overflow > 0) {
-      const stale = userTokens.slice(0, overflow);
+    if (stale.length > 0) {
       await this.prisma.pushToken.deleteMany({
-        where: { token: { in: stale.map((t) => t.token) } },
+        where: { userId, token: { in: stale.map((t) => t.token) } },
       });
     }
-
-    const tokenRecord = await this.prisma.pushToken.upsert({
-      where: { token: dto.token },
-      update: {
-        userId,
-        deviceOs: dto.deviceOs,
-        updatedAt: new Date(),
-      },
-      create: {
-        userId,
-        token: dto.token,
-        deviceOs: dto.deviceOs,
-      },
-    });
 
     return tokenRecord;
   }
 
   async sendPushNotification(params: {
+    /** Set by the outbox: a retry of the same event reuses the row instead of adding a copy. */
+    id?: string;
     userId: string;
     title: string;
     body: string;
     data?: any;
   }) {
-    const { userId, title, body, data } = params;
+    const { id, userId, title, body, data } = params;
+
+    // Deleted or deactivated accounts get nothing (and a removed user would fail the insert forever).
+    const recipient = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null, isActive: true },
+      select: { id: true },
+    });
+    if (!recipient) {
+      return { notification: null, sentPushCount: 0 };
+    }
 
     // 1. Save in-app notification in database
-    const notification = await this.prisma.notification.create({
-      data: {
-        userId,
-        title,
-        body,
-        data: data || {},
-      },
-    });
+    const row = { userId, title, body, data: data || {} };
+    const notification = id
+      ? await this.prisma.notification.upsert({ where: { id }, create: { id, ...row }, update: {} })
+      : await this.prisma.notification.create({ data: row });
 
     // 2. Fetch user's registered push tokens
     const tokens = await this.prisma.pushToken.findMany({
@@ -145,7 +148,8 @@ export class NotificationsService {
     for (const chunk of chunks) {
       try {
         const ticketChunk = await this.expo.sendPushNotificationsAsync(chunk);
-        ticketChunk.forEach(async (ticket, index) => {
+        // A plain loop: an async forEach would leave the token purge unawaited (unhandled rejection).
+        for (const [index, ticket] of ticketChunk.entries()) {
           if (ticket.status === 'error') {
             this.logger.error(
               `Error sending push notification: ${ticket.message}`,
@@ -163,7 +167,7 @@ export class NotificationsService {
               });
             }
           }
-        });
+        }
       } catch (err: any) {
         this.logger.error(`Push dispatch error: ${err.message}`);
       }
