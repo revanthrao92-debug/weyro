@@ -90,6 +90,12 @@ describe('Report and block (Postgres)', () => {
     expect((await prisma.auditLog.count({ where: { action: 'report.remove_content', entityId: msg.body.id } }))).toBe(1);
   });
 
+  it('a person can be reported from a chat, stored as that user', async () => {
+    const rep = await http().post(`${API}/reports`).set(as(customer)).send({ targetType: 'THREAD', targetId: threadId, reason: 'SCAM' });
+    expect(rep.status).toBe(201);
+    expect(await prisma.contentReport.findUniqueOrThrow({ where: { id: rep.body.id } })).toMatchObject({ targetType: 'USER', targetId: garage.userId });
+  });
+
   it('a block stops messages both ways, hides the chat, and stops quotes; unblocking restores', async () => {
     const block = await http().post(`${API}/blocks`).set(as(customer)).send({ threadId });
     expect(block.status).toBe(201);

@@ -4,7 +4,8 @@ export const REPORT_REASONS = ['SPAM', 'ABUSE', 'SCAM', 'INAPPROPRIATE', 'OTHER'
 
 export const createReportSchema = z
   .object({
-    targetType: z.enum(['MESSAGE', 'REVIEW', 'USER']),
+    // THREAD = report the other person in that chat (the app never sees raw user ids).
+    targetType: z.enum(['MESSAGE', 'REVIEW', 'USER', 'THREAD']),
     targetId: z.string().uuid(),
     reason: z.enum(REPORT_REASONS),
     details: z.string().trim().max(1000).optional(),
@@ -12,7 +13,7 @@ export const createReportSchema = z
   .strict();
 export class CreateReportDto implements z.infer<typeof createReportSchema> {
   static readonly schema = createReportSchema;
-  targetType!: 'MESSAGE' | 'REVIEW' | 'USER';
+  targetType!: 'MESSAGE' | 'REVIEW' | 'USER' | 'THREAD';
   targetId!: string;
   reason!: (typeof REPORT_REASONS)[number];
   details?: string;

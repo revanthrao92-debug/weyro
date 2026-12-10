@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { useState } from 'react';
 import {
   Linking,
@@ -255,7 +256,7 @@ export function CustomerBookingDetailScreen() {
             variant="secondary"
             onPress={() =>
               void Linking.openURL(
-                `mailto:support@weyro.app?subject=${encodeURIComponent(`Driver Go trip ${refOf(booking)}`)}`,
+                `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Driver Go trip ${refOf(booking)}`)}`,
               )
             }
           />

@@ -1,6 +1,7 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, ChevronRight, LifeBuoy, LogOut } from 'lucide-react-native';
+import { Bell, ChevronRight, Flag, LifeBuoy, LogOut } from 'lucide-react-native';
 import { AppearancePicker, PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { displayFamily, palette, spacing, typography } from '@/theme';
@@ -63,12 +64,13 @@ export function AdminProfileScreen() {
         <AppearancePicker />
 
         <SectionHead title="More" />
+        <Action icon={<Flag size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Reports" detail="Reported messages, reviews and people" onPress={() => router.push('/admin-reports')} />
         <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Alerts" onPress={() => router.push('/alerts')} />
         <Action
           icon={<LifeBuoy size={20} color={palette.textSecondary} strokeWidth={1.8} />}
           label="Contact support"
-          detail="support@weyro.app"
-          onPress={() => void Linking.openURL('mailto:support@weyro.app')}
+          detail={SUPPORT_EMAIL}
+          onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
         <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void logout()} />
       </ScrollView>

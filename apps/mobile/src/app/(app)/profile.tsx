@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Trash2,
   UserRoundPen,
+  UserX,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { DriverProfileScreen } from '@/components/driver/DriverProfileScreen';
@@ -200,6 +201,14 @@ export default function ProfileScreen() {
             left={<IconRow Icon={Settings2} />}
             onPress={() => router.push('/notifications/push-token')}
             accessibilityLabel="Notification settings"
+          />
+          <ListItem
+            bare
+            divider
+            title="Blocked people"
+            left={<IconRow Icon={UserX} />}
+            onPress={() => router.push('/blocked')}
+            accessibilityLabel="Blocked people"
           />
           <ListItem
             bare

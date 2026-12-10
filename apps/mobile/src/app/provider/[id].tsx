@@ -6,7 +6,7 @@ import {
   ScrollView,
   StyleSheet,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePublicProvider, useProviderReviews } from '@/hooks/useProfile';
 import {
   Button,
@@ -28,6 +28,7 @@ type ProviderParams = { id: string };
 
 export default function ProviderProfilePublicScreen() {
   const { id } = useLocalSearchParams<ProviderParams>();
+  const router = useRouter();
   const { data: provider, isLoading, isError, error, refetch } = usePublicProvider(id || '');
   const { data: reviewsData } = useProviderReviews(id || '');
 
@@ -116,6 +117,15 @@ export default function ProviderProfilePublicScreen() {
                     <Text style={styles.reviewCustomer}>{r.customerName}</Text>
                     <Text style={styles.reviewRating}>★ {r.rating}</Text>
                     <Text style={styles.reviewComment}>{r.comment || ''}</Text>
+                    <Text
+                      style={styles.reviewReport}
+                      onPress={() => router.push({ pathname: '/report', params: { targetType: 'REVIEW', targetId: r.id } })}
+                      accessibilityRole="link"
+                      accessibilityLabel="Report this review"
+                      suppressHighlighting
+                    >
+                      Report
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -189,4 +199,5 @@ const styles = StyleSheet.create({
   reviewCustomer: { ...typography.bodyMedium, color: palette.textPrimary, marginBottom: spacing.xs },
   reviewRating: { ...typography.captionMedium, color: palette.textPrimary, marginBottom: spacing.xs },
   reviewComment: { ...typography.body, color: palette.textSecondary },
+  reviewReport: { ...typography.caption, color: palette.textMuted, alignSelf: 'flex-start', paddingVertical: 4 },
 });

@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { useState } from 'react';
 import {
   Linking,
@@ -474,7 +475,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
         <Button
           title="Contact support"
           variant="secondary"
-          onPress={() => void Linking.openURL('mailto:support@weyro.app')}
+          onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
       </ScrollView>
     </ScreenContainer>

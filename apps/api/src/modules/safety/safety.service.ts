@@ -19,7 +19,11 @@ export class SafetyService {
 
   // ── Reports ──────────────────────────────────────────────────────────────
 
-  async report(user: AuthUserPayload, dto: CreateReportDto) {
+  async report(user: AuthUserPayload, input: CreateReportDto) {
+    const dto =
+      input.targetType === 'THREAD'
+        ? { ...input, targetType: 'USER' as const, targetId: await this.otherParty(user, input.targetId) }
+        : input;
     await this.assertReportable(user, dto.targetType, dto.targetId);
     // One report per person per item; a repeat just returns the existing one.
     const report = await this.prisma.contentReport.upsert({

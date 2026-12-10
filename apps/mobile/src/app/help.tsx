@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -111,8 +112,9 @@ export default function HelpScreen() {
         </Section>
 
         <Text style={styles.note}>
-          Still stuck? Message your provider from the booking screen, or email
-          support@weyro.app.
+          Still stuck? Message your provider from the booking screen, or email{' '}
+          {SUPPORT_EMAIL}. To report a message or a person, press and hold the message or use the
+          menu in the chat.
         </Text>
       </ScrollView>
     </ScreenContainer>
