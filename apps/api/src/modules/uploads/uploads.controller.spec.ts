@@ -1,5 +1,6 @@
+import { ThrottlerException, ThrottlerStorageService } from '@nestjs/throttler';
 import { ForbiddenException } from '@nestjs/common';
-import { UploadsController } from './uploads.controller';
+import { PRESIGNS_PER_HOUR, UploadsController } from './uploads.controller';
 import { StorageService } from './interfaces/storage.interface';
 import { S3StorageService } from './services/s3-storage.service';
 import { presignedUrlQuerySchema } from './dto/presigned-url.dto';
@@ -32,6 +33,18 @@ describe('Uploads Module', () => {
   });
 
   describe('UploadsController', () => {
+    it('M15: refuses upload links past the hourly cap per user', async () => {
+      const storage = new ThrottlerStorageService();
+      const ctrl = new UploadsController(mockStorage, mockPrisma as any, storage);
+      mockStorage.getPresignedUploadUrl.mockResolvedValue({ uploadUrl: 'u', fileUrl: 'f', key: 'k', expiresInSeconds: 300 } as any);
+      const ask = (sub: string) =>
+        ctrl.getPresignedUrl({ sub } as any, { filename: 'a.jpg', contentType: 'image/jpeg', folder: 'damage-requests', fileSize: 1 } as any);
+      for (let i = 0; i < PRESIGNS_PER_HOUR; i++) await ask('user-1');
+      await expect(ask('user-1')).rejects.toBeInstanceOf(ThrottlerException);
+      await expect(ask('user-2')).resolves.toBeTruthy(); // per user
+      storage.onApplicationShutdown();
+    });
+
     it('serves a signed local photo that the web app (another origin) may display', async () => {
       const storage = {
         ...mockStorage,

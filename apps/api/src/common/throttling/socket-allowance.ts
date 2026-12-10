@@ -10,7 +10,17 @@ export async function socketAllowed(
   key: string,
   limitPerMinute: number,
 ): Promise<boolean> {
+  return withinLimit(storage, `socket:${key}`, limitPerMinute, 60_000);
+}
+
+/** A counter in the throttler storage: true while `key` has been used at most `limit` times in the window. */
+export async function withinLimit(
+  storage: ThrottlerStorage | undefined,
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<boolean> {
   if (!storage) return true;
-  const record = await storage.increment(`socket:${key}`, 60_000, limitPerMinute, 0, 'socket');
-  return record.totalHits <= limitPerMinute;
+  const record = await storage.increment(key, windowMs, limit, 0, 'custom');
+  return record.totalHits <= limit;
 }

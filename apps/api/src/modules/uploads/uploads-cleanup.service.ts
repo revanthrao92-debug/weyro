@@ -6,14 +6,15 @@ import { STORAGE_SERVICE, type StorageService } from './interfaces/storage.inter
 
 /** Uploads not finalised within this time are abandoned (the upload link itself lives 5 minutes). */
 export const ABANDONED_UPLOAD_MS = 24 * 60 * 60 * 1000;
-const BATCH = 200;
+// M15: 500 every 10 minutes (72,000 a day) keeps up with the presign limits; it was 200 an hour.
+const BATCH = 500;
 
 /**
  * Deletes raw uploads. Every presigned key is recorded in `pending_uploads`. A raw key is never
  * referenced: finalize stores the cleaned copy under its own key and deletes the raw one. What can
  * remain at a raw key is an abandoned upload, or a file re-sent with the still-valid link after
  * finalize, and both hold the original photo with its GPS/EXIF data. So once a row is older than a
- * day, this job deletes the object and the row. One replica at a time (advisory lock). Runs hourly.
+ * day, this job deletes the object and the row. One replica at a time (advisory lock). Runs every 10 minutes.
  */
 @Injectable()
 export class UploadsCleanupService {
@@ -25,7 +26,7 @@ export class UploadsCleanupService {
     @Inject(STORAGE_SERVICE) private readonly storage: StorageService,
   ) {}
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_10_MINUTES)
   async cleanupUnfinalized(now = new Date()): Promise<number> {
     if (!(await this.advisoryLock.tryLock('uploads-cleanup'))) return 0;
     let removed = 0;

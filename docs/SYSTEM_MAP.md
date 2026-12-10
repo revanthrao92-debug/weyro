@@ -149,12 +149,13 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
 - **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
   strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
-  presigned key is recorded in `pending_uploads`; the hourly cleanup deletes the raw object a day
+  presigned key is recorded in `pending_uploads`; the cleanup (every 10 min, 500 at a time) deletes the raw object a day
   later (abandoned uploads, or a raw file re-sent with a still-valid link). The
   database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
   Finalize shrinks images to at most 2048 px (JPEG decodes already shrunk), refuses > 50 Mpx, and
-  decodes at most 2 images at a time per API task (H7, 2026-12-10).
+  decodes at most 2 images at a time per API task (H7, 2026-12-10). Upload links: 20/min and 120/hour
+  per user (M15).
 - **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
   counters fall back to the task's memory instead of failing the request (H3,
   `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 600 requests a minute per
