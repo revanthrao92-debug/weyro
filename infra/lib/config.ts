@@ -38,6 +38,11 @@ export interface EnvConfig {
    * (APP_ENV=staging). Lets staging run before MSG91/Razorpay are set up. Never on production.
    */
   testMode: boolean;
+  /**
+   * M18: AWS WAF on the CloudFront distribution (managed rules, per-IP and auth rate limits).
+   * About $10/month, so production only.
+   */
+  waf: boolean;
 }
 
 /**
@@ -61,6 +66,7 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     corsOrigins: [],
     logRetentionDays: 14,
     testMode: true,
+    waf: false,
   },
   production: {
     name: 'production',
@@ -77,5 +83,6 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     corsOrigins: [],
     logRetentionDays: 30,
     testMode: false, // never: production always uses real SMS and Razorpay
+    waf: true,
   },
 };

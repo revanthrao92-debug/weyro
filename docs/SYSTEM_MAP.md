@@ -252,6 +252,12 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   test or wait for them. Railway config and `docker-compose.prod.yml` are removed from the code. The AWS
   production deploy needs `AWS_PRODUCTION_LIVE=true`. First deploy of each environment: run the deploy
   workflow with "Start the API" unticked, fill the provider keys, run it again ticked.
+- Edge and network (review M18/M19, 2026-12-10, not deployed yet): production gets AWS WAF on the
+  CloudFront distribution (per-IP 3000/5 min, auth routes 100/5 min, AWS IP-reputation, common and
+  known-bad-inputs sets; ~$10/month), created in us-east-1 by a custom resource (`infra/lib/cloudfront-waf.ts`)
+  because CloudFormation is blocked there; WAF logs redact Authorization/Cookie. Both environments log
+  CloudFront requests to a private bucket (90 days). No security group allows all outbound: the API
+  gets HTTPS, the database and Redis only.
 - Merging PR #9 into `main` is the user's decision, and only during the AWS switch-over (above).
 
 ## 7. Known open problems (fix in this order unless the user says otherwise)
