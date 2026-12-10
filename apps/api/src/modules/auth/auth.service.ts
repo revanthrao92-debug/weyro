@@ -25,6 +25,7 @@ import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 import { maskPhone } from './sms.gateway';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../common/auth/totp';
+import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 
 /**
  * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
@@ -82,6 +83,7 @@ export class AuthService {
     @Optional()
     @Inject(REDIS_CLIENT)
     private readonly redis?: Redis,
+    @Optional() private readonly revocation?: SessionRevocationService,
   ) {
     this.smsGateway = buildSmsGateway();
     // Fail fast when a real provider is selected without its credentials.
@@ -272,7 +274,7 @@ export class AuthService {
 
     // H1: a password can only authenticate an account whose phone was proven
     // via OTP. Legacy unverified rows must sign in with an OTP first.
-    if (!user || !isPasswordValid || !user.isActive || !user.phoneVerified) {
+    if (!user || !isPasswordValid || !user.isActive || user.deletedAt || !user.phoneVerified) {
       const failures = await this.recordLoginFailure(lockKey);
       this.logger.warn(
         `${LOGIN_FAILED_MARKER}: ${maskIdentifier(identifier)} from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`,
@@ -358,7 +360,7 @@ export class AuthService {
       },
     });
 
-    if (!storedToken || !storedToken.user.isActive) {
+    if (!storedToken || !storedToken.user.isActive || storedToken.user.deletedAt) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
@@ -371,14 +373,18 @@ export class AuthService {
         where: { id: storedToken.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      if (claimed.count === 0) {
-        throw new UnauthorizedException(
-          'Refresh token was already rotated. Please sign in again.',
-        );
-      }
+      if (claimed.count === 0) return null;
 
       return await this.generateTokenPair(storedToken.user, tx, storedToken.familyId);
     });
+    if (!newTokens) {
+      // M4: two clients refreshed the same token at once. The app refreshes single-flight, so the
+      // other one is a copy of the token: end the whole login (winner included), like reuse below.
+      const familyId = storedToken.familyId ?? storedToken.id;
+      await this.prisma.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      this.logger.warn(`Concurrent refresh of one token (family=${familyId.slice(0, 8)}) — family revoked`);
+      throw new UnauthorizedException('This login was used from two places at once and has been ended. Please sign in again.');
+    }
 
     return {
       user: this.sanitizeUser(storedToken.user),
@@ -1041,6 +1047,8 @@ export class AuthService {
         data: { revokedAt: new Date() },
       }),
     ]);
+    // M3: ...including access tokens already issued (they'd otherwise live up to 15 more minutes).
+    await this.revocation?.revokeUser(user.id);
 
     return { status: 'reset', phone };
   }

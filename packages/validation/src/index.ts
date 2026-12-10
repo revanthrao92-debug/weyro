@@ -327,7 +327,12 @@ export const CreateReviewSchema = z
 export const ReleasePaymentSchema = z
   .object({
     bookingId: z.string().uuid(),
-    payoutReference: z.string().min(1).max(255),
+    // M10: a real bank transfer reference: UTR / IMPS / UPI ref (12-22 letters and digits), or a
+    // Razorpay payout id (pout_...). Free text like "done" or "paid" is refused.
+    payoutReference: z
+      .string()
+      .trim()
+      .regex(/^(?:[A-Za-z0-9]{12,22}|pout_[A-Za-z0-9]{10,20})$/, 'Enter the bank UTR / UPI reference or Razorpay payout id'),
     notes: z.string().max(1000).optional(),
   })
   .strict();

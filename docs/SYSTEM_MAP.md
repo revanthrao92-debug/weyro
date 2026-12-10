@@ -170,7 +170,9 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
   once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
   re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
-  and reuse detection. The app logs out only on a 401/403 from the server, never on a network error.
+  and reuse detection; two clients refreshing one token at once end the whole login (M4). A password
+  reset revokes access tokens too (M3). Soft-deleted accounts can't log in or refresh (M6).
+  Payout release needs a real transfer reference (UTR/UPI 12-22 chars or pout_…), never reused (M10). The app logs out only on a 401/403 from the server, never on a network error.
 - **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
   authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). First admin login returns 401
   `TOTP_SETUP_REQUIRED` with `details.totpSecret` / `otpauthUrl`; the account is enrolled when the
