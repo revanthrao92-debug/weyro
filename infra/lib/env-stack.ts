@@ -1,4 +1,5 @@
 import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
@@ -221,8 +222,18 @@ export class WeyroEnvStack extends Stack {
     const waf = config.waf
       ? new CloudFrontWaf(this, 'Waf', { name: `${prefix}-api`, logRetentionDays: config.logRetentionDays })
       : undefined;
+    // Custom address (api.weyro.in): the certificate must live in us-east-1, so it is referenced by ARN.
+    const customDomain =
+      config.domainName && config.certificateArn
+        ? {
+            domainNames: [config.domainName],
+            certificate: acm.Certificate.fromCertificateArn(this, 'ApiCertificate', config.certificateArn),
+            minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+          }
+        : {};
     const distribution = new cloudfront.Distribution(this, 'Cdn', {
       comment: `${prefix} API`,
+      ...customDomain,
       webAclId: waf?.webAclArn,
       enableLogging: true,
       logBucket: cdnLogs,
@@ -240,7 +251,9 @@ export class WeyroEnvStack extends Stack {
         originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
       },
     });
-    const publicUrl = `https://${distribution.distributionDomainName}`;
+    const publicUrl = config.domainName && config.certificateArn
+      ? `https://${config.domainName}`
+      : `https://${distribution.distributionDomainName}`;
 
     // Only CloudFront's VPC-origin security group may reach the load balancer. Its id isn't
     // exposed by CloudFormation, so it's read once the distribution exists.
@@ -408,6 +421,10 @@ export class WeyroEnvStack extends Stack {
       alarmDescription: 'Database has less than 2 GB free',
     }).addAlarmAction(new cwActions.SnsAction(topic));
 
+    new CfnOutput(this, 'CloudFrontDomain', {
+      value: distribution.distributionDomainName,
+      description: 'Cloudflare: CNAME the API address to this, proxy off (DNS only)',
+    });
     new CfnOutput(this, 'ApiUrl', { value: `${publicUrl}/api/v1`, description: 'EXPO_PUBLIC_API_URL for this environment' });
     new CfnOutput(this, 'FilesBucket', { value: bucket.bucketName });
     new CfnOutput(this, 'ProvidersSecret', { value: providers.secretName, description: 'Fill in Razorpay, MSG91 and Sentry keys here' });

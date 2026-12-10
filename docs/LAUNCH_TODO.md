@@ -20,17 +20,17 @@ accounts), **Together** (submission). Background on why each item matters is at 
 ## 2. Business and accounts (You), start the slow ones first
 - [ ] Register the company (Pvt Ltd, or OPC if alone), ~2-3 weeks
 - [ ] D-U-N-S number for the company (free, ~1-2 weeks, needs the company)
-- [ ] Buy the domain `weyro.in`
+- [x] Buy the domain `weyro.in` (GoDaddy, DNS on Cloudflare, website + policy pages live)
 - [ ] Google Play Console account as an **organisation** (avoids 12 testers x 14 days)
   - [ ] If personal instead: start the closed test early with 20-30 real testers and ship 2-3 updates during it
 - [ ] Apple Developer account as a company (check whether team 7M3T6D8QX7 is personal or company)
 - [ ] MSG91 account + DLT registration of the login SMS template (days to weeks)
 - [ ] Razorpay live account (KYC). Needs website pages: Privacy, Terms, Refund, Contact
-- [ ] AWS Support case for CloudFront account verification (blocks the staging server)
+- [ ] AWS Support case for CloudFront account verification (opened 2026-12-11; blocks the API)
 - [ ] Decide: fee per booking, payout timing, refund/dispute rule (needed for Terms and for the partner pitch)
 
 ## 3. Server live (Together; costs money, needs your go each time)
-- [ ] Domain DNS + HTTPS certificate -> `api.weyro.in`
+- [ ] Domain DNS + HTTPS certificate -> `api.weyro.in` (certificate requested 2026-12-11, infra uses it; after deploy: CNAME in Cloudflare, DNS only)
 - [ ] Staging on AWS, full flow tested on real phones
 - [ ] Production on AWS (database backup copy in a second zone, monitoring on)
 - [ ] Load test on staging

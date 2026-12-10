@@ -110,6 +110,22 @@ describe('edge protection and network (review M18, M19)', () => {
     staging.resourceCountIs('Custom::CloudFrontWebAcl', 0);
   });
 
+  it.each([
+    ['staging', staging, 'api-staging.weyro.in'],
+    ['production', production, 'api.weyro.in'],
+  ])('%s: the API answers on its own weyro.in address with the us-east-1 certificate, TLS 1.2+ only', (_name, t, domain) => {
+    t.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({
+        Aliases: [domain],
+        ViewerCertificate: Match.objectLike({
+          AcmCertificateArn: Match.stringLikeRegexp('^arn:aws:acm:us-east-1:'),
+          MinimumProtocolVersion: 'TLSv1.2_2021',
+          SslSupportMethod: 'sni-only',
+        }),
+      }),
+    });
+  });
+
   it('the WAF rules rate-limit per IP and on auth routes, and run the AWS managed sets', () => {
     const names = WAF_RULES.map((r) => r.Name);
     expect(names).toEqual([

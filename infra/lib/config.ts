@@ -43,7 +43,16 @@ export interface EnvConfig {
    * About $10/month, so production only.
    */
   waf: boolean;
+  /**
+   * The API's public address (CNAME in Cloudflare → the CloudFront domain, "DNS only"). Needs
+   * `certificateArn`: an ACM certificate in us-east-1 (CloudFront only takes those) covering it.
+   */
+  domainName?: string;
+  certificateArn?: string;
 }
+
+/** One DNS-validated certificate for both API addresses (requested 2026-12-11, validated in Cloudflare). */
+const API_CERTIFICATE_ARN = 'arn:aws:acm:us-east-1:334470936643:certificate/574a2254-f71e-47ed-8f6e-18e812448852';
 
 /**
  * Both environments run in production mode with the real services (Razorpay, MSG91): the API
@@ -67,6 +76,8 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     logRetentionDays: 14,
     testMode: true,
     waf: false,
+    domainName: 'api-staging.weyro.in',
+    certificateArn: API_CERTIFICATE_ARN,
   },
   production: {
     name: 'production',
@@ -84,5 +95,7 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     logRetentionDays: 30,
     testMode: false, // never: production always uses real SMS and Razorpay
     waf: true,
+    domainName: 'api.weyro.in',
+    certificateArn: API_CERTIFICATE_ARN,
   },
 };
