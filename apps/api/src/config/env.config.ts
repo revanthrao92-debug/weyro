@@ -75,6 +75,8 @@ export const envSchema = z.object({
   // Code sends per client IP per hour (all phones together): one IP could otherwise use up the
   // global cap alone. Mobile carriers share IPs (CGNAT); raise this if real users hit it.
   OTP_IP_HOURLY_CAP: z.coerce.number().int().min(1).default(5),
+  // H4: requests per minute from one IP before authentication (IpFloodGuard). Generous: carrier NAT.
+  IP_FLOOD_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   // MSG91 OTP API with a DLT-registered template (C1). The OTP code is passed
   // to the template as its variable.
   MSG91_AUTH_KEY: z.string().optional(),
