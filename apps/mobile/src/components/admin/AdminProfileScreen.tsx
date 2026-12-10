@@ -3,7 +3,7 @@ import { LEGAL_URLS, SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Bell, ChevronRight, Flag, FileText, LifeBuoy, LogOut, ShieldCheck } from 'lucide-react-native';
-import { AppearancePicker, PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
+import { PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 
@@ -60,9 +60,6 @@ export function AdminProfileScreen() {
         <Text style={styles.hint}>
           You can approve providers, refund payments and see all platform activity. Keep this account to yourself.
         </Text>
-
-        <SectionHead title="Settings" />
-        <AppearancePicker />
 
         <SectionHead title="More" />
         <Action icon={<Flag size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Reports" detail="Reported messages, reviews and people" onPress={() => router.push('/admin-reports')} />

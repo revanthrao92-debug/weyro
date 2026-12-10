@@ -1,14 +1,10 @@
 import { parseThemePreference, resolveColorScheme } from '../src/theme/preference';
 
 describe('appearance preference', () => {
-  it('keeps an explicit Light or Dark choice', () => {
-    expect(parseThemePreference('light')).toBe('light');
-    expect(parseThemePreference('dark')).toBe('dark');
+  it('is light only: every saved value (light, dark, old "system", none) resolves to light', () => {
+    for (const saved of ['light', 'dark', 'system', null, undefined]) {
+      expect(parseThemePreference(saved)).toBe('light');
+    }
     expect(resolveColorScheme('light')).toBe('light');
-  });
-
-  it('falls back to dark when nothing is saved or an old "system" value is saved', () => {
-    expect(parseThemePreference(null)).toBe('dark');
-    expect(parseThemePreference('system')).toBe('dark');
   });
 });

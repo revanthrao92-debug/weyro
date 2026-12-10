@@ -5,7 +5,6 @@ import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BarChart3, Bell, ChevronRight, FileCheck2, FileText, LifeBuoy, LogOut, ShieldCheck, UserX, MessageCircle, Trash2, Star } from 'lucide-react-native';
 import {
-  AppearancePicker,
   ErrorState,
   PageHeader,
   PressableScale,
@@ -167,9 +166,6 @@ export function ProviderProfileScreen() {
         {equipment ? <Row label="Equipment" value={equipment} /> : null}
         <Row label="Email" value={profile.email ?? user?.email ?? 'Not given'} last />
         <Text style={styles.hint}>To change these, contact support.</Text>
-
-        <SectionHead title="Settings" />
-        <AppearancePicker />
 
         <SectionHead title="More" />
         <Action

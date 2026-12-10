@@ -246,6 +246,11 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - Customers pay right after accepting a quote; work can't start before payment is captured.
 - Payment UI is a hosted Razorpay page, not the native SDK.
 - Maps: Mapbox now, Google Maps before launch. All map code goes through `apps/mobile/src/maps`.
+- **Light interface only, Weyro orange accent** (user, 2026-12-10). `readThemePreference` always
+  returns light; the Appearance picker is gone (dark palette kept in `theme/colors.ts`, unused).
+  Accent `#C2410C` for text/links/selection (AA on white; brand `#FF5A1F` is too faint for small
+  text); main buttons are brand `#FF5A1F` with a dark label, as on the website. The login form sits
+  on the dark photo and uses on-photo colours (white text, bright orange links). Splash is white.
 - UI: open "lined rows" style, no rounded boxes; status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject

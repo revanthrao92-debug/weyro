@@ -24,7 +24,6 @@ import { FEATURES } from '@/config/features';
 import * as WebBrowser from 'expo-web-browser';
 import { LEGAL_URLS } from '@/config/contact';
 import {
-  AppearancePicker,
   ScreenContainer,
   ListItem,
   PressableScale,
@@ -195,7 +194,6 @@ export default function ProfileScreen() {
         </View>
 
         <SectionHead title="Settings" />
-        <AppearancePicker />
         <View style={styles.list}>
           <ListItem
             bare

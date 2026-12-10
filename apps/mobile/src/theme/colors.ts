@@ -114,25 +114,26 @@ const lightPalette = {
   textSecondary: '#3F474C',
   textMuted: '#5B6368', // AA on canvas and surface
 
-  // Sign green — actions, selection, active navigation
-  accent: '#0E5A43',
-  accentPressed: '#0A4634',
-  accentSoftBg: 'rgba(14, 90, 67, 0.10)',
+  // Weyro orange. Deeper shade for text, links, selection and icons: brand #FF5A1F on white is
+  // ~3:1, too faint for small text; #C2410C is ~5:1 (AA). White text on it is also AA.
+  accent: '#C2410C',
+  accentPressed: '#9A3412',
+  accentSoftBg: 'rgba(255, 90, 31, 0.10)',
   onAccent: '#FFFFFF',
 
   // Legacy aliases — resolve to the accent
-  teal: '#0E5A43',
-  tealPressed: '#0A4634',
-  tealSoftBg: 'rgba(14, 90, 67, 0.10)',
+  teal: '#C2410C',
+  tealPressed: '#9A3412',
+  tealSoftBg: 'rgba(255, 90, 31, 0.10)',
 
   // Reflective yellow — SOS / urgent only
   sos: '#F2C230',
   onSos: '#1F2427',
   sosSoftBg: 'rgba(242, 194, 48, 0.28)',
   sosIcon: '#1F2427', // yellow on white is too faint for an icon
-  // Main button: sign green in light, matching Home
-  primaryButton: '#0E5A43',
-  onPrimaryButton: '#FFFFFF',
+  // Main button: brand orange with a dark label, as on the website (ink on #FF5A1F is AA)
+  primaryButton: '#FF5A1F',
+  onPrimaryButton: '#111315',
 
   // Functional only — destructive / error
   danger: '#B42318',

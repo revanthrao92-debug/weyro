@@ -162,7 +162,7 @@ export default function LoginScreen() {
                     >
                       <Icon
                         size={15}
-                        color={selected ? palette.accent : palette.textMuted}
+                        color={selected ? ON_PHOTO_ACCENT : palette.textMuted}
                         strokeWidth={1.8}
                       />
                       <Text
@@ -352,11 +352,16 @@ export default function LoginScreen() {
   );
 }
 
+// The whole form sits on the dark photo shade, so its text uses on-photo colours in the light theme:
+// brand orange reads well on the dark shade (~6:1) where the page's deeper orange would not.
+const ON_PHOTO_ACCENT = '#FF5A1F';
+const ON_PHOTO_DANGER = '#FF8A80';
+
 const styles = StyleSheet.create({
   totpSetup: { gap: spacing.xs, marginBottom: spacing.sm },
-  totpText: { ...typography.caption, color: palette.textSecondary },
-  totpKey: { fontFamily: fontFamilyMono, fontSize: 15, letterSpacing: 1, color: palette.textPrimary },
-  totpLink: { ...typography.caption, color: palette.accent, textDecorationLine: 'underline' },
+  totpText: { ...typography.caption, color: palette.onPhotoMuted },
+  totpKey: { fontFamily: fontFamilyMono, fontSize: 15, letterSpacing: 1, color: palette.onPhoto },
+  totpLink: { ...typography.caption, color: ON_PHOTO_ACCENT, textDecorationLine: 'underline' },
   container: {
     flex: 1,
     backgroundColor: palette.canvas,
@@ -421,12 +426,12 @@ const styles = StyleSheet.create({
   formTitle: {
     fontFamily: displayFamily,
     fontSize: 18,
-    color: palette.textPrimary,
+    color: palette.onPhoto,
   },
   field: { marginTop: spacing.md },
   label: {
     ...typography.label,
-    color: palette.textSecondary,
+    color: palette.onPhotoMuted,
     marginBottom: 6,
   },
   roleSection: { marginTop: spacing.md },
@@ -445,9 +450,10 @@ const styles = StyleSheet.create({
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
   },
+  // Solid so the photo can't show through; bright orange reads on the dark shade.
   roleTabSelected: {
-    borderColor: palette.accent,
-    backgroundColor: palette.accentSoftBg,
+    borderColor: ON_PHOTO_ACCENT,
+    backgroundColor: 'rgba(17, 19, 21, 0.92)',
   },
   roleText: {
     ...typography.label,
@@ -455,7 +461,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
   },
-  roleTextSelected: { color: palette.accent },
+  roleTextSelected: { color: ON_PHOTO_ACCENT, fontWeight: '700' },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -484,10 +490,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     marginBottom: spacing.md,
   },
-  link: { ...typography.captionMedium, color: palette.accent },
+  link: { ...typography.captionMedium, color: ON_PHOTO_ACCENT },
   errorNote: {
     ...typography.caption,
-    color: palette.danger,
+    color: ON_PHOTO_DANGER,
     marginBottom: spacing.md,
   },
   loginBtn: {
@@ -517,5 +523,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.border,
   },
-  footerText: { ...typography.caption, color: palette.textMuted },
+  footerText: { ...typography.caption, color: palette.onPhotoMuted },
 });

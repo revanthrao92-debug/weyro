@@ -81,7 +81,7 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
         style={styles.cta}
       >
         <Text style={styles.ctaText}>{vehicle ? 'Get help with your car' : 'Add your car'}</Text>
-        <ArrowRight size={18} color={palette.onAccent} strokeWidth={2} />
+        <ArrowRight size={18} color={palette.onPrimaryButton} strokeWidth={2} />
       </PressableScale>
     </View>
   );
@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     minHeight: 52,
     borderRadius: radii.md,
-    backgroundColor: palette.accent,
+    backgroundColor: palette.primaryButton,
   },
-  ctaText: { ...typography.bodyMedium, color: palette.onAccent },
+  ctaText: { ...typography.bodyMedium, color: palette.onPrimaryButton },
 });

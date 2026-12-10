@@ -209,7 +209,7 @@ export default function MessagesThreadScreen() {
           scaleTo={0.92}
           style={[styles.send, (!text.trim() || sendMessage.isPending) && styles.sendDisabled]}
         >
-          <Send size={18} color={palette.onAccent} strokeWidth={2} />
+          <Send size={18} color={palette.onPrimaryButton} strokeWidth={2} />
         </PressableScale>
       </View>
     </KeyboardAvoidingView>
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: palette.accent,
+    backgroundColor: palette.primaryButton,
     alignItems: 'center',
     justifyContent: 'center',
   },

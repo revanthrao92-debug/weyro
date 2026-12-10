@@ -514,7 +514,7 @@ const styles = StyleSheet.create({
   signupBtn: {
     height: 54,
     borderRadius: radii.md,
-    backgroundColor: palette.accent,
+    backgroundColor: palette.primaryButton,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: spacing.xl,
@@ -523,7 +523,7 @@ const styles = StyleSheet.create({
   signupText: {
     fontFamily: displayFamily,
     fontSize: 17,
-    color: palette.onAccent,
+    color: palette.onPrimaryButton,
   },
   roleSelector: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   roleChip: { flex: 1, minWidth: 90 },

@@ -4,7 +4,6 @@ import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Bell, CalendarClock, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, UserX, MessageCircle, Trash2, Star, Wallet } from 'lucide-react-native';
 import {
-  AppearancePicker,
   ErrorState,
   PageHeader,
   PressableScale,
@@ -140,9 +139,6 @@ export function DriverProfileScreen() {
         <Row label="Email" value={me.email || user?.email || 'Not given'} />
         <Row label="Phone" value={me.phone || 'Not given'} last />
         <Text style={styles.hint}>To change these, contact support.</Text>
-
-        <SectionHead title="Settings" />
-        <AppearancePicker />
 
         <SectionHead title="More" />
         <Action
