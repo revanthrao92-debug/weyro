@@ -478,12 +478,13 @@ export class ProvidersService {
     dto: UpdateProviderProfileDto,
   ) {
     const id = this.providerId(user);
-    const updated = await this.prisma.providerProfile.update({
+    await this.prisma.providerProfile.update({
       where: { id },
       data: dto,
     });
     await this.cache.del(`provider:public:${id}`);
-    return updated;
+    // M7: same shape as GET /providers/me, never the raw row (auditor notes, KYC keys, verifiedBy).
+    return this.getMyProfile(user);
   }
 
   /**

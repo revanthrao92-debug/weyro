@@ -17,6 +17,7 @@ import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { ECR_REPOSITORY, type EnvConfig } from './config';
+import { CloudFrontWaf } from './cloudfront-waf';
 
 export interface EnvStackProps extends StackProps {
   config: EnvConfig;
@@ -66,11 +67,17 @@ export class WeyroEnvStack extends Stack {
       ],
     });
 
-    const albSg = new ec2.SecurityGroup(this, 'AlbSg', { vpc, description: 'Private load balancer', allowAllOutbound: true });
-    const apiSg = new ec2.SecurityGroup(this, 'ApiSg', { vpc, description: 'API tasks', allowAllOutbound: true });
+    // M19: nothing gets "all outbound". The API only needs HTTPS out (AWS APIs, ECR, Razorpay, MSG91,
+    // Expo push, Sentry), the database and Redis; DNS uses the VPC resolver, which security groups
+    // don't filter. Blocks reverse shells and odd-port exfiltration if the API is ever compromised.
+    const albSg = new ec2.SecurityGroup(this, 'AlbSg', { vpc, description: 'Private load balancer', allowAllOutbound: false });
+    const apiSg = new ec2.SecurityGroup(this, 'ApiSg', { vpc, description: 'API tasks', allowAllOutbound: false });
     const dbSg = new ec2.SecurityGroup(this, 'DbSg', { vpc, description: 'PostgreSQL', allowAllOutbound: false });
     apiSg.addIngressRule(albSg, ec2.Port.tcp(API_PORT), 'Only the load balancer reaches the API');
+    albSg.addEgressRule(apiSg, ec2.Port.tcp(API_PORT), 'Load balancer to the API (traffic and health checks)');
     dbSg.addIngressRule(apiSg, ec2.Port.tcp(5432), 'Only the API reaches the database');
+    apiSg.addEgressRule(dbSg, ec2.Port.tcp(5432), 'API to the database');
+    apiSg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS: AWS APIs, ECR, payment/SMS/push providers');
 
     // ── Database: PostgreSQL 16 + PostGIS 3.4 (same as local and CI). Password managed by RDS,
     // without characters that would need escaping in a connection URL.
@@ -107,6 +114,7 @@ export class WeyroEnvStack extends Stack {
     if (config.redis) {
       const redisSg = new ec2.SecurityGroup(this, 'RedisSg', { vpc, description: 'Valkey', allowAllOutbound: false });
       redisSg.addIngressRule(apiSg, ec2.Port.tcp(6379), 'Only the API reaches Redis');
+      apiSg.addEgressRule(redisSg, ec2.Port.tcp(6379), 'API to Redis');
       const subnets = new elasticache.CfnSubnetGroup(this, 'RedisSubnets', {
         description: 'Valkey private subnets',
         subnetIds: vpc.isolatedSubnets.map((s) => s.subnetId),
@@ -198,8 +206,27 @@ export class WeyroEnvStack extends Stack {
       securityGroup: albSg,
       idleTimeout: Duration.seconds(65),
     });
+    // M18: request logs for incident response (who called what, from where), 90 days.
+    const cdnLogs = new s3.Bucket(this, 'CdnLogs', {
+      bucketName: `${prefix}-cdn-logs-${this.account}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      // CloudFront standard logs are delivered with an object ACL.
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_PREFERRED,
+      removalPolicy: config.protectData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+      autoDeleteObjects: !config.protectData,
+      lifecycleRules: [{ id: 'expire-cdn-logs', expiration: Duration.days(90) }],
+    });
+    const waf = config.waf
+      ? new CloudFrontWaf(this, 'Waf', { name: `${prefix}-api`, logRetentionDays: config.logRetentionDays })
+      : undefined;
     const distribution = new cloudfront.Distribution(this, 'Cdn', {
       comment: `${prefix} API`,
+      webAclId: waf?.webAclArn,
+      enableLogging: true,
+      logBucket: cdnLogs,
+      logFilePrefix: 'cloudfront/',
       priceClass: cloudfront.PriceClass.PRICE_CLASS_200, // includes India edge locations
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       defaultBehavior: {
@@ -369,6 +396,8 @@ export class WeyroEnvStack extends Stack {
     };
     logAlarm('LoginFailures', 'LOGIN_FAILED', 100, '100+ failed logins in 5 minutes: possible password guessing');
     logAlarm('AdminLogin', 'ADMIN_LOGIN', 1, 'Someone signed in to the admin account');
+    // Store rule (Apple 1.2): reported content must be handled within 24 hours.
+    logAlarm('ContentReport', 'CONTENT_REPORT', 1, 'A user reported a message, review or person: review it in the admin Reports screen within 24 hours');
     alarm('ApiUnhealthy', targets.metrics.unhealthyHostCount({ period: Duration.minutes(5) }), 1, 'An API server is failing its health check', 2);
     alarm('DbCpu', db.metricCPUUtilization({ period: Duration.minutes(5) }), 80, 'Database CPU above 80% for 15 minutes', 3);
     new cloudwatch.Alarm(this, 'DbStorageLow', {

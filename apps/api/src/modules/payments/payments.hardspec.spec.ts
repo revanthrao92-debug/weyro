@@ -41,6 +41,8 @@ function makeService(remoteOverride: Partial<GatewayPaymentInfo> = {}) {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+      // M10: payout-reference reuse check; no other payment has it by default.
+      findFirst: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       create: jest.fn(),

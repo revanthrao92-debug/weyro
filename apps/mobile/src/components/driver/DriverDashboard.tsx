@@ -20,7 +20,7 @@ import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useDriverJobs, useDriverMe, useSetDriverOnline } from '@/hooks/useDriverGo';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
-import { titleize, verificationStatusTone } from '@/utils/format';
+import { titleize, verificationStatusTone, plural } from '@/utils/format';
 import { money } from './driverFormat';
 import { TripRequestCard, TripToDoCard } from './TripCards';
 
@@ -171,7 +171,7 @@ export function DriverDashboard() {
                     value: money(sales.summary.netSales),
                     meta: `${sales.summary.paidOrders} trip${sales.summary.paidOrders === 1 ? '' : 's'}. Drag along the line to see each day.`,
                   }}
-                  accessibilityLabel={`Earnings chart. Last 30 days ${money(sales.summary.netSales)} from ${sales.summary.paidOrders} trips.`}
+                  accessibilityLabel={`Earnings chart. Last 30 days ${money(sales.summary.netSales)} from ${plural(sales.summary.paidOrders, 'trip')}.`}
                 />
               ) : (
                 <Text style={styles.emptyLine}>Your earnings show here after your first trip.</Text>

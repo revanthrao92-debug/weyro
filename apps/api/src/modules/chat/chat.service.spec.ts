@@ -10,6 +10,8 @@ describe('ChatService', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // No blocks unless a test adds one.
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
       thread: {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
@@ -209,7 +211,7 @@ describe('ChatService', () => {
         expect.objectContaining({
           userId: 'user-p',
           title: 'New message from A B',
-          body: 'Hello provider!',
+          body: 'Open Weyro to read it.',
         }),
       );
     });

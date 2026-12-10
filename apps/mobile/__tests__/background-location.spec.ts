@@ -26,6 +26,16 @@ jest.mock('expo-secure-store', () => {
 
 jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
 
+// The in-app explanation (lib/location-disclosure) is tested on its own; here it passes straight through.
+jest.mock('../src/lib/location-disclosure', () => {
+  const L = jest.requireMock('expo-location');
+  return {
+    LOCATION_PURPOSE: { jobTracking: 'job' },
+    requestForegroundLocation: () => L.requestForegroundPermissionsAsync(),
+    requestBackgroundLocation: () => L.requestBackgroundPermissionsAsync(),
+  };
+});
+
 jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3 },
   requestForegroundPermissionsAsync: jest.fn(),

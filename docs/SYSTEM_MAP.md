@@ -149,24 +149,65 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
 - **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
   strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
-  presigned key is recorded in `pending_uploads`; the hourly cleanup deletes the raw object a day
+  presigned key is recorded in `pending_uploads`; the cleanup (every 10 min, 500 at a time) deletes the raw object a day
   later (abandoned uploads, or a raw file re-sent with a still-valid link). The
   database stores **keys, never URLs**; responses carry short-lived signed URLs (`MediaUrlService`).
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
-- **Login:** sign-up needs a phone OTP (`register` purpose). Password login only works for an
+  Finalize shrinks images to at most 2048 px (JPEG decodes already shrunk), refuses > 50 Mpx, and
+  decodes at most 2 images at a time per API task (H7, 2026-12-10). Upload links: 20/min and 120/hour
+  per user (M15).
+- **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
+  counters fall back to the task's memory instead of failing the request (H3,
+  `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 600 requests a minute per
+  IP whatever the outcome, so bad-token floods are counted too (H4); the per-user 100/min runs last.
+  The provider earnings report is limited to 20/min (H5) and the app reuses it for 60 s.
+- **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
+  2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
+  whether an account exists, with one message for email and phone (H9). Password login only works for an
   account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
-  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, global hourly cap) and attempt-capped
+  `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, and a global hourly cap counted separately
+  for registered numbers and new numbers, so random-number spam can't lock existing users out, H8) and attempt-capped
   atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
   deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
   once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
   re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
-  and reuse detection. The app logs out only on a 401/403 from the server, never on a network error.
+  and reuse detection; two clients refreshing one token at once end the whole login (M4). A password
+  reset revokes access tokens too (M3). Soft-deleted accounts can't log in or refresh (M6).
+  Payout release needs a real transfer reference (UTR/UPI 12-22 chars or pout_…), never reused (M10). The app logs out only on a 401/403 from the server, never on a network error.
+- **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
+  authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). First admin login returns 401
+  `TOTP_SETUP_REQUIRED` with `details.totpSecret` / `otpauthUrl`; the account is enrolled when the
+  first code is accepted, and the secret is never returned again. Codes can't be reused
+  (`totpLastStep` compare-and-set); wrong codes count as failed logins. `verify-otp` (SMS code) is
+  refused for ADMIN. No recovery codes yet: a lost phone means clearing `totpSecret` in the database.
+  The error filter forwards `code` and `details` on 4xx errors.
+- **Delete account (store requirement, user decision 2026-12-10):** `DELETE /auth/me`
+  (`AccountDeletionService`), a button on every profile screen. Refused (409, plain reason) while a
+  booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
+  delivered/cancelled, or a Driver Go trip is open. Otherwise, in one transaction: personal data is
+  erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
+  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications), open
+  requests are cancelled, pending quotes withdrawn, parts listings hidden. Bookings, payments,
+  orders and reviews stay for tax records with no person attached. Then sessions are revoked and
+  the user's uploaded files deleted. Admin accounts can't self-delete.
+
+- **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
+  one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
+  (by chat threadId or userId), `GET /blocks` (names only), `DELETE /blocks/:id`. A block, either way,
+  stops chat messages and new chats, stops quotes from that business to that customer, and hides the
+  conversation from the blocker. Admin: `GET /admin/reports`, `POST /admin/reports/:id/resolve`
+  (REMOVE_CONTENT: message text replaced with "Removed by Weyro", review set REMOVED and rating
+  recomputed; DISMISS). Settles every open report of the item; audit-logged. People: suspend instead.
 
 ### 4.7 Suspension (decided 2026-11-29)
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
 action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
 messages, starting/completing jobs, moving driver trips, shipping parts orders. New work was already
 blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer).
+While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
+orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
+shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
+(`isProviderSuspended`, `redactForSuspendedProvider`). A BOTH account's customer side is unchanged.
 Suspending also cuts live sessions and sockets (re-checked every 60 s), clears the public profile
 cache, and notifies each customer with open work once.
 
@@ -212,12 +253,19 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   cut-outs of the hero picture; Car service (oil can) and Towing (stickers painted out) = free
   Unsplash photos, subject lifted out; Driver Go = original drawing of a man in a T-shirt (theme accent colour) driving a car,
   seen from the front, right-hand drive (`DriverIllustration.tsx`). All six are listed in `components/home/customer/shared.ts` SERVICES.
-  Open issue: the hero picture still shows Toyota logos; replace before launch.
+  Toyota emblems/badges and wheel-cap logos were painted out of the hero picture and the Roadside tile
+  (2026-12-10, clone-stamp; originals in git history before that commit).
 - Suspension rule: §4.7.
 - Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"). Supabase is being removed
   entirely; don't plan, test or wait for it. The AWS
   production deploy needs `AWS_PRODUCTION_LIVE=true`. First deploy of each environment: run the deploy
   workflow with "Start the API" unticked, fill the provider keys, run it again ticked.
+- Edge and network (review M18/M19, 2026-12-10, not deployed yet): production gets AWS WAF on the
+  CloudFront distribution (per-IP 3000/5 min, auth routes 100/5 min, AWS IP-reputation, common and
+  known-bad-inputs sets; ~$10/month), created in us-east-1 by a custom resource (`infra/lib/cloudfront-waf.ts`)
+  because CloudFormation is blocked there; WAF logs redact Authorization/Cookie. Both environments log
+  CloudFront requests to a private bucket (90 days). No security group allows all outbound: the API
+  gets HTTPS, the database and Redis only.
 - Merging PR #9 into `main` is the user's decision.
 
 ## 7. Known open problems (fix in this order unless the user says otherwise)

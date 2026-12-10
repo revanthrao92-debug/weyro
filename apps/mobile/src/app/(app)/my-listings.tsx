@@ -6,7 +6,7 @@ import { Minus, MoreHorizontal, Package, Plus } from 'lucide-react-native';
 import { useMyParts, useDeleteSparePart, useUpdateSparePart, type SparePart } from '@/hooks/useParts';
 import { Button, Chip, EmptyState, PageHeader, PressableScale, ScreenContainer, Skeleton, StatusPill } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
-import { labelize, formatRupees as money } from '@/utils/format';
+import { labelize, formatRupees as money, plural } from '@/utils/format';
 import { notice } from '@/lib/confirm';
 
 const FILTERS = [
@@ -112,7 +112,7 @@ export default function MyListingsScreen() {
                   <Chip
                     key={f.key}
                     label={`${f.label} ${counts[f.key]}`}
-                    accessibilityLabel={`${f.label}, ${counts[f.key]} listings`}
+                    accessibilityLabel={`${f.label}, ${plural(counts[f.key], 'listing')}`}
                     selected={filter === f.key}
                     onPress={() => setFilter(f.key)}
                   />

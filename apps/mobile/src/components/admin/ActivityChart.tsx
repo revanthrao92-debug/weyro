@@ -1,3 +1,4 @@
+import { plural } from '@/utils/format';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
@@ -44,7 +45,7 @@ export function ActivityChart({ days }: { days: Day[] }) {
     ? {
         label: dayName(shown.date, 'long'),
         value: `${total(shown)} event${total(shown) === 1 ? '' : 's'}`,
-        meta: `${shown.requests} requests, ${shown.quotations} quotes, ${shown.bookings} jobs, ${shown.sparePartOrders} parts orders`,
+        meta: `${plural(shown.requests, 'request')}, ${plural(shown.quotations, 'quote')}, ${plural(shown.bookings, 'job')}, ${plural(shown.sparePartOrders, 'parts order')}`,
       }
     : { label: 'Last 7 days', value: `${week} event${week === 1 ? '' : 's'}`, meta: 'Touch a day to see what happened' };
 

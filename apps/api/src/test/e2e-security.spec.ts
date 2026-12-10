@@ -123,6 +123,26 @@ describe('Security foundations (Postgres)', () => {
     await prisma.otpSend.deleteMany({ where: { phone } });
   });
 
+  it('H9: sign-up says nothing about existing accounts until the phone is proven, then one message for both', async () => {
+    const existing = await register('h9', 'CUSTOMER');
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: existing.userId } });
+    const attempt = (phone: string, email: string, otpCode: string) =>
+      authService.register({ email, phone, otpCode, password, role: 'CUSTOMER', firstName: 'H', lastName: '9' } as never);
+
+    // Existing email, attacker's own phone, wrong code: refused for the code, not for the email.
+    const otherPhone = `+918${String(Date.now()).slice(-9)}`;
+    await seedRegisterOtp(prisma, otherPhone, '111111');
+    await expect(attempt(otherPhone, user.email!, '222222')).rejects.toMatchObject({ status: 400 });
+
+    // With a valid code: existing email and existing phone get the same answer.
+    const viaEmail = await attempt(otherPhone, user.email!, await seedRegisterOtp(prisma, otherPhone)).catch((e) => e);
+    const viaPhone = await attempt(user.phone, `h9-new-${suffix}@example.com`, await seedRegisterOtp(prisma, user.phone)).catch((e) => e);
+    expect(viaEmail.status).toBe(409);
+    expect(viaPhone.status).toBe(409);
+    expect(viaEmail.message).toBe(viaPhone.message);
+    await prisma.oTP.deleteMany({ where: { phone: { in: [otherPhone, user.phone] } } });
+  });
+
   it('rejects a forged JWT signature', async () => {
     const forged = await new JwtService().signAsync(
       { sub: 'attacker', role: 'ADMIN' },
@@ -320,7 +340,7 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
   const keys = (phone: string) => ({
     cooldown: `weyro:otp:send:cooldown:${phone}`,
     daily: `weyro:otp:send:daily:${phone}`,
-    global: `weyro:otp:send:global:${Math.floor(Date.now() / 3_600_000)}`,
+    global: `weyro:otp:send:global:new:${Math.floor(Date.now() / 3_600_000)}`,
   });
   const cleanup = async (phone: string) => {
     const k = keys(phone);
@@ -435,6 +455,24 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
       expect(await prisma.otpSend.count({ where: { phone } })).toBe(0);
     } finally {
       await cleanup(phone);
+    }
+  });
+
+  it('H8 (Redis): new numbers at their hourly cap do not lock out registered users', async () => {
+    const stranger = newPhone();
+    const member = newPhone();
+    const memberUser = await prisma.user.create({ data: { phone: member, passwordHash: '', phoneVerified: true } });
+    try {
+      await redis.set(keys(stranger).global, String(env.OTP_GLOBAL_HOURLY_CAP), 'EX', 3660);
+      expect((await http().post(`${API}/auth/send-otp`).send({ phone: stranger, purpose: 'login' })).status).toBe(503);
+      const res = await http().post(`${API}/auth/send-otp`).send({ phone: member, purpose: 'login' });
+      expect(res.status).toBe(201);
+      expect(await prisma.otpSend.findFirst({ where: { phone: member } })).toMatchObject({ knownUser: true });
+    } finally {
+      await cleanup(stranger);
+      await cleanup(member);
+      await redis.del(`weyro:otp:send:global:known:${Math.floor(Date.now() / 3_600_000)}`);
+      await prisma.user.delete({ where: { id: memberUser.id } }).catch(() => undefined);
     }
   });
 });

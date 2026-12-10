@@ -16,7 +16,7 @@ import {
   PressableScale,
 } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
-import { titleize as labelize } from '@/utils/format';
+import { titleize as labelize, plural } from '@/utils/format';
 import { timeLeft } from '@/utils/quotes';
 
 export default function ProviderRequestsScreen() {
@@ -149,7 +149,7 @@ function RequestCard({
       <PressableScale
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Open request: ${item.title}. ${where}. ${count === 0 ? 'No quotes yet' : `${count} quotes so far`}`}
+        accessibilityLabel={`Open request: ${item.title}. ${where}. ${count === 0 ? 'No quotes yet' : `${plural(count, 'quote')} so far`}`}
         scaleTo={0.99}
       >
         <View style={styles.cardTop}>

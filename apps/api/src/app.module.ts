@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
+import { FailOpenThrottlerStorage } from './common/throttling/fail-open-throttler.storage';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
@@ -24,6 +25,8 @@ import { HealthModule } from './modules/health/health.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { requestThrottleTracker } from './common/guards/throttle-tracker';
+import { IpFloodGuard } from './common/guards/ip-flood.guard';
+import { SafetyModule } from './modules/safety/safety.module';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { MediaUrlInterceptor } from './common/interceptors/media-url.interceptor';
@@ -50,7 +53,15 @@ if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate li
                 getTracker: requestThrottleTracker,
               },
             ],
-            storage: new ThrottlerStorageRedisService(env.REDIS_URL),
+            // H3: fail fast (no offline queue, short timeouts) and fall back to memory on error.
+            storage: new FailOpenThrottlerStorage(
+              new ThrottlerStorageRedisService(env.REDIS_URL, {
+                enableOfflineQueue: false,
+                maxRetriesPerRequest: 1,
+                connectTimeout: 2_000,
+                commandTimeout: 500,
+              }),
+            ),
             skipIf: () => THROTTLE_OFF,
           }
         : {
@@ -82,6 +93,7 @@ if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate li
     ProvidersModule,
     DriverGoModule,
     AdminModule,
+    SafetyModule,
     TasksModule,
     HealthModule,
   ],
@@ -93,6 +105,11 @@ if (THROTTLE_OFF) console.warn('⚠️  THROTTLE_DISABLED=true: the HTTP rate li
     {
       provide: APP_PIPE,
       useClass: ZodValidationPipe,
+    },
+    {
+      // H4: first, so requests that fail authentication are counted too.
+      provide: APP_GUARD,
+      useClass: IpFloodGuard,
     },
     {
       provide: APP_GUARD,

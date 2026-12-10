@@ -611,6 +611,12 @@ export class DamageRequestsService {
       user.customerProfileId && found.customerId === user.customerProfileId;
     const isAdmin = user.role === "ADMIN";
 
+    // M22: every check below keys off a profile id. A caller with neither a matching customer
+    // profile nor a provider profile (e.g. a business account whose profile row is gone) gets nothing.
+    if (!isCustomerOwner && !isAdmin && !user.providerProfileId) {
+      throw new ForbiddenException("You can only access your own requests");
+    }
+
     // Check if provider has an accepted booking on this request
     const acceptedQuotationForProvider = found.quotations.find(
       (q) =>

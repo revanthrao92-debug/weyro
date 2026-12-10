@@ -10,8 +10,10 @@ import {
   Query,
   Req,
   Res,
+  Optional,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
+import { Throttle, ThrottlerException, ThrottlerStorage, getStorageToken } from '@nestjs/throttler';
+import { withinLimit } from '../../common/throttling/socket-allowance';
 import {
   STORAGE_SERVICE,
   StorageService,
@@ -37,11 +39,15 @@ const UPLOAD_FOLDERS = [
 ] as const;
 
 
+/** Upload links per user per hour: far above real use (a few car photos per request). */
+export const PRESIGNS_PER_HOUR = 120;
+
 @Controller('uploads')
 export class UploadsController {
   constructor(
     @Inject(STORAGE_SERVICE) private readonly storageService: StorageService,
     private readonly prisma: PrismaService,
+    @Optional() @Inject(getStorageToken()) private readonly throttleStorage?: ThrottlerStorage,
   ) {}
 
   @Throttle({ default: { limit: 20, ttl: 60000 } })
@@ -51,6 +57,10 @@ export class UploadsController {
     @Query(new ZodValidationPipe(presignedUrlQuerySchema))
     query: PresignedUrlQueryDto,
   ) {
+    // M15: 20/min alone allowed 28,800 upload links a day per user; each can leave a 10 MB raw file.
+    if (!(await withinLimit(this.throttleStorage, `presign:${user.sub}`, PRESIGNS_PER_HOUR, 3_600_000))) {
+      throw new ThrottlerException('Too many uploads in the last hour. Please try again later.');
+    }
     const presigned = await this.storageService.getPresignedUploadUrl({
       filename: query.filename,
       contentType: query.contentType,
@@ -58,7 +68,7 @@ export class UploadsController {
       fileSize: query.fileSize,
       ownerId: user.sub,
     });
-    // The raw key is deleted by the hourly cleanup a day later (see UploadsCleanupService).
+    // The raw key is deleted by the cleanup a day later (see UploadsCleanupService).
     await this.prisma.pendingUpload.create({ data: { key: presigned.key } });
     return presigned;
   }

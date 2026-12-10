@@ -3,6 +3,7 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { ENVIRONMENTS } from '../lib/config';
 import { WeyroEnvStack } from '../lib/env-stack';
 import { WeyroSharedStack } from '../lib/shared-stack';
+import { WAF_RULES } from '../lib/cloudfront-waf';
 
 const env = { account: '123456789012', region: 'ap-south-1' };
 const build = (name: 'staging' | 'production') =>
@@ -100,6 +101,57 @@ describe('safety of each environment', () => {
   });
 });
 
+describe('edge protection and network (review M18, M19)', () => {
+  it('production puts AWS WAF on the API distribution; staging does not (cost)', () => {
+    production.resourceCountIs('Custom::CloudFrontWebAcl', 1);
+    production.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({ WebACLId: Match.anyValue() }),
+    });
+    staging.resourceCountIs('Custom::CloudFrontWebAcl', 0);
+  });
+
+  it('the WAF rules rate-limit per IP and on auth routes, and run the AWS managed sets', () => {
+    const names = WAF_RULES.map((r) => r.Name);
+    expect(names).toEqual([
+      'rate-limit-per-ip',
+      'rate-limit-auth',
+      'AWSManagedRulesAmazonIpReputationList',
+      'AWSManagedRulesCommonRuleSet',
+      'AWSManagedRulesKnownBadInputsRuleSet',
+    ]);
+    expect(WAF_RULES.map((r) => r.Priority)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it.each([
+    ['staging', staging],
+    ['production', production],
+  ])('%s: CloudFront writes request logs to a private bucket kept 90 days', (_name, t) => {
+    t.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({ Logging: Match.objectLike({ Prefix: 'cloudfront/' }) }),
+    });
+    t.hasResourceProperties('AWS::S3::Bucket', {
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ Id: 'expire-cdn-logs', ExpirationInDays: 90 })]) },
+    });
+  });
+
+  it.each([
+    ['staging', staging],
+    ['production', production],
+  ])('%s: no security group allows all outbound traffic; the API only gets HTTPS, database and Redis', (_name, t) => {
+    const groups = Object.values(t.findResources('AWS::EC2::SecurityGroup')) as any[];
+    for (const g of groups) {
+      for (const rule of g.Properties.SecurityGroupEgress ?? []) {
+        // CDK's placeholder for "no outbound" is ICMP 252-86 to 255.255.255.255/32.
+        if (rule.CidrIp === '255.255.255.255/32') continue;
+        expect(rule.IpProtocol).not.toBe('-1');
+        if (rule.CidrIp === '0.0.0.0/0') expect([rule.FromPort, rule.ToPort]).toEqual([443, 443]);
+      }
+    }
+    const egress = Object.values(t.findResources('AWS::EC2::SecurityGroupEgress')) as any[];
+    expect(egress.every((e) => e.Properties.IpProtocol !== '-1')).toBe(true);
+  });
+});
+
 describe('first deploy and migrations', () => {
   it('runs the API by default, and runs 0 tasks when deployed with apiRunning=false (keys not filled yet)', () => {
     production.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 2 });
@@ -193,6 +245,10 @@ describe('capacity (docs/LOAD_TEST.md)', () => {
       t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmDescription: Match.stringLikeRegexp('failed logins'), Threshold: 100 });
       t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmDescription: Match.stringLikeRegexp('admin account'), Threshold: 1 });
     }
+  });
+
+  it('emails on every content report (Apple 1.2: act within 24 hours)', () => {
+    production.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('CONTENT_REPORT') });
   });
 
   it('emails when the API logs an OTP abuse alert', () => {

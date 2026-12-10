@@ -104,6 +104,7 @@ export class TrackingGateway
         Math.min(expiresAt - Date.now(), 2_147_483_647),
       );
       timer.unref?.();
+      client.data.expiryTimer = timer; // M12: cleared on disconnect
     } catch (err: any) {
       this.logger.warn(`Tracking socket unauthorized: ${err.message}`);
       client.disconnect();
@@ -111,6 +112,7 @@ export class TrackingGateway
   }
 
   handleDisconnect(client: Socket) {
+    clearTimeout(client.data?.expiryTimer);
     stopSocketSession(client);
     this.logger.debug(`Tracking socket disconnected: ${client.id}`);
   }

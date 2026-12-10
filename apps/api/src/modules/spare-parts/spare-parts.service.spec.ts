@@ -314,7 +314,7 @@ describe('SparePartsService order flow', () => {
     );
     expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
       where: { id: 'order-1', status: 'CANCELLED' },
-      data: { status: 'REFUNDED' },
+      data: { status: 'REFUNDED', refundedAt: expect.any(Date) },
     });
   });
 

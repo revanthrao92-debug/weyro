@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
+  Linking,
 } from 'react-native';
 import { Image } from 'expo-image';
 import {
@@ -20,6 +21,7 @@ import {
   Package,
   Wrench,
   Ellipsis,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'expo-router';
@@ -34,6 +36,7 @@ import {
 } from '@/theme';
 import { PressableScale } from '@/components/ui';
 import { type EntryRole } from '@/auth/entryRole';
+import { ApiError } from '@/services/api-client';
 
 /**
  * Login — full-bleed automotive artwork with a rigid work-order form sheet.
@@ -59,6 +62,9 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorNote, setErrorNote] = useState<string | null>(null);
+  // Admin accounts: the server asks for an authenticator code (and, the first time, sets it up).
+  const [totp, setTotp] = useState<{ setup?: { totpSecret: string; otpauthUrl: string } } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -69,19 +75,27 @@ export default function LoginScreen() {
   }, []);
 
   const canSubmit =
-    emailOrPhone.trim().length > 0 && password.length > 0 && !loading;
+    emailOrPhone.trim().length > 0 &&
+    password.length > 0 &&
+    (!totp || /^\d{6}$/.test(totpCode)) &&
+    !loading;
 
   async function handleLogin() {
     if (!canSubmit) return;
     setLoading(true);
     setErrorNote(null);
     try {
-      await login(emailOrPhone.trim(), password, role);
+      await login(emailOrPhone.trim(), password, role, totp ? totpCode : undefined);
       if (mounted.current) {
         router.replace('/(app)');
       }
     } catch (err: any) {
       if (mounted.current) {
+        const code = err instanceof ApiError ? err.body?.code : undefined;
+        if (typeof code === 'string' && code.startsWith('TOTP_')) {
+          setTotp((prev) => ({ setup: err.body?.details ?? prev?.setup }));
+          setTotpCode('');
+        }
         setErrorNote(err?.message || 'Invalid email/phone or password');
       }
     } finally {
@@ -126,7 +140,6 @@ export default function LoginScreen() {
           <View style={styles.form}>
             <View style={styles.formHead}>
               <Text style={styles.formTitle}>Log in</Text>
-              <Text style={styles.formMeta}>Member access</Text>
             </View>
 
             <View style={styles.roleSection}>
@@ -238,6 +251,51 @@ export default function LoginScreen() {
               </View>
             </View>
 
+            {totp ? (
+              <View style={styles.field}>
+                {totp.setup ? (
+                  <View style={styles.totpSetup}>
+                    <Text style={styles.totpText}>
+                      First admin sign-in: add Weyro Admin to an authenticator app (Google Authenticator,
+                      Microsoft Authenticator or Authy). Open it from the link below, or type this key in the app:
+                    </Text>
+                    <Text selectable style={styles.totpKey}>
+                      {totp.setup.totpSecret.replace(/(.{4})/g, '$1 ').trim()}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="link"
+                      accessibilityLabel="Open authenticator app"
+                      onPress={() => void Linking.openURL(totp.setup!.otpauthUrl).catch(() => undefined)}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.totpLink}>Open authenticator app</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                <Text style={styles.label}>Authenticator code</Text>
+                <View style={styles.inputShell}>
+                  <ShieldCheck size={16} color={palette.textMuted} strokeWidth={1.8} />
+                  <TextInput
+                    accessibilityLabel="Authenticator code"
+                    style={styles.input}
+                    placeholder="6-digit code"
+                    placeholderTextColor={palette.textMuted}
+                    value={totpCode}
+                    onChangeText={(value) => {
+                      setTotpCode(value.replace(/\D/g, '').slice(0, 6));
+                      setErrorNote(null);
+                    }}
+                    keyboardType="number-pad"
+                    textContentType="oneTimeCode"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    returnKeyType="go"
+                    onSubmitEditing={() => void handleLogin()}
+                  />
+                </View>
+              </View>
+            ) : null}
+
             <View style={styles.forgotRow}>
               <Pressable
                 accessibilityRole="link"
@@ -295,6 +353,10 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  totpSetup: { gap: spacing.xs, marginBottom: spacing.sm },
+  totpText: { ...typography.caption, color: palette.textSecondary },
+  totpKey: { fontFamily: fontFamilyMono, fontSize: 15, letterSpacing: 1, color: palette.textPrimary },
+  totpLink: { ...typography.caption, color: palette.accent, textDecorationLine: 'underline' },
   container: {
     flex: 1,
     backgroundColor: palette.canvas,
@@ -360,12 +422,6 @@ const styles = StyleSheet.create({
     fontFamily: displayFamily,
     fontSize: 18,
     color: palette.textPrimary,
-  },
-  formMeta: {
-    fontFamily: fontFamilyMono,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    color: palette.textMuted,
   },
   field: { marginTop: spacing.md },
   label: {

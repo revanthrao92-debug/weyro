@@ -8,9 +8,11 @@ import {
   Text,
   TextInput,
   View,
+  Alert,
+  Pressable,
 } from 'react-native';
-import { useLocalSearchParams, useIsFocused } from 'expo-router';
-import { Send } from 'lucide-react-native';
+import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
+import { Ellipsis, Send } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ScreenContainer,
@@ -34,7 +36,8 @@ import {
   useSendChatMessage,
   type ChatMessage,
 } from '@/hooks/useChatThreads';
-import { notice } from '@/lib/confirm';
+import { confirmAction, notice } from '@/lib/confirm';
+import { useBlockFromThread } from '@/hooks/useSafety';
 
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -50,6 +53,8 @@ export default function MessagesThreadScreen() {
   const sendMessage = useSendChatMessage(id);
   const markRead = useMarkThreadRead(id);
 
+  const router = useRouter();
+  const block = useBlockFromThread();
   const [text, setText] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const markedCount = useRef(0);
@@ -73,6 +78,35 @@ export default function MessagesThreadScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, messages.length]);
+
+  // Store rule (Apple 1.2): report and block are one tap away in every conversation.
+  const openMenu = () => {
+    Alert.alert(title, undefined, [
+      { text: `Report ${title}`, onPress: () => router.push({ pathname: '/report', params: { targetType: 'THREAD', targetId: id } }) },
+      { text: `Block ${title}`, style: 'destructive', onPress: () => void blockOther() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+  const blockOther = async () => {
+    const ok = await confirmAction(
+      `Block ${title}?`,
+      "They won't be able to message you or send you quotes, and this chat will be hidden. You can unblock them from Profile, Blocked people.",
+      'Block',
+    );
+    if (!ok) return;
+    try {
+      await block.mutateAsync(id);
+      router.back();
+    } catch (e: any) {
+      notice('Could not block', e?.message ?? 'Try again');
+    }
+  };
+  const reportMessage = (messageId: string) => {
+    Alert.alert('Report this message?', 'The Weyro team will review it within 24 hours.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Report', onPress: () => router.push({ pathname: '/report', params: { targetType: 'MESSAGE', targetId: messageId } }) },
+    ]);
+  };
 
   const submit = async () => {
     const content = text.trim();
@@ -101,7 +135,15 @@ export default function MessagesThreadScreen() {
               {title}
             </Text>
           </View>
-          <View style={styles.spacer} />
+          <PressableScale
+            onPress={openMenu}
+            accessibilityRole="button"
+            accessibilityLabel={`Report or block ${title}`}
+            hitSlop={10}
+            scaleTo={0.9}
+          >
+            <Ellipsis size={22} color={palette.textSecondary} strokeWidth={1.8} />
+          </PressableScale>
         </View>
 
         {isLoading ? (
@@ -132,10 +174,14 @@ export default function MessagesThreadScreen() {
                 (role !== 'PROVIDER' && item.senderRole === 'CUSTOMER');
               return (
                 <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
-                  <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+                  <Pressable
+                    onLongPress={mine ? undefined : () => reportMessage(item.id)}
+                    accessibilityHint={mine ? undefined : 'Press and hold to report this message'}
+                    style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}
+                  >
                     <Text style={styles.messageText}>{item.content}</Text>
                     <Text style={styles.time}>{time(item.createdAt)}</Text>
-                  </View>
+                  </Pressable>
                 </View>
               );
             }}

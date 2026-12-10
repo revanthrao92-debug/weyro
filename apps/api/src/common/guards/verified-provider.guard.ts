@@ -67,3 +67,19 @@ export async function assertProviderNotSuspended(
     throw new ForbiddenException(SUSPENDED_MESSAGE);
   }
 }
+
+/** H2: shown instead of customer details to a suspended business. */
+export const HIDDEN_WHILE_SUSPENDED = 'Hidden while your business is suspended';
+
+/** H2: a suspended business keeps its job list (to cancel and refund) but no customer details. */
+export async function isProviderSuspended(
+  prisma: Pick<PrismaService, 'providerProfile'>,
+  providerProfileId?: string | null,
+): Promise<boolean> {
+  if (!providerProfileId) return false;
+  const provider = await prisma.providerProfile.findUnique({
+    where: { id: providerProfileId },
+    select: { verificationStatus: true },
+  });
+  return provider?.verificationStatus === 'SUSPENDED';
+}

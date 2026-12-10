@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -112,7 +113,7 @@ export function DriverGoLandingScreen() {
         <PressableScale
           onPress={() =>
             void Linking.openURL(
-              'mailto:support@weyro.app?subject=Drive%20with%20Weyro',
+              `mailto:${SUPPORT_EMAIL}?subject=Drive%20with%20Weyro`,
             )
           }
           accessibilityRole="link"

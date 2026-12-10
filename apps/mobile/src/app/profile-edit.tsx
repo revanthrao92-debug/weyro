@@ -1,3 +1,4 @@
+import { formatPhone } from '@/utils/format';
 import { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -152,7 +153,7 @@ export default function CustomerProfileScreen() {
             <Input
               label="Phone"
               placeholder="+91 98765 43210"
-              value={user?.phone ?? ''}
+              value={formatPhone(user?.phone)}
               editable={false}
             />
           </View>

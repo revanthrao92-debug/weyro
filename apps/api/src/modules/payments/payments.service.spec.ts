@@ -782,7 +782,7 @@ describe('PaymentsService', () => {
       );
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: { id: 'spo-cancelled', status: 'CANCELLED' },
-        data: { status: 'REFUNDED' },
+        data: { status: 'REFUNDED', refundedAt: expect.any(Date) },
       });
     });
 

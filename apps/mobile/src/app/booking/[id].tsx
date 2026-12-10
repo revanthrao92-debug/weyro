@@ -6,7 +6,7 @@ import {
   ScrollView,
   StyleSheet,
 } from 'react-native';
-import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf } from '@/utils/format';
+import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
 import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
@@ -183,7 +183,7 @@ export default function BookingDetailScreen() {
                 <Text style={styles.specLabel}>Rating</Text>
                 <Text style={styles.specValue}>
                   ★ {Number(booking.provider.avgRating ?? 0).toFixed(1)}{' '}
-                  <Text style={styles.specMuted}>({booking.provider.totalReviews} reviews)</Text>
+                  <Text style={styles.specMuted}>({plural(booking.provider.totalReviews, 'review')})</Text>
                 </Text>
               </View>
               <View style={[styles.specRow, styles.divider]}>

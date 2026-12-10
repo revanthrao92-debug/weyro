@@ -17,6 +17,7 @@
     "staging": {
       "distribution": "internal",
       "env": {
+        "EXPO_PUBLIC_API_URL": "https://api-staging.weyro.in/api/v1",
         "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "staging"
       },
       "channel": "staging",
@@ -25,6 +26,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
+        "EXPO_PUBLIC_API_URL": "https://api-staging.weyro.in/api/v1",
         "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "preview"
       },
       "channel": "preview",
@@ -33,6 +35,7 @@
     "production": {
       "autoIncrement": true,
       "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.weyro.in/api/v1",
         "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "production"
       },
       "channel": "production",

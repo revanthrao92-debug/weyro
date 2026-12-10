@@ -1,3 +1,4 @@
+import { FEATURES } from '@/config/features';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
@@ -183,10 +184,12 @@ export default function ProviderDashboard() {
           </View>
         )}
 
-        {/* Sponsored slot */}
-        <View style={styles.adSlot}>
-          <AdBanner placement="home-section" />
-        </View>
+        {/* Sponsored slot (off until real ads exist) */}
+        {FEATURES.ads ? (
+          <View style={styles.adSlot}>
+            <AdBanner placement="home-section" />
+          </View>
+        ) : null}
 
         {/* Recent quotes */}
         <View style={styles.sectionHeader}>

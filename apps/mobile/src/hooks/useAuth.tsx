@@ -16,14 +16,14 @@ import {
 } from '@/auth/entryRole';
 import { tokenStorage } from '@/services/token-storage';
 import { stopJobLocationUpdates } from '@/services/background-location';
-import { clearOfflineQueue } from '@/services/offline-queue';
+import { clearOfflineQueue, setQueueOwner } from '@/services/offline-queue';
 import {
   UserRole,
   User,
   CustomerProfile,
   ProviderProfile,
 } from '@weyro/api-contracts';
-import { notice } from '@/lib/confirm';
+import { confirmAction, notice } from '@/lib/confirm';
 
 type AuthUser = User & {
   customerProfile?: CustomerProfile | null;
@@ -41,11 +41,14 @@ interface AuthContextType {
     emailOrPhone: string,
     password: string,
     expectedRole?: EntryRole,
+    totpCode?: string,
   ) => Promise<AuthUser>;
   register: (data: RegisterData) => Promise<void>;
   verifyOtp: (phone: string, code: string, purpose?: string) => Promise<void>;
   resetPassword: (phone: string, code: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Asks first; returns true once the account is deleted and the user signed out. */
+  deleteAccount: () => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -161,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       emailOrPhone: string,
       password: string,
       expectedRole?: EntryRole,
+      totpCode?: string,
     ) => {
       const res = await apiClient<{
         accessToken: string;
@@ -168,7 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user: AuthUser;
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ emailOrPhone, password }),
+        body: JSON.stringify({ emailOrPhone, password, ...(totpCode ? { totpCode } : {}) }),
       });
 
       // Validate the selected interface before storing tokens or setting the
@@ -239,6 +243,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const clearLocalSession = useCallback(async () => {
+    // M8: never keep reporting a provider's location after they sign out.
+    await stopJobLocationUpdates();
+    await tokenStorage.clearAll();
+    await clearOfflineQueue();
+    setAccessToken(null);
+    setUser(null);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       const refreshToken = await tokenStorage.getRefreshToken();
@@ -257,14 +270,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore logout errors — always clear local state
     } finally {
-      // M8: never keep reporting a provider's location after they sign out.
-      await stopJobLocationUpdates();
-      await tokenStorage.clearAll();
-      await clearOfflineQueue();
-      setAccessToken(null);
-      setUser(null);
+      await clearLocalSession();
     }
-  }, []);
+  }, [clearLocalSession]);
+
+  const deleteAccount = useCallback(async () => {
+    const ok = await confirmAction(
+      'Delete your account?',
+      'Your name, phone number, email, cars, addresses and photos will be erased. Records of past jobs and payments are kept without your name, as the law requires. This cannot be undone.',
+      'Delete account',
+    );
+    if (!ok) return false;
+    try {
+      await apiClient('/auth/me', { method: 'DELETE' });
+    } catch (error) {
+      // 409 explains what is still open (a job, a payout, an order).
+      notice('Could not delete your account', error instanceof ApiError ? error.message : 'Check your connection and try again.');
+      return false;
+    }
+    await clearLocalSession();
+    notice('Your account has been deleted.');
+    return true;
+  }, [clearLocalSession]);
 
   const refresh = useCallback(async () => {
     // H6: the api-client owns the single-flight refresh. Calling this
@@ -274,6 +301,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(res.accessToken);
     setUser(res.user);
   }, []);
+
+  // M1: queued offline actions are stamped with, and only replayed for, the signed-in user.
+  useEffect(() => {
+    setQueueOwner(user?.id ?? null);
+  }, [user?.id]);
 
   // Module-level registration so the api-client's 401 interceptor can use
   // the same single-flight refresh and force clean logout on failure.
@@ -306,6 +338,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyOtp,
       resetPassword,
       logout,
+      deleteAccount,
       refresh,
     }}>
       {children}

@@ -27,7 +27,7 @@ import {
   PageHeader,
 } from '@/components/ui';
 import { confirmAction, notice } from '@/lib/confirm';
-import { formatDate, labelize } from '@/utils/format';
+import { formatDate, labelize, plural, formatPhone } from '@/utils/format';
 import { palette, spacing, typography, type StatusTone } from '@/theme';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 
@@ -201,7 +201,7 @@ function ProviderRow({
             {item.businessName}
           </Text>
           <Text style={styles.meta} numberOfLines={1}>
-            {labelize(item.providerType)}, {item.phone}
+            {labelize(item.providerType)}, {formatPhone(item.phone)}
           </Text>
           <Text style={styles.registered}>
             Onboarded {formatDate(item.createdAt)}
@@ -224,13 +224,13 @@ function ProviderRow({
                 <Detail label="Address" value={detail.data.address} />
                 <Detail
                   label="Jobs"
-                  value={`${detail.data.counts.bookings} jobs, ${detail.data.counts.quotations} quotes`}
+                  value={`${plural(detail.data.counts.bookings, 'job')}, ${plural(detail.data.counts.quotations, 'quote')}`}
                 />
                 <Detail
                   label="Reviews"
-                  value={`${detail.data.counts.reviews} reviews${
+                  value={`${plural(detail.data.counts.reviews, 'review')}${
                     detail.data.counts.listings
-                      ? `, ${detail.data.counts.listings} listings`
+                      ? `, ${plural(detail.data.counts.listings, 'listing')}`
                       : ''
                   }`}
                 />

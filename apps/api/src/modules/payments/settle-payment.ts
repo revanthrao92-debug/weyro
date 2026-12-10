@@ -183,7 +183,8 @@ export async function refundCancelledSpareOrder(
 
     await prisma.sparePartOrder.updateMany({
       where: { id: order.orderId, status: 'CANCELLED' },
-      data: { status: 'REFUNDED' },
+      // M9: refundedAt is what sales and money-in reports exclude; without it the refund still counted.
+      data: { status: 'REFUNDED', refundedAt: new Date() },
     });
     await prisma.auditLog.create({
       data: {

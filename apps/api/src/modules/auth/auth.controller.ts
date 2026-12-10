@@ -1,8 +1,9 @@
 import {
-  Body, Controller, Get, Ip, Post,
+  Body, Controller, Delete, Get, HttpCode, Ip, Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
+import { AccountDeletionService } from './account-deletion.service';
 import {
   LoginDto,
   LogoutDto,
@@ -16,7 +17,10 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly accountDeletion: AccountDeletionService,
+  ) {}
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -75,5 +79,13 @@ export class AuthController {
   @Get('me')
   async getMe(@CurrentUser('sub') userId: string) {
     return this.authService.getMe(userId);
+  }
+
+  /** Store-required self-service deletion; see AccountDeletionService. */
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Delete('me')
+  @HttpCode(200)
+  async deleteMe(@CurrentUser('sub') userId: string) {
+    return this.accountDeletion.deleteAccount(userId);
   }
 }

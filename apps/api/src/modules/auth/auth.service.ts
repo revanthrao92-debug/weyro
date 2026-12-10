@@ -24,6 +24,8 @@ import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 import { maskPhone } from './sms.gateway';
+import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../common/auth/totp';
+import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 
 /**
  * bcrypt cost for new and upgraded password hashes. 10 (~50 ms of a core) instead of 12 (~200 ms):
@@ -81,6 +83,7 @@ export class AuthService {
     @Optional()
     @Inject(REDIS_CLIENT)
     private readonly redis?: Redis,
+    @Optional() private readonly revocation?: SessionRevocationService,
   ) {
     this.smsGateway = buildSmsGateway();
     // Fail fast when a real provider is selected without its credentials.
@@ -162,25 +165,25 @@ export class AuthService {
       );
     }
 
-    // Check existing
+    // H1: the caller must prove they own this phone before an account (and a
+    // password) can be bound to it — otherwise anyone could pre-register a
+    // victim's number and keep a live password/session on it.
+    // H9: and only THEN is anything said about existing accounts, with one message for both
+    // email and phone, so sign-up can't be used to check who uses Weyro.
+    await this.consumeRegisterOtp(phone, dto.otpCode);
+
     const existing = await this.prisma.user.findFirst({
       where: {
         OR: [{ email }, { phone }],
       },
+      select: { id: true },
     });
 
     if (existing) {
       throw new ConflictException(
-        existing.email === email
-          ? 'An account with this email already exists'
-          : 'An account with this phone number already exists',
+        'An account with this email or phone number already exists. Log in instead, or reset your password.',
       );
     }
-
-    // H1: the caller must prove they own this phone before an account (and a
-    // password) can be bound to it — otherwise anyone could pre-register a
-    // victim's number and keep a live password/session on it.
-    await this.consumeRegisterOtp(phone, dto.otpCode);
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_COST);
 
@@ -271,12 +274,15 @@ export class AuthService {
 
     // H1: a password can only authenticate an account whose phone was proven
     // via OTP. Legacy unverified rows must sign in with an OTP first.
-    if (!user || !isPasswordValid || !user.isActive || !user.phoneVerified) {
+    if (!user || !isPasswordValid || !user.isActive || user.deletedAt || !user.phoneVerified) {
       const failures = await this.recordLoginFailure(lockKey);
       this.logger.warn(
         `${LOGIN_FAILED_MARKER}: ${maskIdentifier(identifier)} from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`,
       );
       throw new UnauthorizedException('Invalid email/phone or password');
+    }
+    if (user.role === 'ADMIN') {
+      await this.assertAdminTotp(user, dto.totpCode, lockKey, ip);
     }
     await this.clearLoginFailures(lockKey);
     if (user.role === 'ADMIN') {
@@ -354,7 +360,7 @@ export class AuthService {
       },
     });
 
-    if (!storedToken || !storedToken.user.isActive) {
+    if (!storedToken || !storedToken.user.isActive || storedToken.user.deletedAt) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
@@ -367,14 +373,18 @@ export class AuthService {
         where: { id: storedToken.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      if (claimed.count === 0) {
-        throw new UnauthorizedException(
-          'Refresh token was already rotated. Please sign in again.',
-        );
-      }
+      if (claimed.count === 0) return null;
 
       return await this.generateTokenPair(storedToken.user, tx, storedToken.familyId);
     });
+    if (!newTokens) {
+      // M4: two clients refreshed the same token at once. The app refreshes single-flight, so the
+      // other one is a copy of the token: end the whole login (winner included), like reuse below.
+      const familyId = storedToken.familyId ?? storedToken.id;
+      await this.prisma.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      this.logger.warn(`Concurrent refresh of one token (family=${familyId.slice(0, 8)}) — family revoked`);
+      throw new UnauthorizedException('This login was used from two places at once and has been ended. Please sign in again.');
+    }
 
     return {
       user: this.sanitizeUser(storedToken.user),
@@ -481,7 +491,8 @@ export class AuthService {
    * H5: reserve one OTP send for `phone`, or throw.
    *  - 1 send per 30 s per phone (429)
    *  - 5 sends per 24 h per phone (429)
-   *  - OTP_GLOBAL_HOURLY_CAP sends per hour overall (503, logged as an error)
+   *  - OTP_GLOBAL_HOURLY_CAP sends per hour for registered numbers, and the same again for new
+   *    numbers (503, logged as an error)
    * Uses Redis when it is ready (atomic Lua script), otherwise counts rows in
    * `otp_sends` under a per-phone advisory lock.
    */
@@ -490,6 +501,12 @@ export class AuthService {
     const cooldown = AuthService.OTP_RESEND_COOLDOWN_SECONDS;
     const dailyMax = AuthService.OTP_MAX_SENDS_PER_DAY;
 
+    // H8: existing accounts and new numbers get separate hourly caps. Spraying random numbers (or
+    // sign-ups) can then exhaust only the "new" allowance; registered users can still get a code.
+    const known = Boolean(
+      await this.prisma.user.findFirst({ where: { phone, deletedAt: null }, select: { id: true } }),
+    );
+    const bucket = known ? 'known' : 'new';
     let verdict: 'ok' | 'cooldown' | 'daily' | 'global' | null = null;
     /** Sends counted this hour, including this one (for the 80% warning). */
     let sentThisHour = 0;
@@ -511,7 +528,7 @@ export class AuthService {
       `;
       const cooldownKey = `weyro:otp:send:cooldown:${phone}`;
       const dailyKey = `weyro:otp:send:daily:${phone}`;
-      const globalKey = `weyro:otp:send:global:${hourBucket}`;
+      const globalKey = `weyro:otp:send:global:${bucket}:${hourBucket}`;
       let freshDaily = false;
       try {
         const result = Number(
@@ -538,7 +555,7 @@ export class AuthService {
         );
       }
       if (verdict === 'ok') {
-        verdict = await this.reconcileOtpSendWithDb(phone, freshDaily, { cooldownKey, dailyKey, globalKey });
+        verdict = await this.reconcileOtpSendWithDb(phone, known, freshDaily, { cooldownKey, dailyKey, globalKey });
       }
     }
 
@@ -550,13 +567,13 @@ export class AuthService {
         const [recent, today, thisHour] = await Promise.all([
           tx.otpSend.count({ where: { phone, createdAt: { gte: new Date(now - cooldown * 1000) } } }),
           tx.otpSend.count({ where: { phone, createdAt: { gte: new Date(now - 24 * 3_600_000) } } }),
-          tx.otpSend.count({ where: { createdAt: { gte: new Date(now - 3_600_000) } } }),
+          tx.otpSend.count({ where: { knownUser: known, createdAt: { gte: new Date(now - 3_600_000) } } }),
         ]);
         if (recent > 0) return 'cooldown' as const;
         if (thisHour >= cap) return 'global' as const;
         if (today >= dailyMax) return 'daily' as const;
         sentThisHour = thisHour + 1;
-        await tx.otpSend.create({ data: { phone } });
+        await tx.otpSend.create({ data: { phone, knownUser: known } });
         // Keep the log small: drop rows older than the longest window we use.
         if (crypto.randomInt(0, 50) === 0) {
           await tx.otpSend.deleteMany({
@@ -581,14 +598,14 @@ export class AuthService {
     }
     if (verdict === 'ok' && sentThisHour >= Math.ceil(cap * 0.8)) {
       await this.alertOnce(
-        'otp-80',
-        `${OTP_ALERT_MARKER}: OTP sends at ${sentThisHour}/${cap} this hour (80% of the global cap). Possible SMS pumping; investigate.`,
+        `otp-80-${bucket}`,
+        `${OTP_ALERT_MARKER}: OTP sends to ${bucket} numbers at ${sentThisHour}/${cap} this hour (80% of the global cap). Possible SMS pumping; investigate.`,
       );
     }
     if (verdict === 'global') {
       await this.alertOnce(
-        'otp-cap',
-        `${OTP_ALERT_MARKER}: OTP global hourly cap (${cap}) reached — refusing new sends. Possible SMS pumping attack; investigate.`,
+        `otp-cap-${bucket}`,
+        `${OTP_ALERT_MARKER}: OTP global hourly cap (${cap}) reached for ${bucket} numbers — refusing their sends. Possible SMS pumping attack; investigate.`,
       );
       throw new ServiceUnavailableException(
         'Verification codes are temporarily unavailable. Please try again later.',
@@ -710,6 +727,7 @@ export class AuthService {
    */
   private async reconcileOtpSendWithDb(
     phone: string,
+    known: boolean,
     freshDaily: boolean,
     { cooldownKey, dailyKey, globalKey }: { cooldownKey: string; dailyKey: string; globalKey: string },
   ): Promise<'ok' | 'daily'> {
@@ -733,7 +751,7 @@ export class AuthService {
       }
     }
     try {
-      await this.prisma.otpSend.create({ data: { phone } });
+      await this.prisma.otpSend.create({ data: { phone, knownUser: known } });
       // Same pruning as the database branch, which rarely runs while Redis is up.
       if (crypto.randomInt(0, 50) === 0) {
         await this.prisma.otpSend.deleteMany({
@@ -892,6 +910,11 @@ export class AuthService {
     if (user && (!user.isActive || user.deletedAt)) {
       throw new UnauthorizedException('This account is disabled');
     }
+    // H1: an SMS code alone (SIM swap, intercepted SMS) must never open an admin account.
+    if (user?.role === 'ADMIN') {
+      this.logger.warn(`${ADMIN_LOGIN_MARKER}: refused SMS-code login for an admin account`);
+      throw new UnauthorizedException('Admin accounts sign in with password and authenticator code');
+    }
 
     const isNewUser = !user;
 
@@ -1024,6 +1047,8 @@ export class AuthService {
         data: { revokedAt: new Date() },
       }),
     ]);
+    // M3: ...including access tokens already issued (they'd otherwise live up to 15 more minutes).
+    await this.revocation?.revokeUser(user.id);
 
     return { status: 'reset', phone };
   }
@@ -1102,10 +1127,63 @@ export class AuthService {
     return new Date(Date.now() + value * unitMs[match[2]]);
   }
 
+  /**
+   * H1: admin password login also needs a code from an authenticator app. The first admin login
+   * creates the secret and returns it (once per pending setup) so it can be added to the app; the
+   * account is enrolled when the first code is accepted. Wrong codes count as failed logins.
+   */
+  private async assertAdminTotp(
+    user: { id: string; email: string | null; phone: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: number | null },
+    code: string | undefined,
+    lockKey: string,
+    ip?: string,
+  ): Promise<void> {
+    let secret = user.totpSecret;
+    if (!secret) {
+      secret = generateTotpSecret();
+      await this.prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret, totpEnabledAt: null, totpLastStep: null } });
+    }
+    const setup = user.totpEnabledAt
+      ? {}
+      : { details: { totpSecret: secret, otpauthUrl: otpauthUrl(secret, user.email ?? user.phone) } };
+
+    if (!code) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: user.totpEnabledAt ? 'TOTP_REQUIRED' : 'TOTP_SETUP_REQUIRED',
+        message: user.totpEnabledAt
+          ? 'Enter the 6-digit code from your authenticator app.'
+          : 'Add Weyro Admin to your authenticator app, then enter the 6-digit code it shows.',
+        ...setup,
+      });
+    }
+
+    const step = verifyTotp(secret, code, Date.now(), user.totpLastStep);
+    // Compare-and-set on the last step: two logins racing with the same code can't both pass.
+    const accepted =
+      step !== null &&
+      (
+        await this.prisma.user.updateMany({
+          where: { id: user.id, totpSecret: secret, OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }] },
+          data: { totpLastStep: step, ...(user.totpEnabledAt ? {} : { totpEnabledAt: new Date() }) },
+        })
+      ).count === 1;
+    if (!accepted) {
+      const failures = await this.recordLoginFailure(lockKey);
+      this.logger.warn(`${LOGIN_FAILED_MARKER}: wrong admin authenticator code from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`);
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: user.totpEnabledAt ? 'TOTP_INVALID' : 'TOTP_SETUP_REQUIRED',
+        message: 'That authenticator code is wrong or already used. Wait for the next code and try again.',
+        ...setup,
+      });
+    }
+  }
+
   private sanitizeUser(user: any) {
     // exclusions for token/secret columns — kept explicit for future dates
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, refreshTokens, providerProfile, ...sanitized } = user;
+    const { passwordHash, refreshTokens, providerProfile, totpSecret, totpLastStep, ...sanitized } = user;
 
     if (!providerProfile) {
       return sanitized;

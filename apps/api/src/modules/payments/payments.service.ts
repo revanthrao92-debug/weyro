@@ -870,6 +870,15 @@ export class PaymentsService {
       );
     }
 
+    // M10: one bank transfer can't settle two jobs.
+    const reused = await this.prisma.payment.findFirst({
+      where: { payoutReference: dto.payoutReference, NOT: { id: payment.id } },
+      select: { id: true },
+    });
+    if (reused) {
+      throw new ConflictException('This payout reference is already recorded for another payment');
+    }
+
     const updatedPayment = await this.prisma.$transaction(async (tx) => {
       // H3: conditional claim — only a CAPTURED payment can transition to
       // RELEASED, enforced by the WHERE precondition so a concurrent release

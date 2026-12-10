@@ -1,6 +1,8 @@
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS, SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, ChevronRight, LifeBuoy, LogOut } from 'lucide-react-native';
+import { Bell, ChevronRight, Flag, FileText, LifeBuoy, LogOut, ShieldCheck } from 'lucide-react-native';
 import { AppearancePicker, PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { displayFamily, palette, spacing, typography } from '@/theme';
@@ -63,12 +65,15 @@ export function AdminProfileScreen() {
         <AppearancePicker />
 
         <SectionHead title="More" />
+        <Action icon={<Flag size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Reports" detail="Reported messages, reviews and people" onPress={() => router.push('/admin-reports')} />
         <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Alerts" onPress={() => router.push('/alerts')} />
+        <Action icon={<ShieldCheck size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Privacy policy" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} />
+        <Action icon={<FileText size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Terms and refunds" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} />
         <Action
           icon={<LifeBuoy size={20} color={palette.textSecondary} strokeWidth={1.8} />}
           label="Contact support"
-          detail="support@weyro.app"
-          onPress={() => void Linking.openURL('mailto:support@weyro.app')}
+          detail={SUPPORT_EMAIL}
+          onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
         <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void logout()} />
       </ScrollView>

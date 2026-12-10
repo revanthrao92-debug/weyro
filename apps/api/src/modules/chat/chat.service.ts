@@ -1,9 +1,10 @@
+import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
 import {
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
+import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -45,6 +46,9 @@ export class ChatService {
 
     if (provider.userId === user.sub) {
       throw new ForbiddenException('You cannot start a chat with yourself');
+    }
+    if (await isBlockedEitherWay(this.prisma, user.sub, provider.userId)) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
     }
 
     if (dto.requestId) {
@@ -107,18 +111,21 @@ export class ChatService {
     const where: any = { deletedAt: null };
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
+    // H2: a suspended business no longer sees its customer conversations.
+    const suspended = user.role !== 'ADMIN' && (await isProviderSuspended(this.prisma, user.providerProfileId));
+
     if (user.role === 'ADMIN') {
       // admin sees all
     } else if (user.customerProfileId && user.role === 'CUSTOMER') {
       where.customerId = user.customerProfileId;
     } else if (user.providerProfileId && user.role === 'PROVIDER') {
-      where.providerId = user.providerProfileId;
+      where.providerId = suspended ? 'none' : user.providerProfileId;
     } else if (user.role === 'BOTH') {
       where.OR = [
         user.customerProfileId
           ? { customerId: user.customerProfileId }
           : undefined,
-        user.providerProfileId
+        user.providerProfileId && !suspended
           ? { providerId: user.providerProfileId }
           : undefined,
       ].filter(Boolean);
@@ -126,13 +133,22 @@ export class ChatService {
       where.id = 'none';
     }
 
+    // Apple 1.2: conversations with people this user blocked disappear from their list.
+    const blocked = (
+      await this.prisma.userBlock.findMany({ where: { blockerId: user.sub }, select: { blockedId: true } })
+    ).map((b) => b.blockedId);
+    if (blocked.length) {
+      where.NOT = [{ customer: { userId: { in: blocked } } }, { provider: { userId: { in: blocked } } }];
+    }
+
+    // Newest conversation activity first, like any messaging app (paged on lastMessageAt).
     const items = await this.prisma.thread.findMany({
       where: {
-        ...buildCursorWhere(cursorTuple),
+        ...buildCursorWhere<{ lastMessageAt: Date; id: string; createdAt: Date }>(cursorTuple, 'lastMessageAt'),
         ...where,
       },
       take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }],
       include: {
         customer: {
           select: {
@@ -168,16 +184,20 @@ export class ChatService {
 
     return {
       items: items.map((item) => {
-        const { _count, ...thread } = item;
+        const { _count, messages, ...thread } = item;
+        const last = messages[0];
         return {
           ...this.shapeThread(thread),
+          // The app shows this as the preview line (it used to get only a messages array).
+          lastMessage: last?.content ?? null,
+          lastMessageAt: (last?.createdAt ?? thread.lastMessageAt).toISOString(),
           unreadCount: _count.messages,
         };
       }),
       nextCursor:
         items.length === boundedLimit
           ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
+              createdAt: items[items.length - 1].lastMessageAt.toISOString(),
               id: items[items.length - 1].id,
             })
           : null,
@@ -252,7 +272,11 @@ export class ChatService {
     cursor?: string,
     limit: number = 30,
   ) {
-    await this.verifyParticipant(threadId, user);
+    const thread = await this.verifyParticipant(threadId, user);
+    const isCustomerSide = !!user.customerProfileId && thread.customerId === user.customerProfileId;
+    if (user.role !== 'ADMIN' && !isCustomerSide) {
+      await assertProviderNotSuspended(this.prisma, thread.providerId); // H2
+    }
     const boundedLimit = Math.min(50, Math.max(1, limit));
 
     const items = await this.prisma.message.findMany({
@@ -276,6 +300,10 @@ export class ChatService {
     mediaUrls: string[] = [],
   ) {
     const thread = await this.verifyParticipant(threadId, user);
+    // Apple 1.2: a block stops all messages, both ways.
+    if (await isBlockedEitherWay(this.prisma, thread.customer.userId, thread.provider.userId)) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
+    }
     // H4: attachments must be finalized uploads owned by the sender.
     const attachmentKeys = await assertOwnedMediaKeys(
       this.prisma,
@@ -328,7 +356,9 @@ export class ChatService {
       .sendPushNotification({
         userId: recipientUserId,
         title: `New message from ${senderName}`,
-        body: content.length > 80 ? `${content.slice(0, 77)}...` : content,
+        // M24: never the message text. Push bodies pass through Expo/FCM/APNs and sit on lock screens;
+        // chats often carry phone numbers and addresses. The app shows the text once opened.
+        body: 'Open Weyro to read it.',
         data: { threadId, messageId: message.id, type: 'chat_message' },
       })
       .catch(() => {});

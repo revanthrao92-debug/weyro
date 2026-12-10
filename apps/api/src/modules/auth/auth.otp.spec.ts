@@ -1,3 +1,4 @@
+import { base32Encode, totpAt } from '../../common/auth/totp';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { AuthService } from './auth.service';
@@ -38,6 +39,7 @@ describe('AuthService – OTP security hardening', () => {
       },
       user: {
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -581,7 +583,7 @@ describe('AuthService – OTP security hardening', () => {
       counts(0, 0, 0);
       await send();
       expect(mockPrisma.$executeRaw).toHaveBeenCalled(); // advisory lock
-      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone } });
+      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false } });
       expect(mockPrisma.oTP.upsert).toHaveBeenCalledTimes(1);
     });
 
@@ -616,6 +618,21 @@ describe('AuthService – OTP security hardening', () => {
       await expect(send()).rejects.toMatchObject({ status: 503 });
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('global hourly cap'));
       expect(mockPrisma.oTP.upsert).not.toHaveBeenCalled();
+    });
+
+    it('H8: counts registered and new numbers in separate hourly caps', async () => {
+      counts(0, 0, 0);
+      await send();
+      const hourWhere = mockPrisma.otpSend.count.mock.calls[2][0].where;
+      expect(hourWhere).toMatchObject({ knownUser: false });
+
+      // A registered number is checked against its own allowance, logged as knownUser.
+      jest.clearAllMocks();
+      mockPrisma.user.findFirst.mockResolvedValue({ id: 'u-1' });
+      counts(0, 0, 0);
+      await send();
+      expect(mockPrisma.otpSend.count.mock.calls[2][0].where).toMatchObject({ knownUser: true });
+      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: true } });
     });
 
     it('a resend after the cooldown replaces the previous OTP (no "wait for it to expire" rule)', async () => {
@@ -678,7 +695,7 @@ describe('AuthService – OTP security hardening', () => {
         expect(args.slice(2, 5)).toEqual([
           `weyro:otp:send:cooldown:${phone}`,
           `weyro:otp:send:daily:${phone}`,
-          expect.stringMatching(/^weyro:otp:send:global:\d+$/),
+          expect.stringMatching(/^weyro:otp:send:global:new:\d+$/),
         ]);
         expect(args.slice(5)).toEqual(['30', '86400', '5', '3660', String(env.OTP_GLOBAL_HOURLY_CAP)]);
         expect(mockPrisma.otpSend.count).not.toHaveBeenCalled();
@@ -700,7 +717,7 @@ describe('AuthService – OTP security hardening', () => {
       it('mirrors an allowed send into otp_sends, and a failed mirror does not block the SMS', async () => {
         const { svc } = withRedis(0);
         await svc.sendOtp({ phone, purpose: 'login' } as never);
-        expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone } });
+        expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false } });
 
         mockPrisma.otpSend.create.mockRejectedValueOnce(new Error('db down'));
         const { svc: svc2 } = withRedis(0);
@@ -722,7 +739,7 @@ describe('AuthService – OTP security hardening', () => {
         mockPrisma.otpSend.count.mockResolvedValueOnce(5);
         await expect(svc.sendOtp({ phone, purpose: 'login' } as never)).rejects.toMatchObject({ status: 429 });
         expect(redis.set).toHaveBeenCalledWith(`weyro:otp:send:daily:${phone}`, '6', 'EX', 86400);
-        expect(redis.decr).toHaveBeenCalledWith(expect.stringMatching(/^weyro:otp:send:global:\d+$/));
+        expect(redis.decr).toHaveBeenCalledWith(expect.stringMatching(/^weyro:otp:send:global:new:\d+$/));
         expect(redis.del).toHaveBeenCalledWith(`weyro:otp:send:cooldown:${phone}`);
         expect(mockPrisma.otpSend.create).not.toHaveBeenCalled();
         expect(mockPrisma.oTP.upsert).not.toHaveBeenCalled();
@@ -911,7 +928,8 @@ describe('AuthService – OTP security hardening', () => {
   describe('failed logins: lock, logs, admin sign-in', () => {
     const warnings = () =>
       jest.spyOn((service as unknown as { logger: { warn: unknown } }).logger, 'warn').mockImplementation(() => undefined);
-    const login = (emailOrPhone: string, password: string) => service.login({ emailOrPhone, password } as never, '203.0.113.7');
+    const login = (emailOrPhone: string, password: string, totpCode?: string) =>
+      service.login({ emailOrPhone, password, ...(totpCode ? { totpCode } : {}) } as never, '203.0.113.7');
 
     it('locks an account after 10 wrong passwords, even the right one, for 15 minutes (429)', async () => {
       const passwordHash = await bcrypt.hash('Right123!', 4);
@@ -941,18 +959,23 @@ describe('AuthService – OTP security hardening', () => {
     });
 
     it('a successful login clears the count; admin sign-ins are logged', async () => {
+      const SECRET = base32Encode(Buffer.from('12345678901234567890'));
       const passwordHash = await bcrypt.hash('Right123!', 4);
       mockPrisma.user.update = jest.fn();
       mockPrisma.user.updateMany = jest.fn().mockResolvedValue({ count: 1 });
       mockPrisma.user.findFirst = jest.fn().mockResolvedValue({
         id: 'u-admin', role: 'ADMIN', email: 'boss@example.com', passwordHash, isActive: true, phoneVerified: true,
+        totpSecret: SECRET, totpEnabledAt: new Date(), totpLastStep: null,
       });
+      const code = () => totpAt(SECRET, Math.floor(Date.now() / 30_000));
       const warn = warnings();
-      for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
-      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      // H1: the right password without the authenticator code is not enough.
+      await expect(login('boss@example.com', 'Right123!')).rejects.toMatchObject({ status: 401 });
+      for (let i = 0; i < 8; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
+      await expect(login('boss@example.com', 'Right123!', code())).resolves.toHaveProperty('accessToken');
       // Count reset: nine more mistakes still don't lock.
       for (let i = 0; i < 9; i++) await expect(login('boss@example.com', 'Nope123!')).rejects.toMatchObject({ status: 401 });
-      await expect(login('boss@example.com', 'Right123!')).resolves.toHaveProperty('accessToken');
+      await expect(login('boss@example.com', 'Right123!', code())).resolves.toHaveProperty('accessToken');
       expect(warn.mock.calls.filter(([m]) => String(m).startsWith('ADMIN_LOGIN'))).toHaveLength(2);
     });
   });

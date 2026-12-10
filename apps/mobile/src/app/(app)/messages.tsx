@@ -1,3 +1,4 @@
+import { plural } from '@/utils/format';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -76,7 +77,7 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
             <Text style={styles.summary}>
               {allThreads.length === 0
                 ? 'No conversations yet'
-                : `${allThreads.length} conversations, ${unread} unread`}
+                : `${plural(allThreads.length, 'conversation')}, ${unread} unread`}
             </Text>
 
             <View style={styles.search}>

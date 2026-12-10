@@ -1,3 +1,4 @@
+import { FEATURES } from '@/config/features';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -14,7 +15,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react-native';
 import { Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale, ErrorState } from '@/components/ui';
-import { palette, radii, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 import { Image } from 'expo-image';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 import { formatRupees } from '@/utils/format';
@@ -108,9 +109,7 @@ export default function ShopScreen() {
           <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
             Upload a photo and let dealers find it for you.
           </Text>
-          <View style={styles.rareCta}>
-            <Text style={styles.rareCtaText}>Upload photo</Text>
-          </View>
+          <Text style={styles.rareCtaText}>Upload a photo</Text>
         </View>
       </Pressable>
 
@@ -154,7 +153,7 @@ export default function ShopScreen() {
           ListFooterComponent={
             <View style={{ marginTop: spacing.md }}>
               {isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginBottom: spacing.md }} /> : null}
-              <AdBanner placement="shop-section" />
+              {FEATURES.ads ? <AdBanner placement="shop-section" /> : null}
             </View>
           }
           renderItem={({ item, index }) => (
@@ -259,13 +258,14 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: palette.textSecondary,
   },
+  // A plain row between hairlines, no card (house rule).
   rareBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: palette.surfaceAlt,
-    borderLeftWidth: 2,
-    borderLeftColor: palette.accent,
-    padding: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    paddingVertical: spacing.lg,
     marginBottom: spacing.md,
   },
   rareTitle: {
@@ -277,14 +277,6 @@ const styles = StyleSheet.create({
     color: palette.textSecondary,
     marginTop: 2,
     marginBottom: spacing.sm,
-  },
-  rareCta: {
-    alignSelf: 'flex-start',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.accent,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
   },
   rareCtaText: {
     ...typography.label,

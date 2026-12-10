@@ -66,7 +66,7 @@ describe('refundCancelledSpareOrder', () => {
     const gateway = { findRefund: jest.fn().mockResolvedValue(null), refundPayment: jest.fn().mockResolvedValue({ refundId: 'rf_1' }) };
     await refundCancelledSpareOrder(p, gateway as any, { orderId: 'o1', gatewayPaymentId: 'pay_1', amount: '749.50', reason: 'sold_out_after_capture' });
     expect(gateway.refundPayment).toHaveBeenCalledWith({ paymentId: 'pay_1', amountInPaise: 74950, notes: { orderId: 'o1', reason: 'sold_out_after_capture' } });
-    expect(p.sparePartOrder.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'CANCELLED' }, data: { status: 'REFUNDED' } });
+    expect(p.sparePartOrder.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'CANCELLED' }, data: { status: 'REFUNDED', refundedAt: expect.any(Date) } });
   });
 
   it('never refunds twice: reuses a refund the gateway already has', async () => {

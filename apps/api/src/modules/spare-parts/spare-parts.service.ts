@@ -7,7 +7,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { assertProviderNotSuspended } from '../../common/guards/verified-provider.guard';
+import {
+  HIDDEN_WHILE_SUSPENDED,
+  assertProviderNotSuspended,
+  isProviderSuspended,
+} from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateSparePartDto,
@@ -41,6 +45,19 @@ import {
 } from '../../common/utils/cursor';
 import { env } from '../../config/env.config';
 import { ensureCaptured } from '../payments/ensure-captured';
+
+/** H2: buyer details a suspended dealer no longer sees. */
+function redactOrderForSuspendedDealer<T extends Record<string, any>>(order: T): T {
+  return {
+    ...order,
+    shippingName: order.shippingName ? HIDDEN_WHILE_SUSPENDED : order.shippingName,
+    shippingPhone: order.shippingPhone ? HIDDEN_WHILE_SUSPENDED : order.shippingPhone,
+    shippingAddress: order.shippingAddress ? HIDDEN_WHILE_SUSPENDED : order.shippingAddress,
+    shippingCity: order.shippingCity ? HIDDEN_WHILE_SUSPENDED : order.shippingCity,
+    shippingPincode: order.shippingPincode ? HIDDEN_WHILE_SUSPENDED : order.shippingPincode,
+    customer: order.customer ? { firstName: 'Customer', lastName: '' } : order.customer,
+  };
+}
 
 @Injectable()
 export class SparePartsService {
@@ -911,8 +928,10 @@ export class SparePartsService {
       },
     });
 
+    // H2: a suspended dealer keeps the order list (to cancel and refund), not the buyer's details.
+    const suspended = await isProviderSuspended(this.prisma, providerId);
     return {
-      items,
+      items: suspended ? items.map(redactOrderForSuspendedDealer) : items,
       nextCursor:
         items.length === boundedLimit
           ? encodeCursor({
@@ -1011,7 +1030,7 @@ export class SparePartsService {
       (dealerView as Record<string, unknown>).customer = {
         firstName: order.customer.firstName,
       };
-      return {
+      const sellerView = {
         ...dealerView,
         // The app picks the seller or buyer screen from this, not from the role (BOTH accounts are both).
         viewer: 'seller' as const,
@@ -1020,6 +1039,9 @@ export class SparePartsService {
           lastName: order.customer.lastName,
         },
       };
+      return (await isProviderSuspended(this.prisma, order.providerId))
+        ? redactOrderForSuspendedDealer(sellerView)
+        : sellerView;
     }
 
     if (isCustomer && !isAdmin) {

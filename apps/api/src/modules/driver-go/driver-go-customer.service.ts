@@ -257,6 +257,10 @@ export class DriverGoCustomerService {
     if (!provider?.driverProfile) {
       throw new NotFoundException('Driver not found');
     }
+    // M21: a BOTH account can't hire itself (would inflate its own jobs, rating badge and earnings).
+    if (provider.userId === user.sub) {
+      throw new ConflictException('You cannot book yourself as a driver.');
+    }
     const driver = provider.driverProfile;
     if (!driver.isOnline) {
       throw new ConflictException('This driver is not taking bookings right now. Please choose another driver.');
