@@ -10,6 +10,8 @@ describe('ChatService', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // No blocks unless a test adds one.
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
       thread: {
         findFirst: jest.fn(),
         findUnique: jest.fn(),

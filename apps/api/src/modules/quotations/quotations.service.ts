@@ -1,3 +1,4 @@
+import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
 import { serializeBooking } from './booking-serializer';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -75,6 +76,14 @@ export class QuotationsService {
       providerProfile.userId === request.customer.userId
     ) {
       throw new ForbiddenException('You cannot quote on your own request');
+    }
+    // Apple 1.2: a customer who blocked this business (or was blocked by it) gets no quotes from it.
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      (await isBlockedEitherWay(this.prisma, providerProfile.userId, request.customer.userId))
+    ) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
     }
 
     // Enforce category / equipment / capacity matching before quoting.

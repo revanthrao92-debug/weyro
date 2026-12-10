@@ -947,3 +947,33 @@ model Event {
   @@index([occurredAt])
   @@map("events")
 }
+
+/// Store rule (Apple 1.2): a user can block another; neither side can then message or quote the other.
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+/// Store rule (Apple 1.2): reports of chat messages, reviews or people; the admin acts within 24 h.
+model ContentReport {
+  id         String    @id @default(uuid())
+  reporterId String
+  targetType String // MESSAGE | REVIEW | USER
+  targetId   String
+  reason     String // SPAM | ABUSE | SCAM | INAPPROPRIATE | OTHER
+  details    String?
+  status     String    @default("OPEN") // OPEN | ACTIONED | DISMISSED
+  resolvedBy String?
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt])
+  @@map("content_reports")
+}

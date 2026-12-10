@@ -1,3 +1,4 @@
+import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
 import {
   ForbiddenException,
   Injectable,
@@ -45,6 +46,9 @@ export class ChatService {
 
     if (provider.userId === user.sub) {
       throw new ForbiddenException('You cannot start a chat with yourself');
+    }
+    if (await isBlockedEitherWay(this.prisma, user.sub, provider.userId)) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
     }
 
     if (dto.requestId) {
@@ -127,6 +131,14 @@ export class ChatService {
       ].filter(Boolean);
     } else {
       where.id = 'none';
+    }
+
+    // Apple 1.2: conversations with people this user blocked disappear from their list.
+    const blocked = (
+      await this.prisma.userBlock.findMany({ where: { blockerId: user.sub }, select: { blockedId: true } })
+    ).map((b) => b.blockedId);
+    if (blocked.length) {
+      where.NOT = [{ customer: { userId: { in: blocked } } }, { provider: { userId: { in: blocked } } }];
     }
 
     const items = await this.prisma.thread.findMany({
@@ -283,6 +295,10 @@ export class ChatService {
     mediaUrls: string[] = [],
   ) {
     const thread = await this.verifyParticipant(threadId, user);
+    // Apple 1.2: a block stops all messages, both ways.
+    if (await isBlockedEitherWay(this.prisma, thread.customer.userId, thread.provider.userId)) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
+    }
     // H4: attachments must be finalized uploads owned by the sender.
     const attachmentKeys = await assertOwnedMediaKeys(
       this.prisma,

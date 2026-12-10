@@ -247,6 +247,10 @@ describe('capacity (docs/LOAD_TEST.md)', () => {
     }
   });
 
+  it('emails on every content report (Apple 1.2: act within 24 hours)', () => {
+    production.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('CONTENT_REPORT') });
+  });
+
   it('emails when the API logs an OTP abuse alert', () => {
     for (const t of [production, staging]) {
       t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('OTP_ABUSE_ALERT') });

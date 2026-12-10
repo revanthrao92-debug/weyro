@@ -396,6 +396,8 @@ export class WeyroEnvStack extends Stack {
     };
     logAlarm('LoginFailures', 'LOGIN_FAILED', 100, '100+ failed logins in 5 minutes: possible password guessing');
     logAlarm('AdminLogin', 'ADMIN_LOGIN', 1, 'Someone signed in to the admin account');
+    // Store rule (Apple 1.2): reported content must be handled within 24 hours.
+    logAlarm('ContentReport', 'CONTENT_REPORT', 1, 'A user reported a message, review or person: review it in the admin Reports screen within 24 hours');
     alarm('ApiUnhealthy', targets.metrics.unhealthyHostCount({ period: Duration.minutes(5) }), 1, 'An API server is failing its health check', 2);
     alarm('DbCpu', db.metricCPUUtilization({ period: Duration.minutes(5) }), 80, 'Database CPU above 80% for 15 minutes', 3);
     new cloudwatch.Alarm(this, 'DbStorageLow', {

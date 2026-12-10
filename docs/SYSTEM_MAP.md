@@ -191,6 +191,14 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   orders and reviews stay for tax records with no person attached. Then sessions are revoked and
   the user's uploaded files deleted. Admin accounts can't self-delete.
 
+- **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
+  one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
+  (by chat threadId or userId), `GET /blocks` (names only), `DELETE /blocks/:id`. A block, either way,
+  stops chat messages and new chats, stops quotes from that business to that customer, and hides the
+  conversation from the blocker. Admin: `GET /admin/reports`, `POST /admin/reports/:id/resolve`
+  (REMOVE_CONTENT: message text replaced with "Removed by Weyro", review set REMOVED and rating
+  recomputed; DISMISS). Settles every open report of the item; audit-logged. People: suspend instead.
+
 ### 4.7 Suspension (decided 2026-11-29)
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
 action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
