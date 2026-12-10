@@ -13,8 +13,11 @@ function load(flag: string | undefined): { shared: Shared; href: Href } {
   else process.env.EXPO_PUBLIC_FEATURE_DRIVER_GO = flag;
   let out!: { shared: Shared; href: Href };
   jest.isolateModules(() => {
+    // require (not import): the modules must load fresh inside isolateModules with the flag just set.
     out = {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       shared: require('../src/components/home/customer/shared'),
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       href: require('../src/lib/notificationHref'),
     };
   });
