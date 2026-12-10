@@ -2,8 +2,8 @@ import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/commo
 import { ThrottlerException, ThrottlerStorage, getStorageToken } from '@nestjs/throttler';
 import { env } from '../../config/env.config';
 
-/** Requests per minute from one client IP, whatever the outcome. Generous: Indian mobile carriers put many users behind one IP. */
-export const IP_FLOOD_LIMIT_PER_MINUTE = 600;
+/** Requests per minute from one client IP, whatever the outcome (env IP_FLOOD_LIMIT_PER_MINUTE, default 600). Generous: Indian mobile carriers put many users behind one IP. */
+export const ipFloodLimit = () => env.IP_FLOOD_LIMIT_PER_MINUTE;
 const WINDOW_MS = 60_000;
 
 /**
@@ -21,7 +21,7 @@ export class IpFloodGuard implements CanActivate {
     const record = await this.storage.increment(
       `ip-flood:${request?.ip || 'unknown'}`,
       WINDOW_MS,
-      IP_FLOOD_LIMIT_PER_MINUTE,
+      ipFloodLimit(),
       WINDOW_MS,
       'ip-flood',
     );
