@@ -11,7 +11,9 @@
  *   REVIEW_CUSTOMER_PHONE=+91... REVIEW_GARAGE_PHONE=+91... REVIEW_DEALER_PHONE=+91... \
  *   [REVIEW_DEMO_CONFIRM_HOST=<db host>] npx ts-node prisma/seed-review-demo.ts
  *
- * Reviewers log in with email + password (no SMS code needed).
+ * Reviewers log in with email + password (no SMS code needed). The garage always has one CONFIRMED job
+ * (a new one is made on the next run if a reviewer finished or cancelled it), so live location can be
+ * shown: open the job, tap "On the way", then turn on location sharing.
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -215,6 +217,41 @@ async function main() {
       completedJobs: await prisma.booking.count({ where: { providerId: garage.id, status: 'COMPLETED' } }),
     },
   });
+
+  // ── A confirmed job for the garage (reviewers: "On the way", then live location; no payment needed yet) ──
+  const liveTitle = 'Car not starting, check battery at home';
+  let liveRequest = await prisma.serviceRequest.findFirst({ where: { customerId: customer.id, title: liveTitle } });
+  const liveBooking = liveRequest ? await prisma.booking.findFirst({ where: { requestId: liveRequest.id } }) : null;
+  if (!liveRequest || !liveBooking || ['COMPLETED', 'CANCELLED'].includes(liveBooking.status)) {
+    // A fresh one each time the previous demo job was finished or cancelled by a reviewer.
+    liveRequest = await prisma.serviceRequest.create({
+      data: {
+        customerId: customer.id,
+        vehicleId: vehicle.id,
+        category: 'REPAIR',
+        title: liveTitle,
+        description: 'Engine cranks slowly and will not start. Car is parked at home.',
+        ...CUSTOMER_AT,
+        status: 'ACCEPTED',
+        expiresAt: inAMonth,
+      },
+    });
+    const quote = await prisma.quotation.create({
+      data: {
+        requestId: liveRequest.id,
+        providerId: garage.id,
+        partsCost: 0,
+        labourCost: 499,
+        totalCost: 499,
+        warrantyDays: 7,
+        etaDescription: 'Within 45 minutes',
+        status: 'ACCEPTED',
+      } as never,
+    });
+    await prisma.booking.create({
+      data: { quotationId: quote.id, requestId: liveRequest.id, customerId: customer.id, providerId: garage.id, status: 'CONFIRMED' } as never,
+    });
+  }
 
   // ── A chat (shows messages, Report and Block) ──
   let thread = await prisma.thread.findFirst({ where: { customerId: customer.id, providerId: garage.id, requestId: openRequest.id } });

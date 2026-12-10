@@ -9,11 +9,11 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [x] Store builds point at AWS (`api.weyro.in`) instead of Railway
 - [x] Explanation screen right before every "Allow location" prompt: job screen (background), sign-up, map (Google rejects without it)
 - [x] Report and Block in chat and on reviews; blocking must stop all contact (Apple 1.2)
-- [ ] Privacy Policy, Terms and Refund policy links inside the app
-- [ ] Reviewer demo login that skips the SMS code, never expires (both stores, #1 rejection cause)
-- [ ] Demo data: a demo customer and garage with requests, quotes, a booking, parts, so the app isn't empty
+- [x] Privacy Policy, Terms and Refund policy links inside the app
+- [x] Reviewer demo login that skips the SMS code, never expires (both stores, #1 rejection cause)
+- [x] Demo data: a demo customer and garage with requests, quotes, a booking, parts, so the app isn't empty
 - [x] Paint the Toyota logos out of the Home picture (trademark)
-- [ ] Add the Mapbox key to the store build settings (maps are blank without it)
+- [x] Add the Mapbox key to the store build settings (maps are blank without it)
 - [x] Replace `support@weyro.app` with the real contact (weyrocare@gmail.com, or hello@weyro.in once the domain exists)
 - [ ] Test a full store build on a real Android phone and an iPhone (fresh install, no crash), and once on iPad
 
