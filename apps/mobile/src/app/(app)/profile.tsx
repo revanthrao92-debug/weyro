@@ -13,12 +13,16 @@ import {
   Trash2,
   UserRoundPen,
   UserX,
+  ShieldCheck,
+  FileText,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { DriverProfileScreen } from '@/components/driver/DriverProfileScreen';
 import { ProviderProfileScreen } from '@/components/provider/ProviderProfileScreen';
 import { AdminProfileScreen } from '@/components/admin/AdminProfileScreen';
 import { FEATURES } from '@/config/features';
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS } from '@/config/contact';
 import {
   AppearancePicker,
   ScreenContainer,
@@ -209,6 +213,22 @@ export default function ProfileScreen() {
             left={<IconRow Icon={UserX} />}
             onPress={() => router.push('/blocked')}
             accessibilityLabel="Blocked people"
+          />
+          <ListItem
+            bare
+            divider
+            title="Privacy policy"
+            left={<IconRow Icon={ShieldCheck} />}
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)}
+            accessibilityLabel="Privacy policy"
+          />
+          <ListItem
+            bare
+            divider
+            title="Terms and refunds"
+            left={<IconRow Icon={FileText} />}
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)}
+            accessibilityLabel="Terms of service and refund policy"
           />
           <ListItem
             bare

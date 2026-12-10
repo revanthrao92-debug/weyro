@@ -1,7 +1,8 @@
-import { SUPPORT_EMAIL } from '@/config/contact';
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS, SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { BarChart3, Bell, ChevronRight, FileCheck2, LifeBuoy, LogOut, UserX, MessageCircle, Trash2, Star } from 'lucide-react-native';
+import { BarChart3, Bell, ChevronRight, FileCheck2, FileText, LifeBuoy, LogOut, ShieldCheck, UserX, MessageCircle, Trash2, Star } from 'lucide-react-native';
 import {
   AppearancePicker,
   ErrorState,
@@ -188,6 +189,8 @@ export function ProviderProfileScreen() {
         />
         <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Alerts" onPress={() => router.push('/alerts')} />
         <Action icon={<UserX size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Blocked people" onPress={() => router.push('/blocked')} />
+        <Action icon={<ShieldCheck size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Privacy policy" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} />
+        <Action icon={<FileText size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Terms and refunds" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} />
         <Action
           icon={<LifeBuoy size={20} color={palette.textSecondary} strokeWidth={1.8} />}
           label="Contact support"

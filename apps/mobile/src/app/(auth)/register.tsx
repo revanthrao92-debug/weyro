@@ -18,6 +18,8 @@ import { palette, spacing, radii, typography, displayFamily } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { notice } from '@/lib/confirm';
 import { FEATURES } from '@/config/features';
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS } from '@/config/contact';
 
 type RoleOption = 'CUSTOMER' | 'PROVIDER' | 'BOTH';
 
@@ -436,6 +438,18 @@ export default function RegisterScreen() {
           )}
         </View>
 
+        <Text style={styles.agree}>
+          By signing up you agree to the{' '}
+          <Text style={styles.link} onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} accessibilityRole="link">
+            Terms of Service
+          </Text>
+          {' '}(no tolerance for abusive content or users) and the{' '}
+          <Text style={styles.link} onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} accessibilityRole="link">
+            Privacy Policy
+          </Text>
+          .
+        </Text>
+
         <Pressable
           onPress={() => void handleRegister()}
           disabled={loading}
@@ -467,6 +481,7 @@ export default function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
+  agree: { ...typography.caption, color: palette.textMuted, textAlign: 'center', marginBottom: spacing.md },
   container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.xl, paddingBottom: spacing.xxl },
   topBar: {
