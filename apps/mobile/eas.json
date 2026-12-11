@@ -18,7 +18,8 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-staging.weyro.in/api/v1",
-        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "staging"
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "staging",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "channel": "staging",
       "environment": "preview",
@@ -30,7 +31,8 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-staging.weyro.in/api/v1",
-        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "preview"
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "preview",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "channel": "preview",
       "environment": "preview"
@@ -39,7 +41,8 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.weyro.in/api/v1",
-        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "production"
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "production",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "channel": "production",
       "environment": "production"
