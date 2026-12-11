@@ -65,6 +65,13 @@ export class WeyroSharedStack extends Stack {
         resources: [`arn:aws:iam::${this.account}:role/cdk-*`],
       }),
     );
+    // The workflow's last step reads the stack's ApiUrl output to check /ready; reading only, Weyro stacks only.
+    deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudformation:DescribeStacks'],
+        resources: [`arn:aws:cloudformation:${this.region}:${this.account}:stack/Weyro*/*`],
+      }),
+    );
 
     new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {

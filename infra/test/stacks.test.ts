@@ -302,6 +302,20 @@ describe('shared stack', () => {
     });
   });
 
+  it('the deploy role may read (only) Weyro stack outputs for the post-deploy check', () => {
+    shared.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: 'cloudformation:DescribeStacks',
+            Effect: 'Allow',
+            Resource: 'arn:aws:cloudformation:ap-south-1:123456789012:stack/Weyro*/*',
+          }),
+        ]),
+      },
+    });
+  });
+
   it('images are immutable and scanned; a monthly budget emails at 80% forecast and 100% actual', () => {
     shared.hasResourceProperties('AWS::ECR::Repository', { ImageTagMutability: 'IMMUTABLE', ImageScanningConfiguration: { ScanOnPush: true } });
     shared.hasResourceProperties('AWS::Budgets::Budget', {
