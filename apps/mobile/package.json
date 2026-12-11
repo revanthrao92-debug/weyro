@@ -4,6 +4,7 @@
   "main": "expo-router/entry",
   "description": "Weyro mobile app (Expo SDK 58 / React Native)",
   "scripts": {
+    "eas-build-post-install": "cd ../.. && npm run build -w @weyro/api-contracts",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
