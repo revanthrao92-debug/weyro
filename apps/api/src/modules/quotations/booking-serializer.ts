@@ -59,6 +59,8 @@ export function redactForSuspendedProvider<T extends Record<string, any>>(bookin
   const request = booking.quotation?.request;
   return {
     ...booking,
+    // The delivery address typed at accept is stored here.
+    completionNotes: booking.completionNotes ? HIDDEN_WHILE_SUSPENDED : booking.completionNotes,
     customer: booking.customer
       ? { ...booking.customer, firstName: 'Customer', lastName: '', avatarUrl: null }
       : booking.customer,

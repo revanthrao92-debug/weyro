@@ -19,6 +19,8 @@ jest.mock('@/services/offline-queue', () => ({ clearOfflineQueue: jest.fn(), flu
 import { performTokenRefresh } from '../src/hooks/useAuth';
 // eslint-disable-next-line import/first
 import { apiClient, setAccessToken } from '../src/services/api-client';
+// eslint-disable-next-line import/first
+import { tokenStorage } from '@/services/token-storage';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -38,5 +40,17 @@ describe('login pass renewal', () => {
 
     const headers = fetchMock.mock.calls[1][1].headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer new_token');
+  });
+
+  it('a refresh that finishes after sign-out never installs the old account tokens', async () => {
+    const storage = tokenStorage as jest.Mocked<typeof tokenStorage>;
+    storage.setAccessToken.mockClear();
+    // Sent with refresh_1; by the time the answer arrives the phone holds another session.
+    storage.getRefreshToken.mockResolvedValueOnce('refresh_1').mockResolvedValueOnce('other_account_refresh');
+    // @ts-expect-error global fetch in jest-expo
+    global.fetch = jest.fn().mockResolvedValueOnce(json({ accessToken: 'old_acct', refreshToken: 'old_r', user: { id: 'u1' } }, 201));
+
+    await expect(performTokenRefresh()).rejects.toThrow('session changed');
+    expect(storage.setAccessToken).not.toHaveBeenCalled();
   });
 });

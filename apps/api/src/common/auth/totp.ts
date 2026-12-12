@@ -67,8 +67,3 @@ export function verifyTotp(secret: string, code: string, nowMs: number, lastStep
   }
   return null;
 }
-
-export function otpauthUrl(secret: string, account: string): string {
-  const label = encodeURIComponent(`Weyro Admin:${account}`);
-  return `otpauth://totp/${label}?secret=${secret}&issuer=Weyro%20Admin&algorithm=SHA1&digits=6&period=30`;
-}

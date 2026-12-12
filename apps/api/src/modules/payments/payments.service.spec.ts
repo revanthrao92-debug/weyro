@@ -508,10 +508,21 @@ describe('PaymentsService', () => {
         });
       });
 
-      it('a partial refund leaves the payment status alone', async () => {
+      it('a partial refund leaves the payment status alone but is recorded, so release sees it', async () => {
         mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('CAPTURED'));
+        mockPrisma.refund.findUnique.mockResolvedValue(null);
         await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 4000 }));
         expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+        expect(mockPrisma.refund.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ paymentId: 'pay-1', amount: 40, gatewayRefundId: 'rfnd_123', status: 'PROCESSED' }),
+        });
+      });
+
+      it('the same partial refund delivered twice is recorded once', async () => {
+        mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('CAPTURED'));
+        mockPrisma.refund.findUnique.mockResolvedValue({ id: 'rf-9', gatewayRefundId: 'rfnd_123' });
+        await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 4000 }));
+        expect(mockPrisma.refund.create).not.toHaveBeenCalled();
       });
 
       it('a refund larger than the payment or in another currency is rejected', async () => {

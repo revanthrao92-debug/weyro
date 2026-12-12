@@ -24,7 +24,7 @@ import { buildSmsGateway, SmsGateway } from './sms.gateway';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 import { maskPhone } from './sms.gateway';
-import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../common/auth/totp';
+import { verifyTotp } from '../../common/auth/totp';
 import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 
 /**
@@ -336,6 +336,8 @@ export class AuthService {
         where: { familyId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      // The thief may already hold an access token minted from this family: end those too.
+      await this.revocation?.revokeUser(tokenRow.userId);
       this.logger.warn(
         `Refresh token reuse detected (family=${tokenRow.familyId?.slice(0, 8) ?? 'n/a'}) — family revoked`,
       );
@@ -382,6 +384,7 @@ export class AuthService {
       // other one is a copy of the token: end the whole login (winner included), like reuse below.
       const familyId = storedToken.familyId ?? storedToken.id;
       await this.prisma.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await this.revocation?.revokeUser(storedToken.userId);
       this.logger.warn(`Concurrent refresh of one token (family=${familyId.slice(0, 8)}) — family revoked`);
       throw new UnauthorizedException('This login was used from two places at once and has been ended. Please sign in again.');
     }
@@ -399,11 +402,20 @@ export class AuthService {
       });
     }
     if (refreshTokenStr) {
-      const tokenHash = this.hashToken(refreshTokenStr);
-      await this.prisma.refreshToken.updateMany({
-        where: { userId, tokenHash, revokedAt: null },
-        data: { revokedAt: new Date() },
+      // End the whole login this token belongs to, not just the presented row: if a copy was
+      // rotated first, the presented row is already revoked and the copy's chain would live on.
+      const row = await this.prisma.refreshToken.findFirst({
+        where: { userId, tokenHash: this.hashToken(refreshTokenStr) },
+        select: { id: true, familyId: true, revokedAt: true },
       });
+      if (row) {
+        await this.prisma.refreshToken.updateMany({
+          where: { familyId: row.familyId ?? row.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        // Presenting an already-rotated token is the copy case: cut its access tokens as well.
+        if (row.revokedAt) await this.revocation?.revokeUser(userId);
+      }
     } else {
       await this.prisma.refreshToken.updateMany({
         where: { userId, revokedAt: null },
@@ -1138,23 +1150,22 @@ export class AuthService {
     lockKey: string,
     ip?: string,
   ): Promise<void> {
-    let secret = user.totpSecret;
+    // The secret is provisioned out of band (`npm run db:admin-totp`), never handed out here: a login
+    // that returned it would let anyone with the password enrol their own authenticator.
+    const secret = user.totpSecret;
     if (!secret) {
-      secret = generateTotpSecret();
-      await this.prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret, totpEnabledAt: null, totpLastStep: null } });
+      this.logger.warn(`${ADMIN_LOGIN_MARKER}: refused admin login, 2-step not provisioned`);
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: 'TOTP_NOT_PROVISIONED',
+        message: "This admin account's 2-step sign-in isn't set up yet. Ask the operator to run the setup step.",
+      });
     }
-    const setup = user.totpEnabledAt
-      ? {}
-      : { details: { totpSecret: secret, otpauthUrl: otpauthUrl(secret, user.email ?? user.phone) } };
-
     if (!code) {
       throw new UnauthorizedException({
         statusCode: 401,
-        code: user.totpEnabledAt ? 'TOTP_REQUIRED' : 'TOTP_SETUP_REQUIRED',
-        message: user.totpEnabledAt
-          ? 'Enter the 6-digit code from your authenticator app.'
-          : 'Add Weyro Admin to your authenticator app, then enter the 6-digit code it shows.',
-        ...setup,
+        code: 'TOTP_REQUIRED',
+        message: 'Enter the 6-digit code from your authenticator app.',
       });
     }
 
@@ -1173,9 +1184,8 @@ export class AuthService {
       this.logger.warn(`${LOGIN_FAILED_MARKER}: wrong admin authenticator code from ${ip ?? 'unknown ip'} (${failures}/${LOGIN_MAX_FAILURES})`);
       throw new UnauthorizedException({
         statusCode: 401,
-        code: user.totpEnabledAt ? 'TOTP_INVALID' : 'TOTP_SETUP_REQUIRED',
+        code: 'TOTP_INVALID',
         message: 'That authenticator code is wrong or already used. Wait for the next code and try again.',
-        ...setup,
       });
     }
   }

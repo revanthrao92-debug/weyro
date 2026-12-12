@@ -69,7 +69,8 @@ studio lists (price per car size) and books instantly.
    business's own `serviceRadiusKm`** (`getBroadcastRecipientsQuery`, geo.ts).
 2. **Feed** (garage "Requests"): the business's registered location (never caller-supplied), radius
    25 km by default, its categories only, towing capacity respected. The customer's exact address and
-   drop-off are masked until the business wins the job.
+   drop-off are masked until the business wins the job; the app never copies them into the description
+   (which every business sees).
 3. **Quote** (`quotations.service create`): VERIFIED only, request still OPEN/QUOTES_RECEIVED and
    before `quotesUntil`. Timing = "can start" (not before yesterday, max 30 days ahead) + duration.
    One quote per business per request; a WITHDRAWN quote is reopened when the business quotes again.
@@ -102,6 +103,8 @@ compare-and-set on the status it read. Completing increments the business's
   back to CAPTURED if the refund fails); CAPTURED → RELEASED (admin payout).
 - **One refund path:** `payments.refundCapturedBookingPayment` (cancellation and admin refund both).
   It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook or the reconcile job.
+  A **partial** refund made in the Razorpay dashboard is recorded as a PROCESSED Refund row (once per
+  gateway refund id; payment stays CAPTURED), so release refuses to pay the full amount.
 - **One payment row per booking:** created on accept; `createOrder` only creates one for older
   bookings, under a row lock on the booking. Verify uses the row that owns the gateway order.
 - **Paid after cancel:** a payment captured after its booking was cancelled (checkout page left open)
@@ -171,16 +174,21 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   deleted accounts. At 80% of the global cap and when it is hit, the API logs `OTP_ABUSE_ALERT`
   once an hour, and a CloudWatch alarm emails it. Passwords: bcrypt cost 10, older cost-12 hashes
   re-made on login (docs/SECURITY.md). Access token 15 min, refresh token 7 days with rotation
-  and reuse detection; two clients refreshing one token at once end the whole login (M4). A password
+  and reuse detection; reuse or two clients refreshing one token at once end the whole login and its
+  live access tokens (M4, revokeUser). Logout ends the whole login (token family) the presented token
+  belongs to; presenting an already-rotated token also cuts access tokens. The app clears its query
+  cache on every sign-out and drops a refresh answer that arrives after the session changed. A password
   reset revokes access tokens too (M3). Soft-deleted accounts can't log in or refresh (M6).
   Payout release needs a real transfer reference (UTR/UPI 12-22 chars or pout_…), never reused (M10). The app logs out only on a 401/403 from the server, never on a network error.
 - **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
-  authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). First admin login returns 401
-  `TOTP_SETUP_REQUIRED` with `details.totpSecret` / `otpauthUrl`; the account is enrolled when the
-  first code is accepted, and the secret is never returned again. Codes can't be reused
+  authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). **The key is never given out at login**
+  (audit 2026-12-12: that let anyone with the password enrol their own authenticator). The operator
+  provisions it with `ADMIN_EMAIL=… CONFIRM_ADMIN_TOTP=yes npm run db:admin-totp -w @weyro/database`,
+  which prints the key and an otpauth link (make a QR from it); running it again replaces the key
+  (lost phone). Login answers 401 `TOTP_NOT_PROVISIONED` (no key yet), `TOTP_REQUIRED` or
+  `TOTP_INVALID`; the first accepted code sets `totpEnabledAt`. Codes can't be reused
   (`totpLastStep` compare-and-set); wrong codes count as failed logins. `verify-otp` (SMS code) is
-  refused for ADMIN. No recovery codes yet: a lost phone means clearing `totpSecret` in the database.
-  The error filter forwards `code` and `details` on 4xx errors.
+  refused for ADMIN. No recovery codes. The error filter forwards `code` and `details` on 4xx errors.
 - **Delete account (store requirement, user decision 2026-12-10):** `DELETE /auth/me`
   (`AccountDeletionService`), a button on every profile screen. Refused (409, plain reason) while a
   booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
@@ -207,7 +215,10 @@ blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the
 While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
 orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
 shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
-(`isProviderSuspended`, `redactForSuspendedProvider`). A BOTH account's customer side is unchanged.
+(`isProviderSuspended`, `redactForSuspendedProvider`). Same on the dashboard, `/quotations/my` and
+booking `completionNotes` (the delivery address typed at accept). It can't edit its profile, go
+available or share live location, and a KYC resubmission can't overwrite a suspension made meanwhile
+(compare-and-set). A BOTH account's customer side is unchanged.
 Suspending also cuts live sessions and sockets (re-checked every 60 s), clears the public profile
 cache, and notifies each customer with open work once.
 

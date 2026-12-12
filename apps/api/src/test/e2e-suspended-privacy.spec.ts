@@ -101,6 +101,27 @@ describe('Suspended business sees no customer details (H2, Postgres)', () => {
     expect(JSON.stringify(list.body)).not.toContain('Jubilee Hills');
   });
 
+  it('garage: dashboard and quote list hide customer details too', async () => {
+    const dash = await http().get(`${API}/providers/me/dashboard`).set(as(garage));
+    expect(dash.status).toBe(200);
+    const recent = dash.body.jobs.recent.find((b: { id: string }) => b.id === bookingId);
+    expect(recent.customer).toMatchObject({ firstName: 'Customer', lastName: '' });
+    expect(recent.request.address).toBe(HIDDEN_WHILE_SUSPENDED);
+    expect(JSON.stringify(dash.body)).not.toContain('Jubilee Hills');
+
+    const quotes = await http().get(`${API}/quotations/my`).set(as(garage));
+    expect(quotes.status).toBe(200);
+    expect(quotes.body.items[0].request).toMatchObject({ address: HIDDEN_WHILE_SUSPENDED, description: HIDDEN_WHILE_SUSPENDED, media: [] });
+    expect(JSON.stringify(quotes.body)).not.toContain('Jubilee Hills');
+  });
+
+  it('garage: cannot edit its public page or share live location', async () => {
+    const edit = await http().patch(`${API}/providers/me`).set(as(garage)).send({ isAvailable: true });
+    expect(edit.status).toBe(403);
+    const loc = await http().patch(`${API}/bookings/${bookingId}/location`).set(as(garage)).send({ latitude: 17.41, longitude: 78.44 });
+    expect(loc.status).toBe(403);
+  });
+
   it('garage: chats are gone', async () => {
     const threads = await http().get(`${API}/chat/threads`).set(as(garage));
     expect(threads.status).toBe(200);

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Platform as RNPlatform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiClient, isSessionRejected, setAccessToken, setTokenRefresher, setSessionExpiredHandler } from '@/services/api-client';
 import {
   roleMatches,
@@ -79,6 +80,11 @@ export async function performTokenRefresh(): Promise<{
     body: JSON.stringify({ refreshToken }),
   });
 
+  // Signed out (or into another account) while this refresh was in flight: never install the old
+  // account's tokens over the new session. Not a 401, so the current session isn't ended.
+  if ((await tokenStorage.getRefreshToken()) !== refreshToken) {
+    throw new Error('The session changed during a token refresh');
+  }
   await tokenStorage.setAccessToken(res.accessToken);
   await tokenStorage.setRefreshToken(res.refreshToken);
   // The api-client reads its in-memory copy first; without this the retried
@@ -90,6 +96,7 @@ export async function performTokenRefresh(): Promise<{
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   const customerProfile = (user as any)?.customerProfile ?? null;
   const providerProfile = (user as any)?.providerProfile ?? null;
@@ -250,7 +257,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clearOfflineQueue();
     setAccessToken(null);
     setUser(null);
-  }, []);
+    // The next account on this phone must not see the previous one's cached bookings, chats, addresses.
+    queryClient.clear();
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {

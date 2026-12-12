@@ -2,11 +2,16 @@ import { assertOwnedMediaKeys } from '../../common/media/media-key';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  assertProviderNotSuspended,
+  HIDDEN_WHILE_SUSPENDED,
+} from '../../common/guards/verified-provider.guard';
 import { PROVIDER_TYPE_CATEGORIES } from '@weyro/api-contracts';
 import { addDays, buildDailyBuckets, summariseAnalytics } from './analytics';
 import { istDayStart } from '../../common/utils/ist-day';
@@ -410,6 +415,9 @@ export class ProvidersService {
       }),
     ]);
 
+    // H2: a suspended business keeps its numbers but sees no customer details (same as the booking views).
+    const suspended = provider.verificationStatus === 'SUSPENDED';
+    const hiddenCustomer = { firstName: 'Customer', lastName: '' };
     const activeListings = listings.filter((item) => item.isActive).length;
     const lowStock = listings.filter(
       (item) => item.isActive && item.stockQuantity <= 3,
@@ -437,6 +445,7 @@ export class ProvidersService {
       },
       recentOrders: recentOrders.map((order) => ({
         ...order,
+        ...(suspended && order.customer ? { customer: hiddenCustomer } : {}),
         totalAmount: Number(order.totalAmount),
       })),
       recentQuotes: recentQuotes.map((quote) => ({
@@ -453,13 +462,13 @@ export class ProvidersService {
           scheduledAt: booking.scheduledAt,
           createdAt: booking.createdAt,
           completedAt: booking.completedAt,
-          customer: booking.customer,
+          customer: suspended && booking.customer ? hiddenCustomer : booking.customer,
           request: booking.quotation?.request
             ? {
                 id: booking.quotation.request.id,
                 title: booking.quotation.request.title,
                 category: booking.quotation.request.category,
-                address: booking.quotation.request.address,
+                address: suspended ? HIDDEN_WHILE_SUSPENDED : booking.quotation.request.address,
                 // C4: saved vehicle or the request's free-form make/model/year.
                 vehicle: (() => {
                   const v = resolveRequestVehicle(booking.quotation.request);
@@ -478,6 +487,8 @@ export class ProvidersService {
     dto: UpdateProviderProfileDto,
   ) {
     const id = this.providerId(user);
+    // A suspended business can't change its public page or go available again.
+    await assertProviderNotSuspended(this.prisma, id);
     await this.prisma.providerProfile.update({
       where: { id },
       data: dto,
@@ -528,8 +539,10 @@ export class ProvidersService {
       ['verification-documents'],
     );
 
-    const updated = await this.prisma.providerProfile.update({
-      where: { id },
+    // Compare-and-set on the status read above: a suspension made while this request was checking
+    // the documents must not be overwritten with PENDING.
+    const { count } = await this.prisma.providerProfile.updateMany({
+      where: { id, verificationStatus: provider.verificationStatus },
       data: {
         verificationDocuments: documents,
         verificationStatus: 'PENDING',
@@ -538,6 +551,10 @@ export class ProvidersService {
         auditorNotes: null,
       },
     });
+    if (count !== 1) {
+      throw new ConflictException('Your verification status just changed. Refresh and try again.');
+    }
+    const updated = { verificationStatus: 'PENDING' as const };
 
     await this.prisma.auditLog.create({
       data: {

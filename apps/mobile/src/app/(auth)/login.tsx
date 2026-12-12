@@ -8,7 +8,6 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
-  Linking,
 } from 'react-native';
 import { Image } from 'expo-image';
 import {
@@ -32,7 +31,6 @@ import {
   spacing,
   typography,
   displayFamily,
-  fontFamilyMono,
 } from '@/theme';
 import { PressableScale } from '@/components/ui';
 import { type EntryRole } from '@/auth/entryRole';
@@ -63,7 +61,7 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [errorNote, setErrorNote] = useState<string | null>(null);
   // Admin accounts: the server asks for an authenticator code (and, the first time, sets it up).
-  const [totp, setTotp] = useState<{ setup?: { totpSecret: string; otpauthUrl: string } } | null>(null);
+  const [totp, setTotp] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const mounted = useRef(true);
 
@@ -92,8 +90,9 @@ export default function LoginScreen() {
     } catch (err: any) {
       if (mounted.current) {
         const code = err instanceof ApiError ? err.body?.code : undefined;
-        if (typeof code === 'string' && code.startsWith('TOTP_')) {
-          setTotp((prev) => ({ setup: err.body?.details ?? prev?.setup }));
+        // TOTP_NOT_PROVISIONED has no code to type: only the message is shown.
+        if (code === 'TOTP_REQUIRED' || code === 'TOTP_INVALID') {
+          setTotp(true);
           setTotpCode('');
         }
         setErrorNote(err?.message || 'Invalid email/phone or password');
@@ -253,25 +252,6 @@ export default function LoginScreen() {
 
             {totp ? (
               <View style={styles.field}>
-                {totp.setup ? (
-                  <View style={styles.totpSetup}>
-                    <Text style={styles.totpText}>
-                      First admin sign-in: add Weyro Admin to an authenticator app (Google Authenticator,
-                      Microsoft Authenticator or Authy). Open it from the link below, or type this key in the app:
-                    </Text>
-                    <Text selectable style={styles.totpKey}>
-                      {totp.setup.totpSecret.replace(/(.{4})/g, '$1 ').trim()}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="link"
-                      accessibilityLabel="Open authenticator app"
-                      onPress={() => void Linking.openURL(totp.setup!.otpauthUrl).catch(() => undefined)}
-                      hitSlop={8}
-                    >
-                      <Text style={styles.totpLink}>Open authenticator app</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
                 <Text style={styles.label}>Authenticator code</Text>
                 <View style={styles.inputShell}>
                   <ShieldCheck size={16} color={palette.textMuted} strokeWidth={1.8} />
@@ -358,10 +338,6 @@ const ON_PHOTO_ACCENT = '#FF5A1F';
 const ON_PHOTO_DANGER = '#FF8A80';
 
 const styles = StyleSheet.create({
-  totpSetup: { gap: spacing.xs, marginBottom: spacing.sm },
-  totpText: { ...typography.caption, color: palette.onPhotoMuted },
-  totpKey: { fontFamily: fontFamilyMono, fontSize: 15, letterSpacing: 1, color: palette.onPhoto },
-  totpLink: { ...typography.caption, color: ON_PHOTO_ACCENT, textDecorationLine: 'underline' },
   container: {
     flex: 1,
     backgroundColor: palette.canvas,

@@ -465,6 +465,18 @@ describe('composition and prefills', () => {
     );
   });
 
+  it('never puts the exact address in the description every business can read', () => {
+    const tow = composeDescription(SERVICE_CONFIGS.TOWING, context(validValues.TOWING, { location: HOME, dropoff: KORAMANGALA }));
+    const spare = composeDescription(
+      SERVICE_CONFIGS.SPARE_PART,
+      { ...context(validValues.SPARE_PART, { location: HOME }), spareFulfillment: 'DELIVERY' },
+    );
+    for (const text of [tow, spare]) {
+      expect(text).not.toContain('12th Main Road');
+      expect(text).not.toContain('Koramangala 5th Block');
+    }
+  });
+
   it('prefills SOS and package entry points', () => {
     expect(
       initialValues(SERVICE_CONFIGS.ROADSIDE, 'Battery jumpstart', 'EMERGENCY'),

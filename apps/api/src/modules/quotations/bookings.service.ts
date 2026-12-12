@@ -479,6 +479,10 @@ export class BookingsService {
         'Only the assigned provider can share location for this booking',
       );
     }
+    // H2: a suspended business can't keep tracking towards the customer.
+    if (isProviderOwner && !isAdmin) {
+      await assertProviderNotSuspended(this.prisma, booking.providerId);
+    }
 
     if (
       booking.status === 'COMPLETED' ||

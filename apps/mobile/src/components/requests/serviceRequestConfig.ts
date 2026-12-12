@@ -362,10 +362,8 @@ const SERVICE_LIST: ServiceConfig[] = [
       lines.push(
         `Fulfilment: ${ctx.spareFulfillment === 'DELIVERY' ? 'Delivery' : 'Dealer pickup'}`,
       );
-      if (ctx.spareFulfillment === 'DELIVERY') {
-        const place = effectiveLocationFor(SERVICE_CONFIGS.SPARE_PART, ctx);
-        if (place) lines.push(`Delivery address: ${place.address}`);
-      }
+      // No address here: the description is shown to every business, while the address field is
+      // masked by the server until a business wins the job.
       return lines;
     },
     prefill: (title) => ({ partName: title }),
@@ -439,13 +437,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     defaults: { pickupTime: 'Today' },
     titleFor: (ctx) =>
       ctx.dropoff ? `Tow to ${shortPlace(ctx.dropoff)}` : 'Towing request',
-    extraDescription: (ctx) => {
-      const pickup = effectiveLocationFor(SERVICE_CONFIGS.TOWING, ctx);
-      const lines: string[] = [];
-      if (pickup) lines.push(`Pickup: ${pickup.address}`);
-      if (ctx.dropoff) lines.push(`Destination: ${ctx.dropoff.address}`);
-      return lines;
-    },
     prefill: (title): DraftValues => {
       if (/wheel|hook/i.test(title)) return { towingType: 'HOOK_AND_CHAIN' };
       return {};

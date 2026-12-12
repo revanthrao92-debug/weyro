@@ -20,6 +20,7 @@ describe('ProvidersService.submitVerificationDocuments', () => {
       providerProfile: {
         findUnique: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -55,9 +56,7 @@ describe('ProvidersService.submitVerificationDocuments', () => {
     prisma.providerProfile.findUnique.mockResolvedValue({
       verificationStatus: 'REJECTED',
     });
-    prisma.providerProfile.update.mockResolvedValue({
-      verificationStatus: 'PENDING',
-    });
+    prisma.providerProfile.updateMany.mockResolvedValue({ count: 1 });
 
     const result = await service.submitVerificationDocuments(user, {
       documents: [
@@ -68,8 +67,9 @@ describe('ProvidersService.submitVerificationDocuments', () => {
       ],
     });
 
-    expect(prisma.providerProfile.update).toHaveBeenCalledWith({
-      where: { id: 'provider-1' },
+    expect(prisma.providerProfile.updateMany).toHaveBeenCalledWith({
+      // Compare-and-set: only if the status is still the one that was read.
+      where: { id: 'provider-1', verificationStatus: 'REJECTED' },
       data: expect.objectContaining({
         verificationStatus: 'PENDING',
         verifiedAt: null,
@@ -91,6 +91,18 @@ describe('ProvidersService.submitVerificationDocuments', () => {
       verificationStatus: 'PENDING',
       documentCount: 1,
     });
+  });
+
+  it('does not overwrite a suspension made while the documents were being checked', async () => {
+    prisma.providerProfile.findUnique.mockResolvedValue({ verificationStatus: 'REJECTED' });
+    prisma.providerProfile.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      service.submitVerificationDocuments(user, {
+        documents: [{ label: 'GST certificate', key: 'verification-documents/user-provider-1/gst.pdf' }],
+      }),
+    ).rejects.toThrow('Your verification status just changed');
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('H4: rejects document keys that were never finalized', async () => {

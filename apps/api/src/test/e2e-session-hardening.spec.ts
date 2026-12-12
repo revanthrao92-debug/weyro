@@ -75,6 +75,28 @@ describe('Session hardening (Postgres)', () => {
     }
   });
 
+  it('logout with a token a copy already rotated ends the copy\'s login too', async () => {
+    const u = await register();
+    const me = (token: string) => http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${token}` });
+    // A thief rotates a copy of the refresh token first.
+    const stolen = await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken });
+    expect(stolen.status).toBe(201);
+    // The owner signs out with the (now rotated) token they still hold.
+    const out = await http().post(`${API}/auth/logout`).set({ Authorization: `Bearer ${u.accessToken}` }).send({ refreshToken: u.refreshToken });
+    expect(out.status).toBe(201);
+    expect((await http().post(`${API}/auth/refresh`).send({ refreshToken: stolen.body.refreshToken })).status).toBe(401);
+    expect((await me(stolen.body.accessToken)).status).toBe(401);
+  });
+
+  it('refresh-token reuse also ends the access token the thief already holds', async () => {
+    const u = await register();
+    const thief = await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken });
+    expect(thief.status).toBe(201);
+    // The owner's app presents the old token: reuse detected.
+    expect((await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken })).status).toBe(401);
+    expect((await http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${thief.body.accessToken}` })).status).toBe(401);
+  });
+
   it('M6: a soft-deleted account cannot log in or refresh, even if still marked active', async () => {
     const u = await register();
     await prisma.user.update({ where: { id: u.user.id }, data: { deletedAt: new Date() } });

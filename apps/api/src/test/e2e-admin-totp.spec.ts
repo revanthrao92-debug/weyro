@@ -10,7 +10,7 @@ import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../modules/auth/auth.service';
 import { env } from '../config/env.config';
-import { totpAt } from '../common/auth/totp';
+import { generateTotpSecret, totpAt } from '../common/auth/totp';
 import { seedRegisterOtp } from './otp-helper';
 
 describe('Admin 2-step login (Postgres)', () => {
@@ -43,22 +43,30 @@ describe('Admin 2-step login (Postgres)', () => {
     await app.close();
   });
 
-  it('enrols on first login, then needs a fresh code every time', async () => {
-    // Password alone: no tokens, setup secret returned.
+  it('never hands out a key at login; a provisioned key enrols on the first good code', async () => {
+    // Not provisioned: refused, and no key or link in the response for a password-only caller.
     const first = await login();
     expect(first.status).toBe(401);
-    expect(first.body).toMatchObject({ code: 'TOTP_SETUP_REQUIRED' });
+    expect(first.body).toMatchObject({ code: 'TOTP_NOT_PROVISIONED' });
+    expect(first.body.details).toBeUndefined();
     expect(first.body.accessToken).toBeUndefined();
-    const secret: string = first.body.details.totpSecret;
-    expect(secret).toMatch(/^[A-Z2-7]{32}$/);
-    expect(first.body.details.otpauthUrl).toContain(`secret=${secret}`);
+    expect((await prisma.user.findUnique({ where: { id: userId } }))!.totpSecret).toBeNull();
 
-    // Same secret on a retry before enrolment (no reshuffle that would break a half-done setup).
-    expect((await login()).body.details.totpSecret).toBe(secret);
+    // The operator provisions the key out of band (npm run db:admin-totp).
+    const secret = generateTotpSecret();
+    await prisma.user.update({ where: { id: userId }, data: { totpSecret: secret } });
+
+    // Password alone now asks for a code, still without the key.
+    const noCodeYet = await login();
+    expect(noCodeYet.status).toBe(401);
+    expect(noCodeYet.body).toMatchObject({ code: 'TOTP_REQUIRED' });
+    expect(JSON.stringify(noCodeYet.body)).not.toContain(secret);
 
     // Wrong code: refused, still not enrolled.
     const wrong = await login(totpAt(secret, step() + 5));
     expect(wrong.status).toBe(401);
+    expect(wrong.body.code).toBe('TOTP_INVALID');
+    expect(JSON.stringify(wrong.body)).not.toContain(secret);
     expect((await prisma.user.findUnique({ where: { id: userId } }))!.totpEnabledAt).toBeNull();
 
     // Correct code: tokens, enrolled, secret never in the response.

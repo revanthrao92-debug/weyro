@@ -1,5 +1,6 @@
 import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
 import { serializeBooking } from './booking-serializer';
+import { HIDDEN_WHILE_SUSPENDED, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -569,17 +570,22 @@ export class QuotationsService {
       },
     });
 
+    // H2: a suspended business keeps its quote list (status, money) but no customer details.
+    const suspended = await isProviderSuspended(this.prisma, user.providerProfileId);
     const masked = items.map((item) => ({
       ...item,
+      ...(suspended && item.booking ? { booking: { ...item.booking, completionNotes: null } } : {}),
       request: item.request
         ? {
             ...item.request,
             // C4: saved vehicle or the request's free-form make/model/year.
             vehicle: resolveRequestVehicle(item.request),
-            address:
-              item.status === 'ACCEPTED'
+            address: suspended
+              ? HIDDEN_WHILE_SUSPENDED
+              : item.status === 'ACCEPTED'
                 ? item.request.address
                 : this.maskAddress(item.request.address),
+            ...(suspended ? { description: HIDDEN_WHILE_SUSPENDED, media: [] } : {}),
           }
         : item.request,
     }));

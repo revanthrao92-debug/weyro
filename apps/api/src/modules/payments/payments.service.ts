@@ -715,8 +715,25 @@ export class PaymentsService {
       return;
     }
     if (refundMinorUnits < capturedMinorUnits) {
+      // Record it (once per gateway refund) so releasePayment's refund total sees it and never pays
+      // the provider the full captured amount. The payment itself stays CAPTURED.
+      const known = gatewayRefundId
+        ? await this.prisma.refund.findUnique({ where: { gatewayRefundId } })
+        : null;
+      if (!known) {
+        await this.prisma.refund.create({
+          data: {
+            paymentId: payment.id,
+            amount: refundMinorUnits / 100,
+            currency: payment.currency,
+            gatewayRefundId,
+            status: 'PROCESSED',
+            reason: 'gateway_dashboard_partial',
+          },
+        });
+      }
       this.logger.warn(
-        `Partial refund ${eventId} for payment ${payment.id} (${refundMinorUnits}/${capturedMinorUnits}) — local status left ${payment.status}`,
+        `Partial refund ${eventId} for payment ${payment.id} (${refundMinorUnits}/${capturedMinorUnits}) recorded — local status left ${payment.status}`,
       );
       return;
     }
