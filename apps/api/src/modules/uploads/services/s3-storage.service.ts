@@ -120,7 +120,6 @@ export class S3StorageService implements StorageService {
     const {
       contentType,
       folder = 'damage-requests',
-      fileSize,
       ownerId,
     } = params;
     const cleanExt =
@@ -140,7 +139,10 @@ export class S3StorageService implements StorageService {
       Bucket: this.bucket,
       Key: key,
       ContentType: contentType,
-      ...(fileSize ? { ContentLength: fileSize } : {}),
+      // No signed ContentLength: Android clients send a size that does not match it and S3 answers
+      // 403. finalizeImage enforces MAX_UPLOAD_FILE_SIZE; unfinalized objects are swept by the cleanup.
+      // shortcut: a client can PUT a large object before finalize rejects it; use a presigned POST
+      // with content-length-range if storage abuse shows up.
     });
 
     const uploadUrl = await getSignedUrl(this.s3Client, command, {
