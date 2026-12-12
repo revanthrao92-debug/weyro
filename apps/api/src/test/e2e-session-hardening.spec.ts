@@ -75,26 +75,28 @@ describe('Session hardening (Postgres)', () => {
     }
   });
 
+  // These two call AuthService.refreshToken directly: /auth/refresh is throttled to 10/min per IP, and
+  // with REDIS_URL every e2e suite shares that counter (same reason the helpers register via the service).
   it('logout with a token a copy already rotated ends the copy\'s login too', async () => {
     const u = await register();
+    const auth = app.get(AuthService);
     const me = (token: string) => http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${token}` });
     // A thief rotates a copy of the refresh token first.
-    const stolen = await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken });
-    expect(stolen.status).toBe(201);
+    const stolen = await auth.refreshToken(u.refreshToken);
     // The owner signs out with the (now rotated) token they still hold.
     const out = await http().post(`${API}/auth/logout`).set({ Authorization: `Bearer ${u.accessToken}` }).send({ refreshToken: u.refreshToken });
     expect(out.status).toBe(201);
-    expect((await http().post(`${API}/auth/refresh`).send({ refreshToken: stolen.body.refreshToken })).status).toBe(401);
-    expect((await me(stolen.body.accessToken)).status).toBe(401);
+    await expect(auth.refreshToken(stolen.refreshToken)).rejects.toThrow();
+    expect((await me(stolen.accessToken)).status).toBe(401);
   });
 
   it('refresh-token reuse also ends the access token the thief already holds', async () => {
     const u = await register();
-    const thief = await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken });
-    expect(thief.status).toBe(201);
+    const auth = app.get(AuthService);
+    const thief = await auth.refreshToken(u.refreshToken);
     // The owner's app presents the old token: reuse detected.
-    expect((await http().post(`${API}/auth/refresh`).send({ refreshToken: u.refreshToken })).status).toBe(401);
-    expect((await http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${thief.body.accessToken}` })).status).toBe(401);
+    await expect(auth.refreshToken(u.refreshToken)).rejects.toThrow('reuse detected');
+    expect((await http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${thief.accessToken}` })).status).toBe(401);
   });
 
   it('M6: a soft-deleted account cannot log in or refresh, even if still marked active', async () => {
