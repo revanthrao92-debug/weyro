@@ -16,6 +16,8 @@ describe('PaymentsService', () => {
         findUnique: jest.fn(),
       },
       payment: {
+        // paid-after-cancel refund check: nothing to refund by default
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
         findUnique: jest.fn(),
@@ -626,6 +628,22 @@ describe('PaymentsService', () => {
           expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('manual follow-up'));
         });
 
+        it('BUG-06: a timeout AFTER Razorpay made the refund keeps REFUND_PENDING (no rollback, so no second refund or payout)', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockGateway.findRefund!
+            .mockResolvedValueOnce(null) // before: no refund yet
+            .mockResolvedValueOnce({ refundId: 'rfnd_made', status: 'pending' }); // after the timeout: it exists
+          mockGateway.refundPayment.mockRejectedValue(new Error('ETIMEDOUT'));
+
+          const result = await service.refundCapturedBookingPayment('pay-1', { reason: 'admin_refund' });
+
+          expect(result).toEqual({ status: 'REFUND_PENDING', refundId: 'rf-1' });
+          expect(mockPrisma.refund.update).toHaveBeenCalledWith({ where: { id: 'rf-1' }, data: { gatewayRefundId: 'rfnd_made' } });
+          expect(mockPrisma.payment.updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: { status: 'CAPTURED' } }),
+          );
+        });
+
         it('skips payments that are not CAPTURED, and loses gracefully to a concurrent claim', async () => {
           mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('PENDING'));
           expect(await service.refundCapturedBookingPayment('pay-1', { reason: 'x' })).toEqual({ status: 'SKIPPED' });
@@ -676,7 +694,7 @@ describe('PaymentsService', () => {
       };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
-        update: jest.fn().mockResolvedValue({ stockQuantity: 3 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       };
 
       const payload = {
@@ -697,8 +715,8 @@ describe('PaymentsService', () => {
       const result = await service.handleWebhook('{}', 'valid_sig', payload);
 
       expect(result.status).toBe('processed');
-      expect(mockPrisma.sparePart.update).toHaveBeenCalledWith({
-        where: { id: 'part-1' },
+      expect(mockPrisma.sparePart.updateMany).toHaveBeenCalledWith({
+        where: { id: 'part-1', stockQuantity: { gte: 2 } },
         data: { stockQuantity: { decrement: 2 } },
       });
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
@@ -764,7 +782,7 @@ describe('PaymentsService', () => {
       );
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: { id: 'spo-cancelled', status: 'CANCELLED' },
-        data: { status: 'REFUNDED' },
+        data: { status: 'REFUNDED', refundedAt: expect.any(Date) },
       });
     });
 
@@ -787,7 +805,7 @@ describe('PaymentsService', () => {
       };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PACKAGE' }),
-        update: jest.fn(),
+        updateMany: jest.fn(),
       };
 
       await service.handleWebhook('{}', 'valid_sig', {
@@ -805,7 +823,7 @@ describe('PaymentsService', () => {
         },
       });
 
-      expect(mockPrisma.sparePart.update).not.toHaveBeenCalled();
+      expect(mockPrisma.sparePart.updateMany).not.toHaveBeenCalled();
       // settle claims the order via the conditional updateMany
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: {

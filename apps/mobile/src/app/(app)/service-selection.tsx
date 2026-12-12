@@ -142,11 +142,18 @@ const styles = StyleSheet.create({
   grid: { gap: spacing.md },
 
   card: {
+
     height: 108,
-    borderRadius: radii.lg,
-    backgroundColor: palette.surfaceAlt, // fallback behind imagery
+
+    // fallback behind imagery
     overflow: 'hidden',
+
     justifyContent: 'center',
+
+    borderBottomWidth: StyleSheet.hairlineWidth,
+
+    borderBottomColor: palette.border,
+
   },
   cardPhoto: {
     position: 'absolute',
@@ -172,7 +179,7 @@ const styles = StyleSheet.create({
   iconChip: {
     width: 40,
     height: 40,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
     backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: palette.borderStrong,

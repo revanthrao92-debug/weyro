@@ -9,6 +9,9 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 export function normalizePhone(input: string): string | null {
   const parsed = parsePhoneNumberFromString(input.trim(), 'IN');
   if (!parsed || !parsed.isValid()) return null;
+  // H8: India-only launch. Indian mobiles are +91 then 10 digits starting 6-9; anything else
+  // (foreign numbers, landlines) would only ever cost SMS money, the usual "SMS pumping" target.
+  if (!/^\+91[6-9]\d{9}$/.test(parsed.number)) return null;
   return parsed.number; // E.164
 }
 
@@ -22,6 +25,22 @@ export function normalizeRegistrationNumber(input: string): string {
 }
 
 /** Shared phone field: validates with libphonenumber and outputs E.164. */
+/**
+ * Rules for a partial update (PATCH) built from the create rules, WITHOUT the
+ * create defaults. Zod 4 still fills `.default()` values inside `.partial()`,
+ * so `{ isActive: false }` used to come out as `{ isActive: false,
+ * stockQuantity: 1, condition: 'AFTERMARKET', ... }` and overwrite real data.
+ */
+export function partialUpdate<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
+  const shape = Object.fromEntries(
+    Object.entries(schema.shape).map(([key, field]) => [
+      key,
+      field instanceof z.ZodDefault ? field.unwrap() : field,
+    ]),
+  );
+  return z.object(shape).strict().partial() as unknown as ReturnType<z.ZodObject<T>['partial']>;
+}
+
 export const phoneSchema = z
   .string()
   .trim()
@@ -30,7 +49,7 @@ export const phoneSchema = z
   .transform((value, ctx) => {
     const normalized = normalizePhone(value);
     if (!normalized) {
-      ctx.addIssue({ code: 'custom', message: 'Enter a valid phone number' });
+      ctx.addIssue({ code: 'custom', message: 'Enter a valid Indian mobile number' });
       return z.NEVER;
     }
     return normalized;
@@ -62,6 +81,7 @@ export const RegisterSchema = z
         'TOWING',
         'ROADSIDE',
         'DRIVER',
+        'DETAILING_STUDIO',
       ])
       .optional(),
     description: z.string().optional(),
@@ -126,6 +146,8 @@ export const LoginSchema = z
     emailOrPhone: z.string().min(3),
     password: z.string().min(1),
     email: z.string().optional(),
+    // Admin accounts only: 6-digit code from the authenticator app (H1).
+    totpCode: z.string().regex(/^\d{6}$/).optional(),
   })
   .strict();
 
@@ -136,18 +158,6 @@ export const RefreshTokenSchema = z
   .strict();
 
 // Vehicle validation
-export const CreateVehicleSchema = z
-  .object({
-    make: z.string().min(1),
-    model: z.string().min(1),
-    year: z.number().int().min(1980).max(new Date().getFullYear() + 1),
-    registrationNumber: z.string().min(4).max(20),
-    vinNumber: z.string().optional(),
-    fuelType: z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG']),
-    color: z.string().optional(),
-  })
-  .strict();
-
 // Service Request validation
 export const CreateServiceRequestSchema = z
   .object({
@@ -163,6 +173,7 @@ export const CreateServiceRequestSchema = z
         'TOWING',
         'ROADSIDE',
         'INSPECTION',
+        'DETAILING',
         'MECHANICAL',
         'BODYWORK',
       ])
@@ -175,7 +186,6 @@ export const CreateServiceRequestSchema = z
     urgency: z.enum(['NORMAL', 'URGENT', 'EMERGENCY']).default('NORMAL'),
     mediaUrls: z.array(z.string()).default([]),
     damagePhotos: z.array(z.string()).default([]),
-    isBroadcast: z.boolean().default(true),
     fulfillmentType: z
       .enum(['ON_SITE', 'WORKSHOP_VISIT', 'PARTS_SHIPPING', 'TOW_TO_GARAGE'])
       .optional(),
@@ -222,20 +232,33 @@ export const CreateServiceRequestSchema = z
   });
 
 // Quotation validation (Note: totalCost is computed server-side, providerId is derived from JWT)
-export const CreateQuotationSchema = z
+export const QuotationFieldsSchema = z
   .object({
     partsCost: z.number().min(0),
     labourCost: z.number().min(0).default(0),
     shippingCost: z.number().min(0).optional(),
     partCondition: z.enum(['OEM', 'AFTERMARKET', 'USED']).optional(),
     warrantyDays: z.number().int().min(0).default(30),
-    etaDescription: z.string().min(2),
+    // Old app versions send free text; new ones send startsAt + durationHours and the server writes the text.
+    etaDescription: z.string().min(2).optional(),
+    startsAt: z.string().datetime({ offset: true }).optional(),
+    durationHours: z.number().int().min(1).max(30 * 24).optional(),
     deliveryMethod: z
       .enum(['PICKUP', 'DOORSTEP_DELIVERY', 'PARTS_COURIER', 'ON_SITE_FITMENT'])
       .optional(),
     notes: z.string().max(1000).optional(),
   })
   .strict();
+
+export const CreateQuotationSchema = QuotationFieldsSchema
+  .refine((q) => (q.startsAt === undefined) === (q.durationHours === undefined), {
+    message: 'Send both startsAt and durationHours, or neither',
+    path: ['durationHours'],
+  })
+  .refine((q) => q.etaDescription !== undefined || q.startsAt !== undefined, {
+    message: 'Say when you can start and how long it takes',
+    path: ['startsAt'],
+  });
 
 // Live provider tracking
 export const UpdateBookingLocationSchema = z
@@ -304,7 +327,12 @@ export const CreateReviewSchema = z
 export const ReleasePaymentSchema = z
   .object({
     bookingId: z.string().uuid(),
-    payoutReference: z.string().min(1).max(255),
+    // M10: a real bank transfer reference: UTR / IMPS / UPI ref (12-22 letters and digits), or a
+    // Razorpay payout id (pout_...). Free text like "done" or "paid" is refused.
+    payoutReference: z
+      .string()
+      .trim()
+      .regex(/^(?:[A-Za-z0-9]{12,22}|pout_[A-Za-z0-9]{10,20})$/, 'Enter the bank UTR / UPI reference or Razorpay payout id'),
     notes: z.string().max(1000).optional(),
   })
   .strict();
@@ -344,7 +372,6 @@ export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
 export type RefreshTokenInput = z.infer<typeof RefreshTokenSchema>;
-export type CreateVehicleInput = z.infer<typeof CreateVehicleSchema>;
 export type CreateServiceRequestInput = z.infer<typeof CreateServiceRequestSchema>;
 export type CreateQuotationInput = z.infer<typeof CreateQuotationSchema>;
 export type AcceptQuotationInput = z.infer<typeof AcceptQuotationSchema>;

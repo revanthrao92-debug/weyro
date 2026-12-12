@@ -10,13 +10,19 @@ import {
   MapPin,
   Settings2,
   ShoppingBag,
+  Trash2,
   UserRoundPen,
+  UserX,
+  ShieldCheck,
+  FileText,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { DriverProfileScreen } from '@/components/driver/DriverProfileScreen';
-import { DealerProfileScreen } from '@/components/dealer/DealerProfileScreen';
-import { MechanicProfileScreen } from '@/components/mechanic/MechanicProfileScreen';
+import { ProviderProfileScreen } from '@/components/provider/ProviderProfileScreen';
 import { AdminProfileScreen } from '@/components/admin/AdminProfileScreen';
+import { FEATURES } from '@/config/features';
+import * as WebBrowser from 'expo-web-browser';
+import { LEGAL_URLS } from '@/config/contact';
 import {
   ScreenContainer,
   ListItem,
@@ -27,14 +33,13 @@ import {
 import {
   palette,
   spacing,
-  radii,
   typography,
   displayFamily,
 } from '@/theme';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, role, logout, providerProfile } = useAuth();
+  const { user, role, logout, deleteAccount, providerProfile } = useAuth();
 
   const name = user?.customerProfile?.firstName
     ? `${user.customerProfile.firstName} ${user.customerProfile.lastName ?? ''}`.trim()
@@ -50,15 +55,22 @@ export default function ProfileScreen() {
   }
 
   if (providerProfile?.providerType === 'PARTS_DEALER') {
-    return <DealerProfileScreen />;
+    return <ProviderProfileScreen />;
   }
 
   if (
-    ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'TOWING', 'ROADSIDE'].includes(
+    [
+      'MECHANIC',
+      'GARAGE',
+      'AUTHORIZED_CENTER',
+      'DETAILING_STUDIO',
+      'TOWING',
+      'ROADSIDE',
+    ].includes(
       providerProfile?.providerType ?? '',
     )
   ) {
-    return <MechanicProfileScreen />;
+    return <ProviderProfileScreen />;
   }
 
   return (
@@ -144,15 +156,17 @@ export default function ProfileScreen() {
 
         <SectionHead title="Activity" />
         <View style={styles.list}>
-          <ListItem
-            bare
-            divider
-            title="Driver Go"
-            subtitle="Driver bookings and history"
-            left={<IconRow Icon={Car} />}
-            onPress={() => router.push('/driver-go/bookings')}
-            accessibilityLabel="Driver Go bookings"
-          />
+          {FEATURES.driverGo ? (
+            <ListItem
+              bare
+              divider
+              title="Driver Go"
+              subtitle="Driver bookings and history"
+              left={<IconRow Icon={Car} />}
+              onPress={() => router.push('/driver-go/bookings')}
+              accessibilityLabel="Driver Go bookings"
+            />
+          ) : null}
           <ListItem
             bare
             divider
@@ -191,6 +205,30 @@ export default function ProfileScreen() {
           />
           <ListItem
             bare
+            divider
+            title="Blocked people"
+            left={<IconRow Icon={UserX} />}
+            onPress={() => router.push('/blocked')}
+            accessibilityLabel="Blocked people"
+          />
+          <ListItem
+            bare
+            divider
+            title="Privacy policy"
+            left={<IconRow Icon={ShieldCheck} />}
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)}
+            accessibilityLabel="Privacy policy"
+          />
+          <ListItem
+            bare
+            divider
+            title="Terms and refunds"
+            left={<IconRow Icon={FileText} />}
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)}
+            accessibilityLabel="Terms of service and refund policy"
+          />
+          <ListItem
+            bare
             title="Help & support"
             left={<IconRow Icon={LifeBuoy} />}
             onPress={() => router.push('/help')}
@@ -208,6 +246,18 @@ export default function ProfileScreen() {
         >
           <LogOut size={18} color={palette.danger} strokeWidth={1.8} />
           <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            void deleteAccount();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Delete account"
+          style={styles.signOut}
+        >
+          <Trash2 size={18} color={palette.danger} strokeWidth={1.8} />
+          <Text style={styles.signOutText}>Delete account</Text>
         </Pressable>
       </ScrollView>
     </ScreenContainer>
@@ -269,10 +319,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingVertical: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
   },
   tileLabel: { ...typography.label, color: palette.textSecondary },
   list: {
@@ -280,17 +326,14 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
   },
   iconPad: { width: 28 },
+  // Plain red text rows, no box (house rule).
   signOut: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    marginTop: spacing.xl,
-    paddingVertical: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.dangerSoftBg,
-    backgroundColor: palette.dangerSoftBg,
+    marginTop: spacing.lg,
+    minHeight: 48,
   },
   signOutText: { ...typography.captionMedium, color: palette.danger },
 });

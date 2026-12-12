@@ -1,3 +1,4 @@
+import { HIDDEN_WHILE_SUSPENDED } from '../../common/guards/verified-provider.guard';
 import {
   toPaymentSummary,
   toPublicCustomer,
@@ -53,3 +54,33 @@ export function serializeBooking(booking: any, role: string) {
   };
 }
 
+/** H2: what a suspended business still sees of a booking: status, money, ref; no customer details. */
+export function redactForSuspendedProvider<T extends Record<string, any>>(booking: T): T {
+  const request = booking.quotation?.request;
+  return {
+    ...booking,
+    customer: booking.customer
+      ? { ...booking.customer, firstName: 'Customer', lastName: '', avatarUrl: null }
+      : booking.customer,
+    ...(request
+      ? {
+          quotation: {
+            ...booking.quotation,
+            request: {
+              ...request,
+              description: HIDDEN_WHILE_SUSPENDED,
+              address: HIDDEN_WHILE_SUSPENDED,
+              latitude: null,
+              longitude: null,
+              location: undefined,
+              dropoffAddress: request.dropoffAddress ? HIDDEN_WHILE_SUSPENDED : null,
+              dropoffLatitude: null,
+              dropoffLongitude: null,
+              dropoffLocation: undefined,
+              media: [],
+            },
+          },
+        }
+      : {}),
+  };
+}

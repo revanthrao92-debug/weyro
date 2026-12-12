@@ -93,7 +93,7 @@ describe('DriverGoService.verifyStartOtp (M7)', () => {
       return result;
     });
 
-    expect(await guess(CODE)).toBe('Booking changed, refresh and try again');
+    expect(await guess(CODE)).toBe('This trip just changed. Refresh and try again.');
     expect(job.status).toBe('CANCELLED'); // not resurrected into IN_PROGRESS
   });
 
@@ -117,8 +117,9 @@ describe('DriverGoService.verifyStartOtp (M7)', () => {
 import { DriverGoCustomerService } from './driver-go-customer.service';
 
 describe('DriverGoCustomerService.getStartCode (M7)', () => {
-  it('issues a 6-digit code, stores only its hash, and resets the attempt counter', async () => {
-    const stored: { startOtpHash?: string; startOtpAttempts?: number } = {};
+  it('issues a 6-digit code, stores only its hash, and never resets the attempt counter', async () => {
+    // Four wrong guesses already made: showing the code again must not hand out 5 fresh tries.
+    const stored: { startOtpHash?: string; startOtpAttempts?: number } = { startOtpAttempts: 4 };
     const prisma: any = {
       driverBooking: {
         findFirst: jest.fn().mockResolvedValue({ id: 'job-1', status: 'ARRIVED' }),
@@ -133,9 +134,37 @@ describe('DriverGoCustomerService.getStartCode (M7)', () => {
       expect(code).toMatch(/^[1-9]\d{5}$/); // exactly 6 digits, never a leading zero
       expect(stored.startOtpHash).toBe(hashDriverStartOtp(code));
       expect(stored.startOtpHash).not.toContain(code);
-      expect(stored.startOtpAttempts).toBe(0);
+      expect(stored.startOtpAttempts).toBe(4);
       seen.add(code);
     }
     expect(seen.size).toBeGreaterThan(30); // not a constant
   });
 });
+
+describe('DriverGoCustomerService.createBooking – offline drivers', () => {
+  it('refuses a booking with a driver who switched themselves offline', async () => {
+    const prisma: any = {
+      vehicle: { findFirst: jest.fn().mockResolvedValue({ id: 'v1', transmission: null }) },
+      providerProfile: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'd1', driverProfile: { isOnline: false, availability: [] } }),
+      },
+      driverBooking: { create: jest.fn() },
+    };
+    const service = new DriverGoCustomerService(prisma, {} as any);
+    await expect(
+      service.createBooking({ sub: 'u', customerProfileId: 'cust-1' } as any, {
+        driverId: 'd1',
+        vehicleId: 'v1',
+        engagement: 'HOURLY',
+        scheduleMode: 'SCHEDULED',
+        startAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+        durationHours: 2,
+        pickupAddress: 'Kukatpally',
+        pickupLatitude: 17.49,
+        pickupLongitude: 78.39,
+      } as any),
+    ).rejects.toThrow('not taking bookings right now');
+    expect(prisma.driverBooking.create).not.toHaveBeenCalled();
+  });
+});
+

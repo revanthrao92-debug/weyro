@@ -1,13 +1,15 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { PaymentsService } from '../payments/payments.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { env } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AdvisoryLockService } from '../../prisma/advisory-lock.service';
-import { settleBookingPayment, settleSparePartOrderPayment } from '../payments/settle-payment';
+import { refundCancelledSpareOrder, settleBookingPayment, settleSparePartOrderPayment } from '../payments/settle-payment';
 import {
   PaymentGateway,
   PAYMENT_GATEWAY,
 } from '../payments/interfaces/payment-gateway.interface';
+import { ensureCaptured } from '../payments/ensure-captured';
 
 /**
  * STEP 2 — Payment reconciliation.
@@ -37,6 +39,8 @@ export class PaymentReconcileService {
     // Gateway is optional so tests can run with mock rows.
     @Inject(PAYMENT_GATEWAY)
     private readonly paymentGateway?: PaymentGateway,
+    @Optional()
+    private readonly payments?: PaymentsService,
   ) {}
 
   private gateway(): {
@@ -56,6 +60,7 @@ export class PaymentReconcileService {
         status: string;
       }[]
     >;
+    capturePayment: PaymentGateway['capturePayment'];
   } {
     if (!this.paymentGateway) {
       throw new Error('Reconciliation requires a configured PaymentGateway');
@@ -78,6 +83,9 @@ export class PaymentReconcileService {
       const stale = await this.prisma.payment.findMany({
         where: {
           status: { in: ['PENDING', 'AUTHORIZED'] as never },
+          // No gateway order = the customer never started paying: nothing to
+          // check. Without this, unpaid bookings filled every batch forever.
+          gatewayOrderId: { not: null },
           updatedAt: { lt: cutoff },
         },
         orderBy: { createdAt: 'asc' },
@@ -103,14 +111,27 @@ export class PaymentReconcileService {
         try {
           await this.reconcileOne(row);
         } catch (err: any) {
+          // Log only: an audit row here was written every minute, forever,
+          // for one stuck payment. Retry after the next window instead.
           this.logger.error(
             `Reconciliation for payment ${row.id} errored: ${err?.message ?? err}`,
           );
-          await this.audit(row.id, row.status, 'error', err?.message);
         }
+        // Rows still unsettled go to the back of the queue (by updatedAt), so
+        // the batch rotates through every row instead of the oldest 25 forever.
+        await this.prisma.payment
+          .updateMany({
+            where: { id: row.id, status: { in: ['PENDING', 'AUTHORIZED'] as never } },
+            data: { updatedAt: new Date() },
+          })
+          .catch(() => undefined);
       }
 
       await this.reconcileSparePartOrders(cutoff, batchSize);
+      // Paid after the booking was cancelled (any path): refund it.
+      await this.payments
+        ?.refundIfBookingCancelled()
+        .catch((err: any) => this.logger.error(`Paid-after-cancel refund sweep errored: ${err?.message ?? err}`));
     } finally {
       await this.advisoryLock.release(ACTION);
     }
@@ -147,6 +168,20 @@ export class PaymentReconcileService {
     switch (remote.status) {
       case 'captured':
       case 'authorized': {
+        // `authorized` only reserves the money: capture it for the exact amount first. If that
+        // fails, leave the row as it is for the next run (never record a hold as paid).
+        let captured;
+        try {
+          captured = await ensureCaptured(
+            this.gateway(),
+            remote,
+            Math.round(Number(row.amount) * 100),
+            String(row.currency),
+          );
+        } catch (err: any) {
+          this.logger.warn(`Reconcile ${row.id}: not settled, ${err?.message ?? 'capture failed'}`);
+          return;
+        }
         const r = await this.prisma.$transaction((tx) =>
           settleBookingPayment(
             tx,
@@ -158,7 +193,7 @@ export class PaymentReconcileService {
           ),
         );
         if (r.applied) {
-          await this.audit(row.id, row.status, `settled→${remote.status}`);
+          await this.audit(row.id, row.status, `settled→${captured.status}`);
         }
         return;
       }
@@ -240,14 +275,21 @@ export class PaymentReconcileService {
 
     const stale = await this.prisma.sparePartOrder.findMany({
       where: {
-        status: 'PENDING',
+        // FAILED too: a later attempt on the same Razorpay order can still succeed.
+        // CANCELLED too: a capture can land after the order was cancelled (lost
+        // webhook, stale checkout tab) and then nothing would ever refund it.
+        status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
         gatewayOrderId: { not: null },
         updatedAt: { lt: cutoff },
+        // Abandoned checkouts pile up; a real payment is confirmed long before
+        // a week passes (by the app, the webhook, or an earlier run of this).
+        createdAt: { gt: new Date(Date.now() - 7 * 24 * 60 * 60_000) },
       },
       orderBy: { createdAt: 'asc' },
       take: batchSize,
       select: {
         id: true,
+        status: true,
         sparePartId: true,
         quantity: true,
         totalAmount: true,
@@ -263,13 +305,42 @@ export class PaymentReconcileService {
           order.gatewayOrderId as string,
         );
         const expected = Math.round(Number(order.totalAmount) * 100);
-        const captured = payments.find(
-          (payment) =>
-            payment.status === 'captured' &&
-            Number(payment.amount) === expected &&
-            payment.currency === order.currency,
-        );
-        if (!captured) continue;
+        const paid = payments
+          .filter(
+            (payment) =>
+              (payment.status === 'captured' || payment.status === 'authorized') &&
+              Number(payment.amount) === expected &&
+              payment.currency === order.currency,
+          )
+          .sort((a, b) => (a.status === 'captured' ? 0 : 1) - (b.status === 'captured' ? 0 : 1))[0];
+        if (!paid) continue;
+
+        // Cancelled order with money collected: refund it, never settle it.
+        if (order.status === 'CANCELLED') {
+          if (paid.status !== 'captured' || !this.paymentGateway) continue;
+          await refundCancelledSpareOrder(this.prisma, this.paymentGateway, {
+            orderId: order.id,
+            gatewayPaymentId: paid.id,
+            amount: order.totalAmount,
+            reason: 'cancelled_after_capture',
+          });
+          await this.audit(
+            order.id,
+            'CANCELLED',
+            'refund→requested',
+            'capture arrived after cancellation',
+            'SparePartOrder',
+          );
+          continue;
+        }
+
+        let captured;
+        try {
+          captured = await ensureCaptured(this.gateway(), paid, expected, String(order.currency));
+        } catch (err: any) {
+          this.logger.warn(`Reconcile part order ${order.id}: not settled, ${err?.message ?? 'capture failed'}`);
+          continue;
+        }
 
         const settled = await this.prisma.$transaction((tx) =>
           settleSparePartOrderPayment(
@@ -294,10 +365,24 @@ export class PaymentReconcileService {
             'SparePartOrder',
           );
         }
+        if (settled.outOfStock && this.paymentGateway) {
+          await refundCancelledSpareOrder(this.prisma, this.paymentGateway, {
+            orderId: order.id,
+            gatewayPaymentId: captured.id,
+            amount: order.totalAmount,
+            reason: 'sold_out_after_capture',
+          });
+        }
       } catch (err: any) {
         this.logger.error(
           `Reconciliation for spare-part order ${order.id} errored: ${err?.message ?? err}`,
         );
+      } finally {
+        // Same rotation as booking payments: unpaid checkouts go to the back.
+        // In finally so the early `continue` (nothing captured) still rotates.
+        await this.prisma.sparePartOrder
+          .updateMany({ where: { id: order.id, status: 'PENDING' }, data: { updatedAt: new Date() } })
+          .catch(() => undefined);
       }
     }
   }

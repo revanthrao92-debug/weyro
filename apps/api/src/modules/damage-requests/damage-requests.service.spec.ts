@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { DamageRequestsService } from './damage-requests.service';
+import { DamageRequestsService, providerTypesFor } from './damage-requests.service';
+import { OutboxService } from '../notifications/outbox.service';
 
 describe('DamageRequestsService', () => {
   let service: DamageRequestsService;
@@ -27,24 +28,21 @@ describe('DamageRequestsService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
       },
       quotation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
+      $transaction: jest.fn((arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(mockPrisma))),
       $queryRaw: jest.fn(),
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
 
-    service = new DamageRequestsService(mockPrisma);
+    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt"), enqueueMany: jest.fn(async (_tx: unknown, _t: string, p: unknown[]) => p.length) } as any);
   });
 
   describe('create', () => {
     it('creates request and normalizes media records', async () => {
-      const mockCreated = {
-        id: 'req-1',
-        title: 'Bumper repair',
-        media: [{ url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg' }],
-        vehicle: { id: 'veh-1' },
+      mockPrisma.serviceRequest.create.mockResolvedValue({ id: 'req-1', title: 'Bumper repair' });
+      mockPrisma.requestMedia = {
+        createManyAndReturn: jest.fn(async ({ data }: { data: object[] }) => data.map((d, i) => ({ id: `m-${i}`, ...d }))),
       };
-
-      mockPrisma.serviceRequest.create.mockResolvedValue(mockCreated);
+      mockPrisma.vehicle.findFirst.mockResolvedValue({ id: 'veh-1', make: 'Hyundai' });
 
       const result = await service.create('cust-1', {
         vehicleId: 'veh-1',
@@ -56,18 +54,87 @@ describe('DamageRequestsService', () => {
         damagePhotos: ['damage-requests/cust-1/1700000000000_ab12cd34.jpg'],
       } as any);
 
-      expect(mockPrisma.serviceRequest.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            customerId: 'cust-1',
-            media: {
-              create: [{ url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg', fileType: 'image/jpeg' }],
-            },
-          }),
-        }),
-      );
+      expect(mockPrisma.serviceRequest.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ customerId: 'cust-1', vehicleId: 'veh-1' }),
+      });
+      // All photos in one insert, keys only (URLs are signed when read).
+      expect(mockPrisma.requestMedia.createManyAndReturn).toHaveBeenCalledWith({
+        data: [{ requestId: 'req-1', url: 'damage-requests/cust-1/1700000000000_ab12cd34.jpg', fileType: 'image/jpeg' }],
+      });
 
       expect(result.damagePhotos).toEqual(['damage-requests/cust-1/1700000000000_ab12cd34.jpg']);
+      expect(result.vehicle).toMatchObject({ id: 'veh-1', make: 'Hyundai' });
+      expect(result.quotationsCount).toBe(0);
+    });
+
+    it('pings matching garages near the customer and opens quotes for 24 hours', async () => {
+      // The real outbox writer, so the test counts actual INSERT statements.
+      mockPrisma.outboxEvent = { createMany: jest.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })) };
+      const outbox = new OutboxService(mockPrisma);
+      jest.spyOn(outbox, 'enqueueMany');
+      service = new DamageRequestsService(mockPrisma, outbox);
+      mockPrisma.serviceRequest.create.mockResolvedValue({
+        id: 'req-1',
+        title: 'Front bumper dent',
+        category: 'REPAIR',
+        isBroadcast: true,
+        latitude: 12.9716,
+        longitude: 77.5946,
+        towingVehicleType: null,
+        vehicleWeightKg: null,
+        media: [],
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { providerId: 'p-1', userId: 'usr-garage', distanceKm: 3.24 },
+        { providerId: 'p-2', userId: 'usr-poster', distanceKm: 0.4 }, // the customer is also a garage
+        { providerId: 'p-3', userId: 'usr-garage-2', distanceKm: 0.6 },
+        { providerId: 'p-1', userId: 'usr-garage', distanceKm: 3.24 }, // repeated row: pinged once
+      ]);
+
+      const before = Date.now();
+      const result = await service.create(
+        'cust-1',
+        {
+          title: 'Front bumper dent',
+          description: 'Dent on the front bumper',
+          address: 'MG Road, Bengaluru',
+          latitude: 12.9716,
+          longitude: 77.5946,
+          category: 'REPAIR',
+        } as any,
+        'usr-poster',
+      );
+
+      const data = mockPrisma.serviceRequest.create.mock.calls[0][0].data;
+      expect(data.quotesUntil.getTime()).toBeGreaterThanOrEqual(before + 24 * 3_600_000 - 1000);
+      expect(data.quotesUntil.getTime()).toBeLessThan(data.expiresAt.getTime());
+      // ONE insert for every recipient, not one per provider.
+      expect(mockPrisma.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      const rows = mockPrisma.outboxEvent.createMany.mock.calls[0][0].data;
+      expect(rows).toEqual([
+        {
+          type: 'request.new',
+          channel: 'expo-push',
+          maxAttempts: 5,
+          payload: {
+            userId: 'usr-garage',
+            title: 'New repair request near you',
+            body: 'Front bumper dent, 3.2 km away. Send your price and time.',
+            data: { type: 'new_request', requestId: 'req-1' },
+          },
+        },
+        expect.objectContaining({
+          payload: expect.objectContaining({ userId: 'usr-garage-2', body: 'Front bumper dent, under 1 km away. Send your price and time.' }),
+        }),
+      ]);
+      expect(result.notifiedProviders).toBe(2); // the poster's own garage is not counted
+    });
+
+    it('maps each category to the provider types that serve it', () => {
+      expect(providerTypesFor('REPAIR').sort()).toEqual(['AUTHORIZED_CENTER', 'GARAGE', 'MECHANIC']);
+      expect(providerTypesFor('SPARE_PART')).toEqual(['PARTS_DEALER']);
+      expect(providerTypesFor('TOWING')).toEqual(['TOWING']);
+      expect(providerTypesFor('DETAILING').sort()).toEqual(['DETAILING_STUDIO', 'GARAGE']);
     });
 
     it('H4: rejects signed URLs, foreign keys and un-finalized keys with 400', async () => {
@@ -276,7 +343,9 @@ describe('DamageRequestsService', () => {
       expect(data.vehicleWeightKg).toBe(1800);
       expect(data.towingDistanceKm).toBeGreaterThan(0);
       expect(data.towingEstimatedFare).toBeGreaterThanOrEqual(500);
-      expect(mockPrisma.$executeRaw).toHaveBeenCalled();
+      // The drop-off map point is computed by the database from these two columns.
+      expect(data.dropoffLatitude).toBe(12.9698);
+      expect(data.dropoffLongitude).toBe(77.7499);
     });
   });
 
@@ -307,6 +376,21 @@ describe('DamageRequestsService', () => {
       expect(result.items[0].damagePhotos).toEqual(['https://img.com/1.jpg']);
     });
 
+    it('BUG-11: masks the tow drop-off address too, not only the pickup', async () => {
+      mockPrisma.$queryRaw.mockResolvedValue([
+        {
+          id: 'req-tow',
+          title: 'Tow to garage',
+          address: 'Flat 9, Road 12, Banjara Hills, Hyderabad',
+          dropoffAddress: 'Plot 44, Cyber Towers, HITEC City, Hyderabad',
+          distanceKm: 4,
+        },
+      ]);
+      const result = await service.getBroadcastFeed({ providerLat: 17.41, providerLng: 78.43 });
+      expect(result.items[0].address).toBe('Banjara Hills, Hyderabad');
+      expect(result.items[0].dropoffAddress).toBe('HITEC City, Hyderabad');
+    });
+
     it('uses PostGIS query when provider coordinates are provided', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([
         {
@@ -326,6 +410,9 @@ describe('DamageRequestsService', () => {
 
       expect(mockPrisma.$queryRaw).toHaveBeenCalled();
       expect(result.items[0].distanceKm).toBe(3.45);
+      // Planned for the real location each time (no generic plan), in the same transaction.
+      expect(mockPrisma.$executeRaw.mock.calls[0][0].join('')).toContain('SET LOCAL plan_cache_mode = force_custom_plan');
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith([expect.anything(), expect.anything()]);
     });
 
     it('filters the feed by provider type and towing capability', async () => {
@@ -348,6 +435,7 @@ describe('DamageRequestsService', () => {
         ]),
       );
       expect(where.AND).toEqual([
+        { OR: [{ quotesUntil: null }, { quotesUntil: { gt: expect.any(Date) } }] },
         {
           OR: [
             { vehicleWeightKg: null },
@@ -390,6 +478,7 @@ describe('DamageRequestsService', () => {
         category: 'REPAIR',
         status: 'OPEN',
         isBroadcast: true,
+        expiresAt: new Date(Date.now() + 86_400_000),
         address: '123 Tech Park, Whitefield, Bengaluru',
         customer: {
           id: 'cust-1',
@@ -414,8 +503,55 @@ describe('DamageRequestsService', () => {
 
       const result = await service.findOne('req-1', providerUser as any);
 
-      expect(result.address).toBe('Bengaluru');
+      // Same area as the feed shows (last two parts), never the street.
+      expect(result.address).toBe('Whitefield, Bengaluru');
       expect((result.customer as any).user).toBeUndefined();
+    });
+
+    it('BUG-10: another garage can still open a request after the first quote, until quoting closes', async () => {
+      const base = {
+        id: 'req-q',
+        customerId: 'cust-1',
+        category: 'REPAIR',
+        status: 'QUOTES_RECEIVED',
+        isBroadcast: true,
+        address: 'Road 1, Kukatpally, Hyderabad',
+        customer: { id: 'cust-1', firstName: 'A', lastName: 'B', avatarUrl: null, user: {} },
+        media: [],
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        quotations: [{ id: 'q-1', providerId: 'prov-first', provider: null }],
+      };
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ providerType: 'MECHANIC', verificationStatus: 'VERIFIED' });
+      const secondGarage = { role: 'PROVIDER', sub: 'usr-2', providerProfileId: 'prov-second' } as any;
+
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue({ ...base, quotesUntil: new Date(Date.now() + 3_600_000) });
+      await expect(service.findOne('req-q', secondGarage)).resolves.toMatchObject({ id: 'req-q' });
+
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue({ ...base, quotesUntil: new Date(Date.now() - 1000) });
+      await expect(service.findOne('req-q', secondGarage)).rejects.toThrow('not found');
+    });
+
+    it('returns the photos as damagePhotos to the customer and to a browsing provider', async () => {
+      const request = {
+        id: 'req-1',
+        customerId: 'cust-1',
+        category: 'REPAIR',
+        status: 'OPEN',
+        isBroadcast: true,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        address: 'Road 1, Kukatpally, Hyderabad',
+        customer: { id: 'cust-1', firstName: 'A', lastName: 'B', avatarUrl: null, user: {} },
+        media: [{ url: 'damage-requests/usr-1/a.jpg', fileType: 'image/jpeg' }],
+        quotations: [],
+      };
+      mockPrisma.serviceRequest.findUnique.mockResolvedValue(request);
+      mockPrisma.providerProfile.findUnique.mockResolvedValue({ providerType: 'MECHANIC', verificationStatus: 'VERIFIED' });
+
+      const asProvider = await service.findOne('req-1', { role: 'PROVIDER', sub: 'usr-prov', providerProfileId: 'prov-1' } as any);
+      const asOwner = await service.findOne('req-1', { role: 'CUSTOMER', sub: 'usr-1', customerProfileId: 'cust-1' } as any);
+
+      expect(asProvider.damagePhotos).toEqual(['damage-requests/usr-1/a.jpg']);
+      expect(asOwner.damagePhotos).toEqual(['damage-requests/usr-1/a.jpg']);
     });
   });
 });
@@ -433,7 +569,7 @@ describe('DamageRequestsService authorization regressions', () => {
         findUniqueOrThrow: jest.fn(),
       },
       quotation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
+      $transaction: jest.fn((arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(mockPrisma))),
       vehicle: {
         findFirst: jest.fn().mockResolvedValue({ id: 'veh-1' }),
       },
@@ -442,7 +578,7 @@ describe('DamageRequestsService authorization regressions', () => {
       },
       $queryRaw: jest.fn(),
     };
-    service = new DamageRequestsService(mockPrisma);
+    service = new DamageRequestsService(mockPrisma, { enqueue: jest.fn().mockResolvedValue("evt"), enqueueMany: jest.fn(async (_tx: unknown, _t: string, p: unknown[]) => p.length) } as any);
   });
 
   const providerUser = {
@@ -604,5 +740,14 @@ describe('DamageRequestsService authorization regressions', () => {
       });
       expect(mockPrisma.quotation.updateMany).not.toHaveBeenCalled();
     });
+  });
+
+  it('one address rule for the feed and the request page: area only, never the street', () => {
+    const mask = (a: string) => (service as unknown as { maskAddress: (x: string) => string }).maskAddress(a);
+    expect(mask('Unnamed Road 501401, Medchal, 501401, India')).toBe('501401, India');
+    expect(mask('Flat 9, Road 12, Banjara Hills, Hyderabad')).toBe('Banjara Hills, Hyderabad');
+    expect(mask('12 MG Road, Bengaluru')).toBe('Bengaluru'); // two parts: never both
+    expect(mask('Bengaluru')).toBe('Location shared after acceptance');
+    expect(mask('')).toBe('Location shared after acceptance');
   });
 });

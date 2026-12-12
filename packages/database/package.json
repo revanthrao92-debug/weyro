@@ -24,7 +24,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed:driver": "ts-node prisma/seed-driver-go.ts",
     "db:normalize-phones": "ts-node prisma/normalize-phones.ts",
-    "db:create-admin": "ts-node prisma/create-admin.ts"
+    "db:create-admin": "ts-node prisma/create-admin.ts",
+    "seed:review": "ts-node --transpile-only prisma/seed-review-demo.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -24,4 +24,5 @@ module.exports = {
   // Some deps (e.g. @nestjs/schedule) ship ESM — transform for CJS jest.
   transformIgnorePatterns: ['/node_modules/(?!(@nestjs/schedule))'],
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/test/unit-setup.ts'],
 };

@@ -2,8 +2,9 @@ import { buildCursorWhere, decodeCursor, encodeCursor } from './cursor';
 
 /** Tiny evaluator for the exact where-shape buildCursorWhere returns. */
 function matches(row: { createdAt: Date; id: string }, where: Record<string, any>): boolean {
-  if (!where.OR) return true;
-  return where.OR.some((clause: any) => {
+  const or = where.AND?.[0]?.OR;
+  if (!or) return true;
+  return or.some((clause: any) => {
     const created = clause.createdAt;
     const createdOk =
       created instanceof Date ? row.createdAt.getTime() === created.getTime() : row.createdAt < created.lt;
@@ -20,11 +21,22 @@ describe('buildCursorWhere', () => {
   it('is the (createdAt, id) tuple comparison, not createdAt AND id', () => {
     const where = buildCursorWhere({ createdAt: '2026-11-16T10:00:00.000Z', id: 'm' });
     expect(where).toEqual({
-      OR: [
-        { createdAt: { lt: new Date('2026-11-16T10:00:00.000Z') } },
-        { createdAt: new Date('2026-11-16T10:00:00.000Z'), id: { lt: 'm' } },
+      AND: [
+        {
+          OR: [
+            { createdAt: { lt: new Date('2026-11-16T10:00:00.000Z') } },
+            { createdAt: new Date('2026-11-16T10:00:00.000Z'), id: { lt: 'm' } },
+          ],
+        },
       ],
     });
+  });
+
+  it("survives a caller's own top-level OR (BOTH accounts): the page filter is not overwritten", () => {
+    const callerWhere = { OR: [{ customerId: 'c1' }, { providerId: 'p1' }] };
+    const merged = { ...buildCursorWhere({ createdAt: '2026-11-16T10:00:00.000Z', id: 'm' }), ...callerWhere };
+    expect(merged.OR).toBe(callerWhere.OR);
+    expect(merged.AND[0].OR).toHaveLength(2);
   });
 
   it('pages through rows with tied timestamps and non-monotonic ids exactly once', () => {

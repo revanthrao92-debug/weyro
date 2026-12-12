@@ -2,7 +2,7 @@ import { Text, View } from 'react-native';
 import { AlertTriangle, MapPin } from 'lucide-react-native';
 import { Chip, Input } from '@/components/ui';
 import { type PickedLocation } from '@/maps';
-import { addDaysISO, prettyDate, type FieldConfig } from '../serviceRequestConfig';
+import { addDaysISO, chipValues, prettyDate, toggleChip, type FieldConfig } from '../serviceRequestConfig';
 import { palette } from '@/theme';
 
 import { styles } from './wizardStyles';
@@ -32,8 +32,12 @@ export function FieldBlock({
             <Chip
               key={option.value}
               label={option.label}
-              selected={value === option.value}
-              onPress={() => onChange(option.value)}
+              selected={
+                field.multiple ? chipValues(value).includes(option.value) : value === option.value
+              }
+              onPress={() =>
+                onChange(field.multiple ? toggleChip(field, value, option.value) : option.value)
+              }
             />
           ))}
         </View>

@@ -4,6 +4,7 @@ import {
   enqueueMutation,
   flushOfflineQueue,
   listQueuedMutations,
+  setQueueOwner,
 } from '../src/services/offline-queue';
 import { apiClient, ApiError } from '../src/services/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -44,6 +45,7 @@ const mockedApi = apiClient as jest.MockedFunction<typeof apiClient>;
 describe('offline mutation queue', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    setQueueOwner('user-a');
     await clearOfflineQueue();
   });
 
@@ -156,5 +158,15 @@ describe('offline mutation queue', () => {
       expect(await freshAsync.getItem(KEY)).toBe(legacy); // moved
       expect(await freshSecure.getItemAsync(KEY)).toBeNull(); // and removed from SecureStore
     });
+  });
+
+  it('M1: never replays another account\'s queued action, and replays nothing when signed out', async () => {
+    await enqueueMutation({ endpoint: '/damage-requests', method: 'POST', body: { address: 'A\'s flat' } });
+    setQueueOwner(null);
+    expect(await flushOfflineQueue()).toBe(0);
+    setQueueOwner('user-b');
+    expect(await flushOfflineQueue()).toBe(0);
+    expect(apiClient).not.toHaveBeenCalled();
+    expect(await listQueuedMutations()).toHaveLength(0); // dropped, not kept for later
   });
 });

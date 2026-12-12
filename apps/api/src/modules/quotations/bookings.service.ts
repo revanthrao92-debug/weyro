@@ -1,4 +1,5 @@
-import { serializeBooking } from './booking-serializer';
+import { redactForSuspendedProvider, serializeBooking } from './booking-serializer';
+import { bookingUpdateMessage } from './booking-messages';
 import {
   BadRequestException,
   ConflictException,
@@ -8,6 +9,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -26,6 +28,62 @@ import {
  * payment rules and refunds), live tracking and reviews. Split out of
  * QuotationsService; behaviour and routes are unchanged.
  */
+const ADMIN_LIST_INCLUDE = {
+  customer: true,
+  provider: true,
+  quotation: { include: { request: { include: { vehicle: true, media: true } } } },
+  payments: true,
+  review: true,
+} satisfies Prisma.BookingInclude;
+
+/**
+ * The bookings list for customers and providers loads exactly the fields serializeBooking keeps
+ * (toPublicCustomer, toPublicProvider, toPaymentSummary and the six vehicle fields), so the
+ * response is unchanged but no full provider/customer/payment rows are read and thrown away.
+ * Widen these together with the serializers.
+ */
+const PUBLIC_LIST_INCLUDE = {
+  customer: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+  provider: {
+    select: {
+      id: true,
+      businessName: true,
+      providerType: true,
+      description: true,
+      serviceRadiusKm: true,
+      verificationStatus: true,
+      avgRating: true,
+      totalReviews: true,
+      completedJobs: true,
+      isAvailable: true,
+    },
+  },
+  quotation: {
+    include: {
+      request: {
+        include: {
+          vehicle: {
+            select: { make: true, model: true, year: true, fuelType: true, transmission: true, color: true },
+          },
+          media: true,
+        },
+      },
+    },
+  },
+  payments: {
+    select: {
+      id: true,
+      status: true,
+      amount: true,
+      currency: true,
+      method: true,
+      paidAt: true,
+      paidToProviderAt: true,
+    },
+  },
+  review: true,
+} satisfies Prisma.BookingInclude;
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -52,7 +110,7 @@ export class BookingsService {
       },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
@@ -67,7 +125,11 @@ export class BookingsService {
       );
     }
 
-    return serializeBooking(booking, user.role);
+    const serialized = serializeBooking(booking, user.role);
+    if (isProviderOwner && !isCustomerOwner && (await isProviderSuspended(this.prisma, user.providerProfileId))) {
+      return redactForSuspendedProvider(serialized);
+    }
+    return serialized;
   }
 
   async getBookings(
@@ -75,10 +137,16 @@ export class BookingsService {
     cursor?: string,
     limit: number = 20,
     status?: string,
+    active?: boolean,
   ) {
-    const where: any = {};
+    const where: any = { deletedAt: null };
     if (status) {
       where.status = status;
+    }
+    if (active) {
+      // The to-do list: every job still moving, however many finished jobs
+      // are newer (the default page of 20 used to push them out).
+      where.status = { in: ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'] };
     }
 
     if (user.role === 'ADMIN') {
@@ -106,21 +174,19 @@ export class BookingsService {
       },
       take: boundedLimit,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: {
-        customer: true,
-        provider: true,
-        quotation: {
-          include: { request: { include: { vehicle: true, media: true } } },
-        },
-        payments: true,
-        review: true,
-      },
+      // Admin gets the raw rows; everyone else only what serializeBooking sends them.
+      include: user.role === 'ADMIN' ? ADMIN_LIST_INCLUDE : PUBLIC_LIST_INCLUDE,
     });
 
+    const suspended = await isProviderSuspended(this.prisma, user.providerProfileId);
     return {
-      items: items.map((item) =>
-        serializeBooking(item, user.role),
-      ),
+      items: items.map((item) => {
+        const serialized = serializeBooking(item, user.role);
+        // A BOTH account's own customer-side bookings stay fully visible.
+        return suspended && item.providerId === user.providerProfileId && item.customerId !== user.customerProfileId
+          ? redactForSuspendedProvider(serialized)
+          : serialized;
+      }),
       nextCursor:
         items.length === boundedLimit
           ? encodeCursor({
@@ -152,7 +218,7 @@ export class BookingsService {
       },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
@@ -175,10 +241,37 @@ export class BookingsService {
         : 'CUSTOMER';
 
     validateBookingTransition(booking.status, newStatus as any, actorRole);
+    if (actorRole === 'PROVIDER' && newStatus !== 'CANCELLED') {
+      await assertProviderNotSuspended(this.prisma, booking.providerId);
+    }
 
     // M3: a booking cannot complete (or, if the policy is switched, start)
     // without a CAPTURED payment. Admins may override with an audited reason.
     const latestPayment = booking.payments?.[0];
+
+    // P0: money already paid out cannot be clawed back automatically. Refuse the
+    // cancellation instead of recording one that silently keeps the customer's
+    // money with the provider, and leave an audit trail for the payout reversal.
+    if (newStatus === 'CANCELLED' && latestPayment?.status === 'RELEASED') {
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: user.sub,
+          actorRole: user.role,
+          action: 'payment.clawback_required',
+          entityType: 'Payment',
+          entityId: latestPayment.id,
+          newValues: {
+            bookingId: booking.id,
+            amount: Number(latestPayment.amount),
+            payoutReference: latestPayment.payoutReference ?? null,
+            reason: 'cancel_after_release',
+          },
+        },
+      });
+      throw new ConflictException(
+        'This payment was already released to the provider. Reverse the payout first, then cancel the booking. The attempt has been logged.',
+      );
+    }
     const paymentGate = assertPaymentSatisfied({
       targetStatus: newStatus as any,
       paymentStatus: latestPayment?.status as any,
@@ -262,6 +355,25 @@ export class BookingsService {
 
       }
 
+      // A cancelled booking cancels its request too; otherwise it stays "Accepted" forever and the
+      // customer can't move on (the other quotes were rejected on accept).
+      if (newStatus === 'CANCELLED' && booking.quotation?.request) {
+        const request = booking.quotation.request;
+        if (request.status === 'ACCEPTED' || request.status === 'IN_PROGRESS') {
+          validateServiceRequestTransition(request.status, 'CANCELLED', 'SYSTEM');
+          await this.moveRequest(tx, request.id, request.status, 'CANCELLED');
+        }
+      }
+      // Public "jobs completed" count on provider profiles. completedAt is only
+      // unset on the first completion, so DISPUTED -> COMPLETED doesn't recount.
+      // shortcut: a completed job later cancelled via DISPUTED stays counted; decrement there if admins start doing that.
+      if (newStatus === 'COMPLETED' && !booking.completedAt) {
+        await tx.providerProfile.update({
+          where: { id: booking.providerId },
+          data: { completedJobs: { increment: 1 } },
+        });
+      }
+
       return updatedBooking;
     });
 
@@ -286,42 +398,33 @@ export class BookingsService {
       }
     }
 
-    // Notify opposite party of booking status update
+    // Notify the other party in plain words (the customer when the provider
+    // moves the job, the provider when the customer cancels or disputes).
     try {
-      const targetUserIds: string[] = [];
-      if (isCustomerOwner) {
-        const p = await this.prisma.providerProfile.findUnique({
+      const [customer, provider] = await Promise.all([
+        this.prisma.customerProfile.findUnique({ where: { id: booking.customerId }, select: { userId: true } }),
+        this.prisma.providerProfile.findUnique({
           where: { id: booking.providerId },
-          select: { userId: true },
-        });
-        if (p?.userId) targetUserIds.push(p.userId);
-      } else if (isProviderOwner) {
-        const c = await this.prisma.customerProfile.findUnique({
-          where: { id: booking.customerId },
-          select: { userId: true },
-        });
-        if (c?.userId) targetUserIds.push(c.userId);
-      } else {
-        const [c, p] = await Promise.all([
-          this.prisma.customerProfile.findUnique({
-            where: { id: booking.customerId },
-            select: { userId: true },
-          }),
-          this.prisma.providerProfile.findUnique({
-            where: { id: booking.providerId },
-            select: { userId: true },
-          }),
-        ]);
-        if (c?.userId) targetUserIds.push(c.userId);
-        if (p?.userId) targetUserIds.push(p.userId);
-      }
+          select: { userId: true, businessName: true },
+        }),
+      ]);
+      const targets: { userId: string; audience: 'customer' | 'provider' }[] = [];
+      if (!isCustomerOwner && customer?.userId) targets.push({ userId: customer.userId, audience: 'customer' });
+      if (!isProviderOwner && provider?.userId) targets.push({ userId: provider.userId, audience: 'provider' });
 
-      for (const targetUserId of targetUserIds) {
+      for (const target of targets) {
+        const message = bookingUpdateMessage({
+          status: newStatus,
+          jobTitle: booking.quotation?.request?.title ?? 'your job',
+          providerName: provider?.businessName ?? 'Your provider',
+          category: booking.quotation?.request?.category,
+          audience: target.audience,
+          ref: booking.ref,
+        });
         this.notifications
           .sendPushNotification({
-            userId: targetUserId,
-            title: `Booking Update: ${newStatus}`,
-            body: `Booking #${booking.id.slice(0, 8)} status changed to ${newStatus}.`,
+            userId: target.userId,
+            ...message,
             data: {
               type: 'BOOKING_STATUS_CHANGED',
               bookingId: booking.id,
@@ -478,9 +581,10 @@ export class BookingsService {
   ) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
+      include: { provider: { select: { userId: true } } },
     });
 
-    if (!booking) {
+    if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
 
@@ -489,6 +593,12 @@ export class BookingsService {
       (!user.customerProfileId || booking.customerId !== user.customerProfileId)
     ) {
       throw new ForbiddenException('Only the booking customer can leave a review');
+    }
+
+    // Same principal on both sides (a BOTH account): a self-review would inflate
+    // the provider's public rating and completed-job count.
+    if (booking.provider?.userId && booking.provider.userId === user.sub) {
+      throw new ForbiddenException('You cannot review your own work');
     }
 
     if (booking.status !== 'COMPLETED' && user.role !== 'ADMIN') {

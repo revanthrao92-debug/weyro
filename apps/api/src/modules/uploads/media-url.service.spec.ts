@@ -1,6 +1,7 @@
 import { MediaUrlService, MEDIA_URL_TTL_SECONDS } from './media-url.service';
 import { S3StorageService } from './services/s3-storage.service';
-import { MediaUrlInterceptor } from '../../common/interceptors/media-url.interceptor';
+import { hasMedia, MediaUrlInterceptor } from '../../common/interceptors/media-url.interceptor';
+import { lastValueFrom, of } from 'rxjs';
 
 /**
  * C3: the DB stores keys, so a URL minted at read time is always fresh.
@@ -106,5 +107,26 @@ describe('MediaUrlInterceptor – serializes every media field', () => {
     expect(out.avatarUrl).toBeNull();
     expect(out.createdAt).toBe(createdAt);
     expect(out.link.url).toBe('https://x.io'); // not a media row (no fileType)
+  });
+
+  it('finds media anywhere (same rules as transform) and returns media-free bodies untouched', async () => {
+    const deep = (leaf: object) => ({ items: [{ a: { b: [leaf] } }] });
+    for (const leaf of [
+      { imageUrl: 'spare-parts/u/a.jpg' },
+      { avatarUrl: null },
+      { damagePhotos: ['damage-requests/u/c.jpg'] },
+      { mediaUrls: [] },
+      { url: 'damage-requests/u/d.jpg', fileType: 'image/jpeg' },
+    ]) {
+      expect(hasMedia(leaf)).toBe(true);
+      expect(hasMedia(deep(leaf))).toBe(true);
+    }
+    const plain = { items: [{ id: 1, createdAt: new Date(), link: { url: 'https://x.io' }, tags: ['a'] }], nextCursor: null };
+    expect(hasMedia(plain)).toBe(false);
+
+    const run = (body: unknown) =>
+      lastValueFrom(interceptor.intercept({} as never, { handle: () => of(body) }) as never);
+    expect(await run(plain)).toBe(plain); // the same object: no copy made
+    expect(((await run(deep({ imageUrl: 'x/u/a.jpg' }))) as any).items[0].a.b[0].imageUrl).toBe('signed:x/u/a.jpg');
   });
 });
