@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { PressableScale } from './Motion';
 import { palette, spacing, typography } from '@/theme';
 
@@ -33,34 +33,7 @@ export function Chip({ label, selected = false, onPress, accessibilityLabel }: C
   );
 }
 
-export interface FilterChipsProps {
-  options: { label: string; value: string }[];
-  value?: string;
-  onChange: (value: string) => void;
-}
-
-/** Horizontal row of exclusive filter chips. */
-export function FilterChips({ options, value, onChange }: FilterChipsProps) {
-  return (
-    <View style={styles.row}>
-      {options.map((opt) => (
-        <Chip
-          key={opt.value}
-          label={opt.label}
-          selected={opt.value === value}
-          onPress={() => onChange(opt.value)}
-        />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: spacing.lg,
-  },
   chip: {
     minHeight: 44,
     minWidth: 44,

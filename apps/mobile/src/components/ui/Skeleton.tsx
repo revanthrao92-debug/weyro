@@ -9,7 +9,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { palette, spacing, radii } from '@/theme';
+import { palette, radii } from '@/theme';
 
 export interface SkeletonProps {
   width?: number | `${number}%`;
@@ -55,18 +55,6 @@ export function Skeleton({
   );
 }
 
-/** Convenience block of a few stacked skeletons (heading + lines). */
-export function SkeletonBlock({ lines = 3 }: { lines?: number }) {
-  return (
-    <View style={styles.block}>
-      <Skeleton width="60%" height={18} />
-      {Array.from({ length: lines }).map((_, i) => (
-        <Skeleton key={i} width="100%" height={12} style={{ marginTop: spacing.sm }} />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   base: {
     backgroundColor: palette.surfaceAlt,
@@ -75,9 +63,6 @@ const styles = StyleSheet.create({
   band: {
     height: '100%',
     backgroundColor: 'rgba(255, 255, 255, 0.65)',
-  },
-  block: {
-    paddingVertical: spacing.sm,
   },
 });
 

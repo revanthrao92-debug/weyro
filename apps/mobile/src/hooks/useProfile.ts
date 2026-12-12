@@ -150,22 +150,6 @@ export function useCreateVehicle() {
   });
 }
 
-export function useUpdateVehicle() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({ id, ...data }: { id: string } & Partial<Vehicle>) => {
-      return apiClient<Vehicle>(`/customers/me/vehicles/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(data),
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vehicles'] });
-    },
-  });
-}
-
 export function useDeleteVehicle() {
   const queryClient = useQueryClient();
 
