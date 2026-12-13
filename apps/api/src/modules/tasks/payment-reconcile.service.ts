@@ -378,10 +378,14 @@ export class PaymentReconcileService {
           `Reconciliation for spare-part order ${order.id} errored: ${err?.message ?? err}`,
         );
       } finally {
-        // Same rotation as booking payments: unpaid checkouts go to the back.
+        // Same rotation as booking payments: every examined row goes to the back, FAILED and
+        // CANCELLED too (they are selected as well; left in place, 25 of them starve the sweep).
         // In finally so the early `continue` (nothing captured) still rotates.
         await this.prisma.sparePartOrder
-          .updateMany({ where: { id: order.id, status: 'PENDING' }, data: { updatedAt: new Date() } })
+          .updateMany({
+            where: { id: order.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
+            data: { updatedAt: new Date() },
+          })
           .catch(() => undefined);
       }
     }

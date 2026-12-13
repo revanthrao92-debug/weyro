@@ -3,10 +3,11 @@
  * Region is fixed to Mumbai so the API sits next to its users and its database.
  */
 export const REGION = 'ap-south-1';
-export const GITHUB_REPO = 'revanthrao92-debug/weyro';
 /**
- * The same repo as GitHub names it in OIDC tokens with immutable subjects (owner and repo ids
- * included, so a renamed or re-created repo can't take over the deploy role). This repo uses them.
+ * revanthrao92-debug/weyro as GitHub names it in OIDC tokens with immutable subjects (owner and repo
+ * ids included, so a renamed or re-created repo can't take over the deploy role). The repo has
+ * `use_immutable_subject: true` (GET /repos/.../actions/oidc/customization/sub), so it is the only
+ * subject trusted.
  */
 export const GITHUB_REPO_IMMUTABLE = 'revanthrao92-debug@261251511/weyro@1418567076';
 export const ECR_REPOSITORY = 'weyro-api';

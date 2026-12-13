@@ -3,7 +3,7 @@ import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
-import { ECR_REPOSITORY, GITHUB_REPO, GITHUB_REPO_IMMUTABLE } from './config';
+import { ECR_REPOSITORY, GITHUB_REPO_IMMUTABLE } from './config';
 
 export interface SharedStackProps extends StackProps {
   /** Who gets budget and alarm emails. */
@@ -44,7 +44,7 @@ export class WeyroSharedStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(github.openIdConnectProviderArn, {
         StringEquals: { 'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com' },
         StringLike: {
-          'token.actions.githubusercontent.com:sub': [GITHUB_REPO_IMMUTABLE, GITHUB_REPO].flatMap((repo) => [
+          'token.actions.githubusercontent.com:sub': [GITHUB_REPO_IMMUTABLE].flatMap((repo) => [
             `repo:${repo}:environment:aws-staging`,
             `repo:${repo}:environment:aws-production`,
           ]),

@@ -80,6 +80,10 @@ Fill these into the policies (they are marked in orange on the pages):
 ## Step 12: Reviewer demo accounts (when the server is live)
 - Pick three Indian mobile numbers you own (they are stored, not used to log in) and a strong password.
 - **Send Claude:** the numbers. I run `seed:review` on production and put the logins into the store review notes.
+- **Not before the demo isolation is built** (security audit #21, 2026-12-13): today the demo garage
+  and dealer are ordinary VERIFIED businesses, so real customers could get quotes from them or order
+  their parts. They must first be kept apart (demo businesses only see demo customers, and their
+  parts never show in the real catalogue).
 
 ---
 

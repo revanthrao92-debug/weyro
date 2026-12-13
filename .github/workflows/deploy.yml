@@ -2,7 +2,7 @@
 #
 # - Production: automatically after CI passes on main, and only after a reviewer approves the
 #   "aws-production" GitHub environment.
-# - Staging: run by hand from the Actions tab, from any branch.
+# - Staging: run by hand from the Actions tab, from any branch. A manual production run: main only.
 # - Off until the repository variable AWS_DEPLOY_ENABLED is "true" (set once AWS is ready).
 # - Production additionally needs AWS_PRODUCTION_LIVE = "true", set only in the switch-over step
 #   (docs/DEPLOY_AWS.md §6) at the same time Railway stops deploying. Until then Railway is the one
@@ -41,9 +41,20 @@ concurrency:
 
 jobs:
   deploy:
+    # Automatic deploys only for a successful CI run of a push to this repository's main (a fork's
+    # pull request from a branch named "main" also matches `branches: [main]`). A manual production
+    # deploy only from main. Staging can still be deployed by hand from any branch.
     if: >-
       vars.AWS_DEPLOY_ENABLED == 'true' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') &&
+      (
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event_name == 'workflow_dispatch' &&
+          (github.event.inputs.environment != 'production' || github.ref == 'refs/heads/main'))
+      ) &&
       ((github.event.inputs.environment || 'production') != 'production' || vars.AWS_PRODUCTION_LIVE == 'true')
     name: Deploy to ${{ github.event.inputs.environment || 'production' }}
     runs-on: ubuntu-latest

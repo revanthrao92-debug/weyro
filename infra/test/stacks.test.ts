@@ -287,12 +287,11 @@ describe('shared stack', () => {
             Condition: {
               StringEquals: { 'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com' },
               StringLike: {
-                // GitHub's immutable subject (owner/repo ids) first; the plain name as well.
+                // Only GitHub's immutable subject (owner/repo ids): a freed, re-registered repo name
+                // must not get the deploy role.
                 'token.actions.githubusercontent.com:sub': [
                   'repo:revanthrao92-debug@261251511/weyro@1418567076:environment:aws-staging',
                   'repo:revanthrao92-debug@261251511/weyro@1418567076:environment:aws-production',
-                  'repo:revanthrao92-debug/weyro:environment:aws-staging',
-                  'repo:revanthrao92-debug/weyro:environment:aws-production',
                 ],
               },
             },

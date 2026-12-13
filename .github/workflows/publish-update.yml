@@ -113,7 +113,8 @@ jobs:
 
       - uses: expo/expo-github-action@v8
         with:
-          eas-version: latest
+          # Pinned: this job holds EXPO_TOKEN and SENTRY_AUTH_TOKEN, so no unreviewed tool version.
+          eas-version: 28.3.1
           token: ${{ secrets.EXPO_TOKEN }}
 
       # Non-secret EAS environment variables (e.g. EXPO_PUBLIC_SENTRY_DSN) for the bundle.

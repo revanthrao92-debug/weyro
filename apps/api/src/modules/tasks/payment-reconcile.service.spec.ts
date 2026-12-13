@@ -393,9 +393,9 @@ describe('PaymentReconcileService', () => {
     );
   });
 
-  it('unpaid parts checkouts rotate too, and ones older than a week stop being checked', async () => {
+  it('every examined parts order rotates (cancelled ones too), and ones older than a week stop being checked', async () => {
     prisma.sparePartOrder.findMany.mockResolvedValue([
-      { id: 'spo_1', sparePartId: 'p1', quantity: 1, totalAmount: 749, currency: 'INR', gatewayOrderId: 'order_sp' },
+      { id: 'spo_1', status: 'CANCELLED', sparePartId: 'p1', quantity: 1, totalAmount: 749, currency: 'INR', gatewayOrderId: 'order_sp' },
     ]);
     const withOrderPayments = new PaymentReconcileService(
       prisma,
@@ -407,7 +407,7 @@ describe('PaymentReconcileService', () => {
     const where = prisma.sparePartOrder.findMany.mock.calls[0][0].where;
     expect(where.createdAt.gt.getTime()).toBeGreaterThan(Date.now() - 7 * 86_400_000 - 5000);
     expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
-      where: { id: 'spo_1', status: 'PENDING' },
+      where: { id: 'spo_1', status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
       data: { updatedAt: expect.any(Date) },
     });
   });
