@@ -95,7 +95,7 @@ export class TrackingGateway
       if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         throw new Error('Token has expired');
       }
-      await startSocketSession(client, this.revocation, payload.sub, (payload as { iat?: number }).iat);
+      await startSocketSession(client, this.revocation, payload.sub, (payload as { iat?: number }).iat, (payload as { fid?: string }).fid);
       client.data.user = payload;
       client.data.expiresAt = expiresAt;
       // A socket must not outlive the access token that authenticated it.

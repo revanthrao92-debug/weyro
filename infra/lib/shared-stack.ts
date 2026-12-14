@@ -44,10 +44,10 @@ export class WeyroSharedStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(github.openIdConnectProviderArn, {
         StringEquals: { 'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com' },
         StringLike: {
-          'token.actions.githubusercontent.com:sub': [GITHUB_REPO_IMMUTABLE].flatMap((repo) => [
-            `repo:${repo}:environment:aws-staging`,
-            `repo:${repo}:environment:aws-production`,
-          ]),
+          'token.actions.githubusercontent.com:sub': [
+            `repo:${GITHUB_REPO_IMMUTABLE}:environment:aws-staging`,
+            `repo:${GITHUB_REPO_IMMUTABLE}:environment:aws-production`,
+          ],
         },
       }),
     });

@@ -36,6 +36,9 @@ describe('PaymentsService', () => {
         create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'rf-1', ...data })),
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        upsert: jest.fn().mockResolvedValue({}),
+        // No partial dashboard refunds unless a test says so.
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn((callback) => callback(mockPrisma)),
@@ -510,19 +513,27 @@ describe('PaymentsService', () => {
 
       it('a partial refund leaves the payment status alone but is recorded, so release sees it', async () => {
         mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('CAPTURED'));
-        mockPrisma.refund.findUnique.mockResolvedValue(null);
         await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 4000 }));
         expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
-        expect(mockPrisma.refund.create).toHaveBeenCalledWith({
-          data: expect.objectContaining({ paymentId: 'pay-1', amount: 40, gatewayRefundId: 'rfnd_123', status: 'PROCESSED' }),
+        // Upsert on the gateway refund id: a redelivery (or two overlapping ones) records it once.
+        expect(mockPrisma.refund.upsert).toHaveBeenCalledWith({
+          where: { gatewayRefundId: 'rfnd_123' },
+          update: {},
+          create: expect.objectContaining({ paymentId: 'pay-1', amount: 40, gatewayRefundId: 'rfnd_123', status: 'PROCESSED' }),
         });
       });
 
-      it('the same partial refund delivered twice is recorded once', async () => {
-        mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('CAPTURED'));
-        mockPrisma.refund.findUnique.mockResolvedValue({ id: 'rf-9', gatewayRefundId: 'rfnd_123' });
-        await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 4000 }));
-        expect(mockPrisma.refund.create).not.toHaveBeenCalled();
+      it('after a partial dashboard refund, the rest of the refund confirms the payment as REFUNDED', async () => {
+        mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('REFUND_PENDING'));
+        // ₹40 of ₹100 already returned from the dashboard; our refund of the remaining ₹60 arrives.
+        mockPrisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 40 } });
+        mockPrisma.refund.findFirst.mockResolvedValue({ id: 'rf-ours', paymentId: 'pay-1', status: 'PENDING', gatewayRefundId: null });
+        await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 6000, id: 'rfnd_rest' }));
+        expect(mockPrisma.refund.upsert).not.toHaveBeenCalled();
+        expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+          where: { id: 'pay-1', status: 'REFUND_PENDING' },
+          data: { status: 'REFUNDED' },
+        });
       });
 
       it('a refund larger than the payment or in another currency is rejected', async () => {
@@ -572,6 +583,17 @@ describe('PaymentsService', () => {
       });
 
       describe('refundCapturedBookingPayment', () => {
+        it('after a partial dashboard refund, refunds only what is left', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockPrisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 40 } });
+          mockGateway.refundPayment.mockResolvedValue({ refundId: 'rfnd_rest', status: 'pending' });
+
+          await service.refundCapturedBookingPayment('pay-1', { reason: 'paid_after_cancel' });
+
+          expect(mockPrisma.refund.create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 60 }) });
+          expect(mockGateway.refundPayment).toHaveBeenCalledWith(expect.objectContaining({ amountInPaise: 6000 }));
+        });
+
         it('records a Refund, asks the gateway, and leaves the payment REFUND_PENDING until the webhook', async () => {
           mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
           mockGateway.refundPayment.mockResolvedValue({ refundId: 'rfnd_new', status: 'pending' });

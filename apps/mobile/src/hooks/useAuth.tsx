@@ -326,13 +326,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setSessionExpiredHandler(async () => {
-      await tokenStorage.clearAll();
-      await clearOfflineQueue();
-      setAccessToken(null);
-      setUser(null);
-    });
-  }, []);
+    // A server-ended session (suspension, password reset, stolen login) is a sign-out like any other:
+    // same clean-up, including the query cache and background location.
+    setSessionExpiredHandler(clearLocalSession);
+  }, [clearLocalSession]);
 
   return (
     <AuthContext.Provider value={{

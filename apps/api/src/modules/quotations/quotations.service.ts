@@ -574,7 +574,7 @@ export class QuotationsService {
     const suspended = await isProviderSuspended(this.prisma, user.providerProfileId);
     const masked = items.map((item) => ({
       ...item,
-      ...(suspended && item.booking ? { booking: { ...item.booking, completionNotes: null } } : {}),
+      ...(suspended && item.booking?.completionNotes ? { booking: { ...item.booking, completionNotes: HIDDEN_WHILE_SUSPENDED } } : {}),
       request: item.request
         ? {
             ...item.request,

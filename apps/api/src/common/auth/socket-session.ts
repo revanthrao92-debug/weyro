@@ -14,14 +14,15 @@ export async function startSocketSession(
   revocation: SessionRevocationService | undefined,
   userId: string,
   issuedAt: number | undefined,
+  familyId?: string,
 ): Promise<void> {
   if (!revocation) return;
-  if (await revocation.isRevoked(userId, issuedAt)) {
+  if (await revocation.isRevoked(userId, issuedAt, familyId)) {
     throw new Error('Session has been revoked');
   }
   const watch = setInterval(() => {
     revocation
-      .isRevoked(userId, issuedAt)
+      .isRevoked(userId, issuedAt, familyId)
       .then((revoked) => revoked && client.disconnect(true))
       .catch(() => undefined); // a failed check is retried next tick, never crashes the process
   }, SOCKET_REVOCATION_CHECK_MS);

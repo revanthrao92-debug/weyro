@@ -90,6 +90,20 @@ describe('Session hardening (Postgres)', () => {
     expect((await me(stolen.accessToken)).status).toBe(401);
   });
 
+  it('ending one stolen login leaves the user\'s other devices signed in', async () => {
+    const u = await register();
+    const auth = app.get(AuthService);
+    const me = (token: string) => http().get(`${API}/auth/me`).set({ Authorization: `Bearer ${token}` });
+    // A second device: its own login (own token family).
+    const tablet = await http().post(`${API}/auth/login`).send({ emailOrPhone: u.phone, password });
+    expect(tablet.status).toBe(201);
+    // The phone's login is replayed (reuse detected): only that login ends.
+    await auth.refreshToken(u.refreshToken);
+    await expect(auth.refreshToken(u.refreshToken)).rejects.toThrow('reuse detected');
+    expect((await me(tablet.body.accessToken)).status).toBe(200);
+    expect((await auth.refreshToken(tablet.body.refreshToken)).accessToken).toBeTruthy();
+  });
+
   it('refresh-token reuse also ends the access token the thief already holds', async () => {
     const u = await register();
     const auth = app.get(AuthService);

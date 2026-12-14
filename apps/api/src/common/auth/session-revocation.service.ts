@@ -8,6 +8,7 @@ import { env } from '../../config/env.config';
 export const ACTIVE_CACHE_TTL_MS = 60_000;
 
 const REVOKED_PREFIX = 'user:revoked:';
+const FAMILY_PREFIX = 'family:revoked:';
 
 function durationSeconds(value: string): number {
   const match = /^(\d+)([smhd])$/.exec(value);
@@ -35,6 +36,8 @@ export class SessionRevocationService {
   /** Revocations made by THIS process: immediate, and the only source if Redis is down. */
   private readonly localRevokedAt = new Map<string, { at: number; expires: number }>();
   private readonly activeCache = new Map<string, { active: boolean; fetchedAt: number }>();
+  /** Login families ended by THIS process (value = when the marker expires). */
+  private readonly localRevokedFamilies = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,6 +46,49 @@ export class SessionRevocationService {
 
   private redisReady(): boolean {
     return Boolean(this.redis && this.redis.status === 'ready');
+  }
+
+  /**
+   * End the access tokens of ONE login (refresh-token family), not the user's other devices.
+   * Used when a refresh token is replayed, refreshed twice at once, or signed out after a copy
+   * rotated it. The caller revokes the family's refresh rows; this cuts the live access tokens,
+   * which carry the family id as `fid`. Tokens minted before `fid` existed are not covered.
+   */
+  async revokeFamily(familyId: string): Promise<void> {
+    this.localRevokedFamilies.set(familyId, Date.now() + this.accessTtlSeconds * 1000);
+    if (this.redisReady()) {
+      try {
+        await this.redis!.set(`${FAMILY_PREFIX}${familyId}`, '1', 'EX', this.accessTtlSeconds);
+      } catch (error) {
+        this.logger.error(`Could not write family revocation marker to Redis: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  private async isFamilyRevoked(familyId: string): Promise<boolean> {
+    const expires = this.localRevokedFamilies.get(familyId);
+    if (expires !== undefined) {
+      if (expires > Date.now()) return true;
+      this.localRevokedFamilies.delete(familyId);
+    }
+    if (!this.redisReady()) return false;
+    try {
+      return (await this.redis!.exists(`${FAMILY_PREFIX}${familyId}`)) === 1;
+    } catch {
+      return false; // the per-user check below still applies
+    }
+  }
+
+  /**
+   * A token that says ADMIN is only honoured while the database agrees (role, active, not deleted),
+   * so a demoted admin loses every admin path at once, not when the 15-min token expires.
+   */
+  async isStillAdmin(userId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isActive: true, deletedAt: true },
+    });
+    return user?.role === 'ADMIN' && user.isActive && !user.deletedAt;
   }
 
   /** Cut off every live session of a user (suspension / deactivation). */
@@ -81,7 +127,8 @@ export class SessionRevocationService {
    * Should a token issued at `issuedAt` (JWT `iat`, seconds) for `userId` be
    * refused right now?
    */
-  async isRevoked(userId: string, issuedAt?: number): Promise<boolean> {
+  async isRevoked(userId: string, issuedAt?: number, familyId?: string): Promise<boolean> {
+    if (familyId && (await this.isFamilyRevoked(familyId))) return true;
     const local = this.localRevokedAt.get(userId);
     if (local) {
       if (local.expires < Date.now()) {

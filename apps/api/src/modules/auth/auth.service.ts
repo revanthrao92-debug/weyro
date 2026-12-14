@@ -336,8 +336,9 @@ export class AuthService {
         where: { familyId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      // The thief may already hold an access token minted from this family: end those too.
-      await this.revocation?.revokeUser(tokenRow.userId);
+      // The thief may already hold an access token minted from this family: end those too
+      // (this login only; the user's other devices keep working).
+      await this.revocation?.revokeFamily(familyId);
       this.logger.warn(
         `Refresh token reuse detected (family=${tokenRow.familyId?.slice(0, 8) ?? 'n/a'}) — family revoked`,
       );
@@ -384,7 +385,7 @@ export class AuthService {
       // other one is a copy of the token: end the whole login (winner included), like reuse below.
       const familyId = storedToken.familyId ?? storedToken.id;
       await this.prisma.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
-      await this.revocation?.revokeUser(storedToken.userId);
+      await this.revocation?.revokeFamily(familyId);
       this.logger.warn(`Concurrent refresh of one token (family=${familyId.slice(0, 8)}) — family revoked`);
       throw new UnauthorizedException('This login was used from two places at once and has been ended. Please sign in again.');
     }
@@ -413,8 +414,8 @@ export class AuthService {
           where: { familyId: row.familyId ?? row.id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
-        // Presenting an already-rotated token is the copy case: cut its access tokens as well.
-        if (row.revokedAt) await this.revocation?.revokeUser(userId);
+        // Presenting an already-rotated token is the copy case: cut that login's access tokens too.
+        if (row.revokedAt) await this.revocation?.revokeFamily(row.familyId ?? row.id);
       }
     } else {
       await this.prisma.refreshToken.updateMany({
@@ -1077,6 +1078,9 @@ export class AuthService {
     tx?: any,
     familyId?: string,
   ) {
+    // Fresh login: the minted token is its own rotation-family root.
+    // Rotation ("refresh"): the new token inherits the existing family.
+    const fid = familyId || crypto.randomUUID();
     const payload: AuthUserPayload = {
       sub: user.id,
       email: user.email ?? undefined,
@@ -1085,6 +1089,7 @@ export class AuthService {
       customerProfileId: user.customerProfile?.id,
       providerProfileId: user.providerProfile?.id,
       verificationStatus: user.providerProfile?.verificationStatus,
+      fid,
     };
 
     const accessToken = await this.jwtService.signAsync(payload, {
@@ -1101,9 +1106,7 @@ export class AuthService {
       data: {
         userId: user.id,
         tokenHash,
-        // Fresh login: the minted token is its own rotation-family root.
-        // Rotation ("refresh"): the new token inherits the existing family.
-        familyId: familyId || crypto.randomUUID(),
+        familyId: fid,
         expiresAt,
       },
     });

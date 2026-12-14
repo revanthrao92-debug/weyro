@@ -28,6 +28,9 @@ import { notifyOrderPaid } from '../spare-parts/spare-part-notifications';
 import { env } from '../../config/env.config';
 import { ensureCaptured } from './ensure-captured';
 
+
+/** Refund rows recorded for partial refunds issued in the Razorpay dashboard. */
+const PARTIAL_DASHBOARD_REFUND = 'gateway_dashboard_partial';
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -526,6 +529,20 @@ export class PaymentsService {
     return { status: 'processed', eventId, eventType };
   }
 
+  /** Paise already returned by partial refunds made in the gateway dashboard. */
+  private async partialRefundedPaise(paymentId: string, exceptGatewayRefundId?: string): Promise<number> {
+    const sum = await this.prisma.refund.aggregate({
+      where: {
+        paymentId,
+        reason: PARTIAL_DASHBOARD_REFUND,
+        status: 'PROCESSED',
+        ...(exceptGatewayRefundId ? { NOT: { gatewayRefundId: exceptGatewayRefundId } } : {}),
+      },
+      _sum: { amount: true },
+    });
+    return Math.round(Number(sum._sum.amount ?? 0) * 100);
+  }
+
   /**
    * A payment can be captured after its booking was cancelled (the checkout page was still open,
    * or the webhook arrived late). Refund those, once: only payments that never had a refund
@@ -538,7 +555,9 @@ export class PaymentsService {
         ...(paymentId ? { id: paymentId } : {}),
         status: 'CAPTURED',
         deletedAt: null,
-        refunds: { none: {} },
+        // No refund attempt of ours yet; a partial refund made in the gateway dashboard doesn't
+        // count (the rest is still owed: refundCapturedBookingPayment refunds what is left).
+        refunds: { every: { reason: PARTIAL_DASHBOARD_REFUND } },
         booking: { status: 'CANCELLED' },
       },
       select: { id: true },
@@ -567,7 +586,9 @@ export class PaymentsService {
     if (!payment || payment.status !== 'CAPTURED') {
       return { status: 'SKIPPED' };
     }
-    const amountInPaise = Math.round(Number(payment.amount) * 100);
+    // What is left after partial refunds made in the gateway dashboard (usually the whole amount).
+    const amountInPaise = Math.round(Number(payment.amount) * 100) - (await this.partialRefundedPaise(payment.id));
+    if (amountInPaise <= 0) return { status: 'SKIPPED' };
 
     // Claim: only one caller may move CAPTURED -> REFUND_PENDING.
     const refundRow = await this.prisma.$transaction(async (tx) => {
@@ -579,7 +600,7 @@ export class PaymentsService {
       return tx.refund.create({
         data: {
           paymentId: payment.id,
-          amount: payment.amount,
+          amount: amountInPaise / 100,
           currency: payment.currency,
           reason: opts.reason,
         },
@@ -703,7 +724,9 @@ export class PaymentsService {
     if (!payment || !['CAPTURED', 'REFUND_PENDING'].includes(payment.status)) return;
 
     const refundMinorUnits = Number(refundEntity?.amount);
-    const capturedMinorUnits = Math.round(Number(payment.amount) * 100);
+    // Compared with what is left after earlier partial dashboard refunds (not this one, on redelivery).
+    const capturedMinorUnits =
+      Math.round(Number(payment.amount) * 100) - (await this.partialRefundedPaise(payment.id, gatewayRefundId));
     if (
       !Number.isFinite(refundMinorUnits) ||
       refundMinorUnits > capturedMinorUnits ||
@@ -717,21 +740,25 @@ export class PaymentsService {
     if (refundMinorUnits < capturedMinorUnits) {
       // Record it (once per gateway refund) so releasePayment's refund total sees it and never pays
       // the provider the full captured amount. The payment itself stays CAPTURED.
-      const known = gatewayRefundId
-        ? await this.prisma.refund.findUnique({ where: { gatewayRefundId } })
-        : null;
-      if (!known) {
-        await this.prisma.refund.create({
-          data: {
-            paymentId: payment.id,
-            amount: refundMinorUnits / 100,
-            currency: payment.currency,
-            gatewayRefundId,
-            status: 'PROCESSED',
-            reason: 'gateway_dashboard_partial',
-          },
-        });
+      // Keyed on the gateway refund id (Razorpay always sends one): without it a redelivery could
+      // not be told apart and would count the refund twice.
+      if (!gatewayRefundId) {
+        this.logger.error(`Partial refund ${eventId} for payment ${payment.id} has no refund id — not recorded, check manually`);
+        return;
       }
+      // Upsert: two overlapping deliveries of the same refund can't both insert (unique gatewayRefundId).
+      await this.prisma.refund.upsert({
+        where: { gatewayRefundId },
+        update: {},
+        create: {
+          paymentId: payment.id,
+          amount: refundMinorUnits / 100,
+          currency: payment.currency,
+          gatewayRefundId,
+          status: 'PROCESSED',
+          reason: PARTIAL_DASHBOARD_REFUND,
+        },
+      });
       this.logger.warn(
         `Partial refund ${eventId} for payment ${payment.id} (${refundMinorUnits}/${capturedMinorUnits}) recorded — local status left ${payment.status}`,
       );

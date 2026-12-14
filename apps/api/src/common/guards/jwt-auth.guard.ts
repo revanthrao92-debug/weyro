@@ -57,8 +57,13 @@ export class JwtAuthGuard implements CanActivate {
       }
 
       // M10: a suspended / deactivated user's still-valid access token is refused.
-      if (this.revocation && (await this.revocation.isRevoked(payload.sub, (payload as any).iat))) {
+      if (this.revocation && (await this.revocation.isRevoked(payload.sub, (payload as any).iat, payload.fid))) {
         throw new UnauthorizedException('This account has been suspended');
+      }
+      // Audit #7: every admin path (AdminAuthGuard, @Roles, service role checks) trusts this claim,
+      // so it is confirmed against the database here, once. 401 makes the app refresh to its real role.
+      if (payload.role === 'ADMIN' && this.revocation && !(await this.revocation.isStillAdmin(payload.sub))) {
+        throw new UnauthorizedException('Your admin access has changed. Please sign in again.');
       }
 
       (request as any).user = payload;

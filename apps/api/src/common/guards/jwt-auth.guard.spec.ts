@@ -104,7 +104,7 @@ describe('JwtAuthGuard', () => {
       const { ctx, request } = context(`Bearer ${token}`);
 
       await expect(guardWith(isRevoked).canActivate(ctx)).rejects.toThrow('This account has been suspended');
-      expect(isRevoked).toHaveBeenCalledWith('user-1', expect.any(Number));
+      expect(isRevoked).toHaveBeenCalledWith('user-1', expect.any(Number), undefined);
       expect(request.user).toBeUndefined();
     });
 

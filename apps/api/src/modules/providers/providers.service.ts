@@ -487,12 +487,16 @@ export class ProvidersService {
     dto: UpdateProviderProfileDto,
   ) {
     const id = this.providerId(user);
-    // A suspended business can't change its public page or go available again.
-    await assertProviderNotSuspended(this.prisma, id);
-    await this.prisma.providerProfile.update({
-      where: { id },
+    // A suspended business can't change its public page or go available again. One conditional
+    // write, so a suspension landing mid-request can't be followed by this edit.
+    const { count } = await this.prisma.providerProfile.updateMany({
+      where: { id, verificationStatus: { not: 'SUSPENDED' } },
       data: dto,
     });
+    if (count !== 1) {
+      await assertProviderNotSuspended(this.prisma, id); // throws the usual suspension message
+      throw new NotFoundException('Provider profile not found');
+    }
     await this.cache.del(`provider:public:${id}`);
     // M7: same shape as GET /providers/me, never the raw row (auditor notes, KYC keys, verifiedBy).
     return this.getMyProfile(user);
@@ -554,7 +558,6 @@ export class ProvidersService {
     if (count !== 1) {
       throw new ConflictException('Your verification status just changed. Refresh and try again.');
     }
-    const updated = { verificationStatus: 'PENDING' as const };
 
     await this.prisma.auditLog.create({
       data: {
@@ -565,7 +568,7 @@ export class ProvidersService {
         entityId: id,
         oldValues: { status: provider.verificationStatus },
         newValues: {
-          status: updated.verificationStatus,
+          status: 'PENDING',
           documentCount: dto.documents.length,
         },
       },
@@ -573,7 +576,7 @@ export class ProvidersService {
 
     await this.cache.del(`provider:public:${id}`);
     return {
-      verificationStatus: updated.verificationStatus,
+      verificationStatus: 'PENDING',
       documentCount: dto.documents.length,
     };
   }

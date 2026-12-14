@@ -85,7 +85,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
         const resObj = res as any;
         errorName = resObj.error || exception.name;
         message = resObj.message || exception.message;
-        // Machine-readable extras a client must act on (e.g. TOTP_SETUP_REQUIRED + its setup details).
+        // Machine-readable extras a client must act on (e.g. TOTP_REQUIRED or TOTP_NOT_PROVISIONED).
         if (typeof resObj.code === 'string') extra.code = resObj.code;
         if (resObj.details && typeof resObj.details === 'object') extra.details = resObj.details;
       } else {

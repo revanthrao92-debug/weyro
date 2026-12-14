@@ -50,6 +50,8 @@ describe('Security audit Batch B (Postgres)', () => {
 
     // Demoted in the database; the 15-minute token still says ADMIN.
     await prisma.user.update({ where: { id: reg.user.id }, data: { role: 'CUSTOMER' } });
-    expect((await http().get(`${API}/admin/overview`).set(asAdmin)).status).toBe(403);
+    expect((await http().get(`${API}/admin/overview`).set(asAdmin)).status).toBe(401);
+    // Also the admin routes that use only @Roles('ADMIN') (review 2026-12-14): payout release.
+    expect((await http().post(`${API}/payments/release`).set(asAdmin).send({})).status).toBe(401);
   });
 });
