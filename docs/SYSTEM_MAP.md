@@ -73,7 +73,9 @@ studio lists (price per car size) and books instantly.
 2. **Feed** (garage "Requests"): the business's registered location (never caller-supplied), radius
    25 km by default, its categories only, towing capacity respected. The customer's exact address and
    drop-off are masked until the business wins the job; the app never copies them into the description
-   (which every business sees).
+   (which every business sees). The customer shows as first name + last initial, no photo, in the feed
+   and on the request page until then (audit #29). Chat is different on purpose: only the customer can
+   start one, so the business they chose to message sees their name.
 3. **Quote** (`quotations.service create`): VERIFIED only, request still OPEN/QUOTES_RECEIVED and
    before `quotesUntil`. Timing = "can start" (not before yesterday, max 30 days ahead) + duration.
    One quote per business per request; a WITHDRAWN quote is reopened when the business quotes again.
@@ -204,12 +206,16 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
   addresses, vehicle registration, chat text, KYC documents, push tokens, notifications), open
   requests are cancelled, pending quotes withdrawn, parts listings hidden. Bookings, payments,
-  orders and reviews stay for tax records with no person attached. Then sessions are revoked and
-  the user's uploaded files deleted. Admin accounts can't self-delete.
+  orders and reviews stay for tax records with no person attached; delivered parts orders also lose
+  the shipping name, phone and address (city/pincode kept). Then sessions are revoked and the user's
+  files deleted, finalized and unfinalized (`<folder>/<userId>/` prefix). A file whose delete fails
+  keeps its registry row and is retried by the uploads reaper (every 10 min). The 48 h OTP send log is
+  kept (it enforces the per-phone limit). Admin accounts can't self-delete.
 
 - **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
   one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
-  (by chat threadId or userId), `GET /blocks` (names only), `DELETE /blocks/:id`. A block, either way,
+  (by chat threadId or userId; by userId only with a shared chat or booking, audit #34), `GET /blocks`
+  (names only), `DELETE /blocks/:id`. A block, either way,
   stops chat messages and new chats, stops quotes from that business to that customer, and hides the
   conversation from the blocker. Admin: `GET /admin/reports`, `POST /admin/reports/:id/resolve`
   (REMOVE_CONTENT: message text replaced with "Removed by Weyro", review set REMOVED and rating
@@ -219,7 +225,10 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
 action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
 messages, starting/completing jobs, moving driver trips, shipping parts orders. New work was already
-blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer).
+blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer), and its
+answer is redacted like every other view. Re-sending a booking's current status saves any notes sent
+with it and can retry a refund, but notifies nobody (audit #31). Withdrawing a quote is
+compare-and-set (409 if it was just accepted, audit #33).
 While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
 orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
 shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
@@ -240,8 +249,10 @@ formula is in `packages/api-contracts/src/ref.ts`. Admins find any record with `
 Outbox drain every 10 s; expiry every minute; payment reconcile (plus the paid-after-cancel refund
 sweep) every minute; raw-upload cleanup hourly; anonymised dataset export nightly (03:00 IST). The
 export scrubs phones, emails, UPI, ID and vehicle numbers, labelled addresses, and the record's own
-people and business names (cleaner v3). Names of anyone else and unlabelled addresses typed in free
-text are not detected. All are safe on several servers (locks or
+people and business names, landlines, and unlabelled address shapes: door/flat/plot numbers
+("H.No 8-2-293/82/A", "Flat 302"), "Road No. 36", "12th Main Road", "3rd floor", "<Name> Apartments"
+(cleaner v4, audit #45). Bare locality names and other people's names are not detected. Text a user
+cleared loses its stored copies too (audit #36). All are safe on several servers (locks or
 compare-and-set). The outbox drain starts at a random point in its first 2 s and delivers at most 5
 at a time (it used to take the whole connection pool); a new request's fan-out is one INSERT for all
 recipients. The expiry job also deletes idempotency keys past their 24 h life (≤ 10k per minute).
@@ -294,6 +305,9 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   not the plain repo name (audit #12/#13/#14/#39, 2026-12-13; infra change not yet deployed).
   Still open (audit #4): one role for both environments may assume every `cdk-*` role, so a
   staging run can reach production; fix with the separate production account (H6).
+- App requests (`services/api-client.ts`): any path with a `.`/`..` segment (also encoded) is refused
+  before it is sent, so a crafted id from a deep link or push can't steer a signed-in request to
+  another endpoint (audit #43). Push taps only open allow-listed routes with UUID ids (audit #44).
 - Edge and network (review M18/M19, 2026-12-10, not deployed yet): production gets AWS WAF on the
   CloudFront distribution (per-IP 3000/5 min, auth routes 100/5 min, AWS IP-reputation, common and
   known-bad-inputs sets; ~$10/month), created in us-east-1 by a custom resource (`infra/lib/cloudfront-waf.ts`)

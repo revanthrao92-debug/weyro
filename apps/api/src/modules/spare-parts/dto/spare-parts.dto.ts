@@ -5,8 +5,10 @@ export const createSparePartSchema = z
   .object({
     name: z.string().min(2).max(100),
     partNumber: z.string().min(2).max(50),
-    compatibleMakes: z.array(z.string()).default([]),
-    compatibleModels: z.array(z.string()).default([]),
+    // Bounded so one listing can't store ~1 MB of strings that the public
+    // catalogue then serializes on every browse (audit #35).
+    compatibleMakes: z.array(z.string().max(50)).max(100).default([]),
+    compatibleModels: z.array(z.string().max(50)).max(100).default([]),
     condition: z.enum(['OEM', 'AFTERMARKET', 'USED']).default('AFTERMARKET'),
     price: z.number().positive(),
     stockQuantity: z.number().int().min(0).default(1),

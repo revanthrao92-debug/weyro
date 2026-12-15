@@ -25,6 +25,31 @@ const VEHICLE = new RegExp(
  * Everything after the label up to the end of that line is an address.
  */
 const LABELLED_ADDRESS = /\b(delivery address|pickup(?: point| location)?|destination|drop-?off|address|deliver to)\s*:[^\n]*/gi;
+/**
+ * Addresses typed WITHOUT a label (audit #45): door/flat/plot numbers, "<n>th floor",
+ * numbered streets, and capitalised building names. Only token shapes are matched, so
+ * "flat tyre", "a flat 2 times" or "the road 2 days now" survive.
+ * shortcut: bare locality names ("Madhapur") and lone pincodes still slip through;
+ * extend the token lists if docs/DATA.md's promise tightens.
+ */
+/** A door number as written in Hyderabad: "302", "12A", "8-2-293/82/A". */
+const DOOR = String.raw`\d+[a-z]?(?:[-/][0-9a-z]+)*`;
+/** Labelled numbers: "H.No 8-2-293/82/A", "D.No: 4-1", "Flat No. 302", "plot # 17". */
+const HOUSE_NUMBER = new RegExp(String.raw`\b(?:h\.?\s?no|d\.?\s?no|(?:house|door|plot|flat)\s*(?:no\.?|number|#))\s*[:#.-]?\s*${DOOR}`, 'gi');
+/**
+ * Bare "Flat 302" / "Flat 4B" / "Plot 8-2-293": a number with 3+ digits, a letter or a dash/slash, so repair text
+ * like "got a flat 2 times" is left alone.
+ */
+const BARE_UNIT = /\b(?:flat|plot)\s+(?:\d{3,}[a-z]?(?:[-/][0-9a-z]+)*|\d+[a-z]?(?:[-/][0-9a-z]+)+|\d{1,2}[a-z])\b/gi;
+const FLOOR_LINE = /\b\d{1,2}(?:st|nd|rd|th)\s+floor\b/gi;
+/**
+ * "12th Main Road", "2nd Cross", "Road No. 36" always; a bare "Road 12" only when the number ends
+ * the address part (comma or line end), so "on the road 2 days now" survives.
+ */
+const STREET_NUMBER = /\b(?:\d{1,3}(?:st|nd|rd|th)\s+(?:main\s+)?(?:cross|road|street|lane)|(?:road|street|lane|cross)\s*(?:no\.?|number|#)\s*\d+|(?:road|street|lane|cross)\s+\d+(?=\s*(?:,|$)))/gim;
+const BUILDING_NAME = /\b[A-Z][A-Za-z&']*(?:\s+[A-Z][A-Za-z&']*){0,3}\s+(?:Apartments?|Residency|Towers?|Colony|Layout|Enclave|Heights|Complex|Plaza)\b/g;
+/** Landline numbers ("040-23456789", "011 2345 6789"); scrubString only catches mobiles. */
+const LANDLINE = /\b0\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}\b/g;
 /** Aadhaar: 12 digits, often 4-4-4. */
 const AADHAAR = /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g;
 /** PAN: ABCDE1234F. */
@@ -34,7 +59,7 @@ const PAN = /\b[A-Z]{5}\d{4}[A-Z]\b/gi;
  * Bump whenever the cleaning rules change. The nightly dataset task then re-cleans all stored
  * text, replaces older copies and rewrites the affected day files (apps/api tasks/dataset.service.ts).
  */
-export const TRAINING_TEXT_CLEANER_VERSION = 3;
+export const TRAINING_TEXT_CLEANER_VERSION = 4;
 
 /**
  * `names`: the people and businesses on this record (customer first/last name, business name). We
@@ -48,9 +73,15 @@ export function scrubTrainingText(text: string | null | undefined, names: (strin
   let cleaned = scrubString(
     text
       .replace(LABELLED_ADDRESS, (_m, label: string) => `${label}: [address]`)
+      .replace(HOUSE_NUMBER, '[address]')
+      .replace(BARE_UNIT, '[address]')
+      .replace(FLOOR_LINE, '[address]')
+      .replace(STREET_NUMBER, '[address]')
+      .replace(BUILDING_NAME, '[address]')
       .replace(EMAIL, '[email]')
       .replace(UPI, '[upi]'),
   )
+    .replace(LANDLINE, '[phone]')
     .replace(AADHAAR, '[id-number]')
     .replace(PAN, '[id-number]')
     .replace(VEHICLE, '[vehicle-number]')

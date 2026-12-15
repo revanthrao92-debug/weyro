@@ -565,6 +565,7 @@ export class DamageRequestsService {
         ...safe,
         address: this.maskAddress(req.address),
         dropoffAddress: req.dropoffAddress ? this.maskAddress(req.dropoffAddress) : req.dropoffAddress,
+        customer: this.maskCustomer(req.customer),
       };
     });
 
@@ -729,7 +730,7 @@ export class DamageRequestsService {
           ? this.maskAddress(found.dropoffAddress)
           : found.dropoffAddress,
         vehicle: sanitizedVehicle,
-        customer: sanitizedCustomer,
+        customer: this.maskCustomer(found.customer),
         quotations,
         damagePhotos,
       };
@@ -763,5 +764,24 @@ export class DamageRequestsService {
     if (parts.length >= 3) return parts.slice(-2).join(", ");
     if (parts.length === 2) return parts[1];
     return "Location shared after acceptance";
+  }
+
+  /**
+   * S2 I5: before a business wins the job, the customer's identity is masked the same way
+   * the address is — first name plus last initial, no avatar (audit #29). The full
+   * name/avatar only go out in the hasAcceptedBooking branch.
+   */
+  private maskCustomer(customer: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    avatarUrl: string | null;
+  }) {
+    return {
+      id: customer.id,
+      firstName: customer.firstName,
+      lastName: customer.lastName ? `${customer.lastName.charAt(0)}.` : "",
+      avatarUrl: null,
+    };
   }
 }

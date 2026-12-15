@@ -31,6 +31,10 @@ const labels = (s: Shared) => s.SERVICES.map((service) => service.label);
 describe('Driver Go feature flag (app)', () => {
   afterEach(() => jest.resetModules());
 
+  // notificationHref only accepts canonical UUID ids (audit #44).
+  const B1 = 'd8d7a3ae-0653-4c7d-8350-9f5837cd08dd';
+  const K1 = '3f2b8c1e-9a4d-4e57-8c2f-1b6d5e4a3c21';
+
   it.each([[undefined], ['false'], ['']])('flag %p: Home has no Driver Go tile, the other five stay', (flag) => {
     const { shared } = load(flag);
     expect(labels(shared)).toEqual(['Repair', 'Car service', 'Spare parts', 'Towing', 'Roadside SOS']);
@@ -39,11 +43,11 @@ describe('Driver Go feature flag (app)', () => {
 
   it('flag off: Driver Go notifications open nothing; others still open', () => {
     const { href } = load(undefined);
-    expect(href.notificationHref({ driverBookingId: 'b1' }, 'CUSTOMER')).toBeNull();
-    expect(href.notificationHref({ driverBookingId: 'b1' }, 'PROVIDER')).toBeNull();
-    expect(href.notificationHref({ route: '/driver-go/bookings/b1' }, 'CUSTOMER')).toBeNull();
-    expect(href.notificationHref({ route: '/driver-booking/b1' }, 'PROVIDER')).toBeNull();
-    expect(href.notificationHref({ bookingId: 'k1' }, 'CUSTOMER')).toBe('/booking/k1');
+    expect(href.notificationHref({ driverBookingId: B1 }, 'CUSTOMER')).toBeNull();
+    expect(href.notificationHref({ driverBookingId: B1 }, 'PROVIDER')).toBeNull();
+    expect(href.notificationHref({ route: `/driver-go/bookings/${B1}` }, 'CUSTOMER')).toBeNull();
+    expect(href.notificationHref({ route: `/driver-booking/${B1}` }, 'PROVIDER')).toBeNull();
+    expect(href.notificationHref({ bookingId: K1 }, 'CUSTOMER')).toBe(`/booking/${K1}`);
     expect(href.notificationHref({ route: '/bookings' }, 'CUSTOMER')).toBe('/bookings');
   });
 
@@ -51,7 +55,7 @@ describe('Driver Go feature flag (app)', () => {
     const { shared, href } = load('true');
     expect(labels(shared)).toEqual(['Repair', 'Car service', 'Spare parts', 'Towing', 'Roadside SOS', 'Driver Go']);
     expect(shared.SERVICES.find((s) => s.label === 'Driver Go')?.go).toBe('/driver-go');
-    expect(href.notificationHref({ driverBookingId: 'b1' }, 'CUSTOMER')).toBe('/driver-go/bookings/b1');
-    expect(href.notificationHref({ driverBookingId: 'b1' }, 'PROVIDER')).toBe('/driver-booking/b1');
+    expect(href.notificationHref({ driverBookingId: B1 }, 'CUSTOMER')).toBe(`/driver-go/bookings/${B1}`);
+    expect(href.notificationHref({ driverBookingId: B1 }, 'PROVIDER')).toBe(`/driver-booking/${B1}`);
   });
 });

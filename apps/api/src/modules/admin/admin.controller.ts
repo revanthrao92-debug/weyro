@@ -83,8 +83,11 @@ export class AdminController {
   }
 
   @Get('providers/:id')
-  async getProviderDetail(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
-    return this.service.getProviderDetail(id);
+  async getProviderDetail(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @CurrentUser() user: AuthUserPayload,
+  ) {
+    return this.service.getProviderDetail(id, user.sub);
   }
 
   @Patch('providers/:id/verify')

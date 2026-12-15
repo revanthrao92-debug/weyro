@@ -152,11 +152,15 @@ async function bootstrap() {
   });
 
   // Development-only local storage driver: accept raw image bytes before the
-  // JSON parser so the dev upload URL works without S3.
-  app.use(
-    '/api/v1/uploads/local-upload',
-    express.raw({ type: '*/*', limit: '10mb' }),
-  );
+  // JSON parser so the dev upload URL works without S3. Mounted only when the
+  // local driver is actually active (same test as uploads.module.ts) — production
+  // is forced to s3 (env.config), so the 10 MB budget never exists there (audit #22).
+  if (!(env.STORAGE_DRIVER === 's3' && env.STORAGE_BUCKET)) {
+    app.use(
+      '/api/v1/uploads/local-upload',
+      express.raw({ type: '*/*', limit: '10mb' }),
+    );
+  }
 
   // Request body limits (rawBody is captured by Nest for webhook signatures)
   app.useBodyParser('json', { limit: '1mb' });

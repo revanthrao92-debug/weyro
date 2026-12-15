@@ -17,11 +17,28 @@ try {
 } catch (error) {
   report = error.stdout; // npm audit exits non-zero when it finds anything
 }
-const vulns = JSON.parse(report).vulnerabilities ?? {};
+let parsed;
+try {
+  parsed = JSON.parse(report);
+} catch {
+  console.error('Audit gate FAILED: npm audit produced no parseable JSON report.');
+  process.exit(1);
+}
+// Fail closed: an npm error document (ENOLOCK, registry failure) or any output without a
+// vulnerabilities map means the audit did not run — that must never pass as "no advisories".
+if (!parsed || typeof parsed !== 'object' || parsed.error || typeof parsed.vulnerabilities !== 'object' || parsed.vulnerabilities === null) {
+  console.error('Audit gate FAILED: npm audit did not produce a vulnerability report.');
+  process.exit(1);
+}
+const vulns = parsed.vulnerabilities;
+// Object.hasOwn: a dependency named after an Object.prototype property ("constructor")
+// must not inherit its way into the allow-list.
 const blocking = Object.entries(vulns).filter(
-  ([name, v]) => ['high', 'critical'].includes(v.severity) && !(name in KNOWN),
+  ([name, v]) => ['high', 'critical'].includes(v.severity) && !Object.hasOwn(KNOWN, name),
 );
-const known = Object.keys(vulns).filter((name) => name in KNOWN && ['high', 'critical'].includes(vulns[name].severity));
+const known = Object.keys(vulns).filter(
+  (name) => Object.hasOwn(KNOWN, name) && ['high', 'critical'].includes(vulns[name].severity),
+);
 if (known.length) console.log(`Allowed (tracked): ${known.join(', ')}`);
 if (blocking.length) {
   for (const [name, v] of blocking) console.error(`BLOCKED ${v.severity}: ${name}`);

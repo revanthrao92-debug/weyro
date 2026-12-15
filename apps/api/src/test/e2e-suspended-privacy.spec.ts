@@ -122,6 +122,13 @@ describe('Suspended business sees no customer details (H2, Postgres)', () => {
     expect(loc.status).toBe(403);
   });
 
+  it('garage: re-sending the current job status is refused and shows no customer details', async () => {
+    const current = (await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status;
+    const res = await http().patch(`${API}/bookings/${bookingId}/status`).set(as(garage)).send({ status: current });
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).not.toContain('Jubilee Hills');
+  });
+
   it('garage: chats are gone', async () => {
     const threads = await http().get(`${API}/chat/threads`).set(as(garage));
     expect(threads.status).toBe(200);
@@ -151,5 +158,15 @@ describe('Suspended business sees no customer details (H2, Postgres)', () => {
     await prisma.providerProfile.update({ where: { id: garage.profileId }, data: { verificationStatus: 'VERIFIED' } });
     const one = await http().get(`${API}/bookings/${bookingId}`).set(as(garage));
     expect(one.body.quotation.request.address).toBe(ADDRESS);
+  });
+
+  // Last: it cancels the booking. Cancelling is the one move a suspended business may still make.
+  it('garage: cancelling while suspended answers without customer details', async () => {
+    await suspend(garage);
+    const res = await http().patch(`${API}/bookings/${bookingId}/status`).set(as(garage)).send({ status: 'CANCELLED' });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('CANCELLED');
+    expect(res.body.customer).toMatchObject({ firstName: 'Customer', lastName: '' });
+    expect(JSON.stringify(res.body)).not.toContain('Jubilee Hills');
   });
 });

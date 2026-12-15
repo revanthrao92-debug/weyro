@@ -740,10 +740,16 @@ export class QuotationsService {
 
     validateQuotationTransition(quote.status, 'WITHDRAWN', user.role);
 
-    return this.prisma.quotation.update({
-      where: { id },
+    // Compare-and-set on the status we read: a withdraw racing an accept must
+    // not overwrite the winning quote (the same guard the edit path uses).
+    const claimed = await this.prisma.quotation.updateMany({
+      where: { id, status: quote.status },
       data: { status: 'WITHDRAWN' },
     });
+    if (claimed.count === 0) {
+      throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be withdrawn. Refresh to see it.');
+    }
+    return this.prisma.quotation.findUniqueOrThrow({ where: { id } });
   }
 
   private maskAddress(address: string): string {

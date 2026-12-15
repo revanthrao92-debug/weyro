@@ -131,6 +131,18 @@ export function isNotFound(error: unknown): boolean {
 
 const RETRY_EXEMPT_PATHS = ['/auth/refresh', '/auth/login', '/auth/register', '/auth/send-otp', '/auth/verify-otp'];
 
+/** True when the path part has a `.` or `..` segment (also percent-encoded or with backslashes). */
+export function hasDotSegment(path: string): boolean {
+  const pathOnly = path.split(/[?#]/)[0];
+  let decoded = pathOnly;
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch {
+    return true; // malformed escapes: never a path the app built itself
+  }
+  return decoded.split(/[\\/]/).some((segment) => segment === '.' || segment === '..');
+}
+
 export async function apiClient<T = any>(
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -150,6 +162,12 @@ export async function apiClient<T = any>(
   const rawPath = input.toString().startsWith('http')
     ? new URL(input.toString()).pathname + new URL(input.toString()).search
     : input.toString();
+  // Ids from deep links and pushes are put into paths (`/bookings/${id}/status`): a crafted id with
+  // `..` would steer this signed-in request to another endpoint. Refuse it here, once for every
+  // caller (audit #43, review 2026-12-15).
+  if (hasDotSegment(rawPath)) {
+    throw new ApiError(400, 'Invalid link');
+  }
   const url = input.toString().startsWith('http')
     ? input.toString()
     : `${API_URL}${input.toString()}`;

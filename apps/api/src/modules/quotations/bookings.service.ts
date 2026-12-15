@@ -400,7 +400,8 @@ export class BookingsService {
 
     // Notify the other party in plain words (the customer when the provider
     // moves the job, the provider when the customer cancels or disputes).
-    try {
+    // Re-sending the current status (to add notes, or retry a refund) notifies nobody (audit #31).
+    if (newStatus !== booking.status) try {
       const [customer, provider] = await Promise.all([
         this.prisma.customerProfile.findUnique({ where: { id: booking.customerId }, select: { userId: true } }),
         this.prisma.providerProfile.findUnique({
@@ -437,7 +438,13 @@ export class BookingsService {
       // Non-blocking notification dispatch
     }
 
-    return serializeBooking(updated, user.role);
+    // Same view rules as GET /bookings/:id: a suspended business (it may still cancel) sees no
+    // customer details in the answer either.
+    const serialized = serializeBooking(updated, user.role);
+    if (isProviderOwner && !isCustomerOwner && (await isProviderSuspended(this.prisma, user.providerProfileId))) {
+      return redactForSuspendedProvider(serialized);
+    }
+    return serialized;
   }
 
   /** M2: compare-and-set a service request's status inside a transaction. */

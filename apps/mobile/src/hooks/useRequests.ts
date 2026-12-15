@@ -6,6 +6,17 @@ import {
   randomId,
 } from '@/services/offline-queue';
 
+/**
+ * Record ids reach the API path straight from deep links (weyro://requests/<id>), so they
+ * are validated as UUIDs and encoded — a crafted id must not steer the authenticated
+ * request to another endpoint (audit #43).
+ */
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+export function apiId(id: string): string {
+  if (!UUID_RE.test(id)) throw new Error('Invalid record id');
+  return encodeURIComponent(id);
+}
+
 export type ServiceRequest = {
   /** Weyro reference number, e.g. J-261127-0042-6. */
   ref?: string;
@@ -161,7 +172,7 @@ export function useBroadcastFeed(params?: {
 export function useRequest(id: string, live = false) {
   return useQuery({
     queryKey: ['request', id],
-    queryFn: async () => apiClient<ServiceRequest>(`/damage-requests/${id}`),
+    queryFn: async () => apiClient<ServiceRequest>(`/damage-requests/${apiId(id)}`),
     enabled: !!id,
     // While open to quotes and on screen; stops by itself once the request
     // is accepted/cancelled/expired elsewhere.
@@ -211,7 +222,7 @@ export function useCancelRequest() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      return apiClient<ServiceRequest>(`/damage-requests/${id}/cancel`, {
+      return apiClient<ServiceRequest>(`/damage-requests/${apiId(id)}/cancel`, {
         method: 'POST',
       });
     },
@@ -229,7 +240,7 @@ export function useRequestQuotations(requestId: string, poll = false) {
     refetchInterval: poll ? 15_000 : false,
     queryFn: async () =>
       apiClient<{ items: Quotation[]; nextCursor?: string | null }>(
-        `/damage-requests/${requestId}/quotations`
+        `/damage-requests/${apiId(requestId)}/quotations`
       ),
     enabled: !!requestId,
   });
@@ -247,7 +258,7 @@ export function useCreateQuotation() {
       data: CreateQuotation;
     }) => {
       return apiClient<Quotation>(
-        `/damage-requests/${requestId}/quotations`,
+        `/damage-requests/${apiId(requestId)}/quotations`,
         {
           method: 'POST',
           body: JSON.stringify(data),
@@ -276,7 +287,7 @@ export function useAcceptQuotation() {
       quotationId: string;
       data: AcceptQuotation;
     }) => {
-      return apiClient(`/quotations/${quotationId}/accept`, {
+      return apiClient(`/quotations/${apiId(quotationId)}/accept`, {
         method: 'POST',
         body: JSON.stringify(data),
       });
@@ -321,7 +332,7 @@ export function useUpdateQuotation() {
       id: string;
       data: Partial<CreateQuotation>;
     }) => {
-      return apiClient<Quotation>(`/quotations/${id}`, {
+      return apiClient<Quotation>(`/quotations/${apiId(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
       });
@@ -338,7 +349,7 @@ export function useWithdrawQuotation() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      return apiClient<Quotation>(`/quotations/${id}/withdraw`, {
+      return apiClient<Quotation>(`/quotations/${apiId(id)}/withdraw`, {
         method: 'POST',
       });
     },

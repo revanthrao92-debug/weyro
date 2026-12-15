@@ -30,7 +30,9 @@ export class SendMessageDto implements z.infer<typeof sendMessageSchema> {
 
 export const markReadSchema = z
   .object({
-    messageIds: z.array(z.string().uuid()).optional(),
+    // Same cap as the socket schema (chat.gateway.ts): one read call can't drag
+    // tens of thousands of ids into a single updateMany (audit #28).
+    messageIds: z.array(z.string().uuid()).max(100).optional(),
   })
   .strict();
 

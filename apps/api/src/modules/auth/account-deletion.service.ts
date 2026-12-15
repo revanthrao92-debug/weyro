@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SessionRevocationService } from '../../common/auth/session-revocation.service';
+import { MEDIA_FOLDERS } from '../../common/media/media-key';
 import { STORAGE_SERVICE, type StorageService } from '../uploads/interfaces/storage.interface';
 
 const OPEN_BOOKING = ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS', 'DISPUTED'] as const;
@@ -42,6 +43,13 @@ export class AccountDeletionService {
 
     const now = new Date();
     const uploads = await this.prisma.uploadedObject.findMany({ where: { ownerId: userId }, select: { key: true } });
+    // Unfinalized presigned uploads carry no owner, but every key is
+    // <folder>/<userId>/…, so the user's raw originals (with GPS/EXIF) are
+    // selectable by prefix and erased too.
+    const pending = await this.prisma.pendingUpload.findMany({
+      where: { OR: MEDIA_FOLDERS.map((folder) => ({ key: { startsWith: `${folder}/${userId}/` } })) },
+      select: { key: true },
+    });
 
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -80,6 +88,12 @@ export class AccountDeletionService {
           data: { address: 'Deleted', dropoffAddress: null },
         });
         await tx.requestMedia.deleteMany({ where: { request: { customerId } } });
+        // Retained (delivered) parts orders are tax records, but they must stop
+        // naming and locating the erased person. City/pincode stay for accounting.
+        await tx.sparePartOrder.updateMany({
+          where: { customerId },
+          data: { shippingName: null, shippingPhone: null, shippingAddress: null },
+        });
       }
 
       if (providerId) {
@@ -114,15 +128,28 @@ export class AccountDeletionService {
 
     await this.revocation?.revokeUser(userId);
 
-    // Files last: the rows no longer point at them, so a failure only leaves an orphan file.
-    for (const { key } of uploads) {
+    // Files last: the rows no longer point at them. A registry row is dropped only
+    // after its object was deleted; a failed key keeps its row and is re-driven by
+    // UploadsCleanupService (finalized: deleted-account reaper; pending: 24 h sweep).
+    const finalizedKeys = new Set(uploads.map((u) => u.key));
+    const deletedFinalized: string[] = [];
+    const deletedPending: string[] = [];
+    for (const { key } of [...uploads, ...pending]) {
       try {
         await this.storage.deletePrivateObject(key);
+        (finalizedKeys.has(key) ? deletedFinalized : deletedPending).push(key);
       } catch (err: any) {
         this.logger.warn(`Account ${userId}: could not delete file ${key}: ${err?.message ?? err}`);
       }
     }
-    await this.prisma.uploadedObject.deleteMany({ where: { ownerId: userId } });
+    if (deletedFinalized.length) {
+      await this.prisma.uploadedObject.deleteMany({
+        where: { ownerId: userId, key: { in: deletedFinalized } },
+      });
+    }
+    if (deletedPending.length) {
+      await this.prisma.pendingUpload.deleteMany({ where: { key: { in: deletedPending } } });
+    }
 
     return { success: true };
   }

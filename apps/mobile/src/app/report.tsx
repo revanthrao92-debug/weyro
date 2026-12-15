@@ -13,6 +13,20 @@ const WHAT: Record<ReportTarget, string> = {
   THREAD: 'this person',
 };
 
+/**
+ * Deep links can pre-select anything, so the screen only reports a target the app
+ * itself could have opened: a known type and a canonical UUID (audit #41).
+ */
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+export function isValidReportTarget(targetType?: string, targetId?: string): boolean {
+  return (
+    targetType !== undefined &&
+    Object.prototype.hasOwnProperty.call(WHAT, targetType) &&
+    typeof targetId === 'string' &&
+    UUID_RE.test(targetId)
+  );
+}
+
 /** Store rule (Apple 1.2): report a message, review or person. The Weyro team reviews within 24 hours. */
 export default function ReportScreen() {
   const router = useRouter();
@@ -20,17 +34,29 @@ export default function ReportScreen() {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
   const report = useReport();
+  const targetValid = isValidReportTarget(targetType, targetId);
 
   const submit = async () => {
-    if (!reason || !targetType || !targetId) return;
+    if (!reason || !targetValid) return;
     try {
-      await report.mutateAsync({ targetType, targetId, reason, details: details.trim() || undefined });
+      await report.mutateAsync({ targetType: targetType as ReportTarget, targetId: targetId as string, reason, details: details.trim() || undefined });
       notice('Thanks for telling us', 'The Weyro team will review it within 24 hours.');
       router.back();
     } catch (e: any) {
       notice('Could not send the report', e?.message ?? 'Try again');
     }
   };
+
+  if (!targetValid) {
+    return (
+      <ScreenContainer chrome="dark" safeBottom>
+        <PageHeader back title="Report" />
+        <Text style={styles.note}>
+          This report link is not valid. Open the message, review or profile in the app and report it from there.
+        </Text>
+      </ScreenContainer>
+    );
+  }
 
   return (
     <ScreenContainer chrome="dark" safeBottom>

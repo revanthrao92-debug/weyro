@@ -54,4 +54,38 @@ export class UploadsCleanupService {
     }
     return removed;
   }
+
+  /**
+   * Re-drives finalized objects whose account was deleted: account deletion drops a
+   * registry row only after its object delete succeeded, so rows of deleted users are
+   * retryable tombstones (audit #25). Same batch size and one replica at a time.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async reapDeletedAccountObjects(): Promise<number> {
+    if (!(await this.advisoryLock.tryLock('uploads-reap'))) return 0;
+    let removed = 0;
+    try {
+      const orphaned = await this.prisma.uploadedObject.findMany({
+        where: { owner: { deletedAt: { not: null } } },
+        orderBy: { finalizedAt: 'asc' },
+        take: BATCH,
+        select: { key: true },
+      });
+      for (const { key } of orphaned) {
+        try {
+          await this.storage.deletePrivateObject(key);
+          await this.prisma.uploadedObject.delete({ where: { key } });
+          removed += 1;
+        } catch (err: any) {
+          this.logger.warn(`Could not reap deleted-account object ${key}: ${err?.message ?? err}`); // retried next run
+        }
+      }
+      if (removed > 0) this.logger.log(`Reaped ${removed} object(s) of deleted accounts`);
+    } catch (err: any) {
+      this.logger.error(`Uploads reap errored: ${err?.message ?? err}`, err?.stack);
+    } finally {
+      await this.advisoryLock.release('uploads-reap');
+    }
+    return removed;
+  }
 }

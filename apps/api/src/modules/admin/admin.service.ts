@@ -402,7 +402,7 @@ export class AdminService {
     }));
   }
 
-  async getProviderDetail(id: string) {
+  async getProviderDetail(id: string, adminUserId: string) {
     const provider = await this.prisma.providerProfile.findUnique({
       where: { id },
       include: {
@@ -418,13 +418,25 @@ export class AdminService {
     }
 
     const { user, _count, ...profile } = provider;
+    const verificationDocuments = await this.resolveDocuments(provider.verificationDocuments);
+    // Audit #23: opening someone's ID documents (signed download links) leaves a trail.
+    if (verificationDocuments && Object.keys(verificationDocuments).length > 0) {
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: adminUserId,
+          actorRole: 'ADMIN',
+          action: 'provider.documents.view',
+          entityType: 'ProviderProfile',
+          entityId: id,
+          newValues: { documents: Object.keys(verificationDocuments) },
+        },
+      });
+    }
 
     return {
       ...profile,
       email: user.email,
-      verificationDocuments: await this.resolveDocuments(
-        provider.verificationDocuments,
-      ),
+      verificationDocuments,
       counts: {
         quotations: _count.quotations,
         bookings: _count.bookings,

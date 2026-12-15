@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import type { CreateBlockDto, CreateReportDto, ResolveReportDto } from './safety.dto';
@@ -62,6 +62,11 @@ export class SafetyService {
   async block(user: AuthUserPayload, dto: CreateBlockDto) {
     const blockedId = dto.threadId ? await this.otherParty(user, dto.threadId) : dto.userId!;
     if (blockedId === user.sub) throw new BadRequestException('You cannot block yourself');
+    // A raw-userId block needs a real relationship, the same guarantee the threadId path
+    // gets from otherParty; otherwise anyone could block (and probe) arbitrary accounts.
+    if (!dto.threadId && !(await this.hasSharedHistory(user.sub, blockedId))) {
+      throw new ForbiddenException('You can only block someone you have a conversation or job with');
+    }
     const exists = await this.prisma.user.findUnique({ where: { id: blockedId }, select: { role: true } });
     if (!exists) throw new NotFoundException('User not found');
     if (exists.role === 'ADMIN') throw new ConflictException('Weyro support cannot be blocked');
@@ -102,6 +107,18 @@ export class SafetyService {
     if (thread.customer.userId === user.sub) return thread.provider.userId;
     if (thread.provider.userId === user.sub) return thread.customer.userId;
     throw new NotFoundException('Conversation not found');
+  }
+
+  /** True when the two users face each other in a chat thread or a booking (either side). */
+  private async hasSharedHistory(userId: string, otherId: string): Promise<boolean> {
+    const faces = [
+      { customer: { userId }, provider: { userId: otherId } },
+      { customer: { userId: otherId }, provider: { userId } },
+    ];
+    const thread = await this.prisma.thread.findFirst({ where: { deletedAt: null, OR: faces }, select: { id: true } });
+    if (thread) return true;
+    const booking = await this.prisma.booking.findFirst({ where: { OR: faces }, select: { id: true } });
+    return Boolean(booking);
   }
 
   // ── Admin ────────────────────────────────────────────────────────────────

@@ -168,13 +168,17 @@ export class DatasetService {
     let added = 0;
     const staleDays = new Set<string>();
     for (const [entityType, load] of sources) {
-      const rows = (await load())
-        .map(({ names, ...row }) => ({ ...row, text: scrubTrainingText(row.text, names) }))
-        .filter((row): row is TextRow & { text: string } => Boolean(row.text));
-      for (let i = 0; i < rows.length; i += CHUNK) {
-        const chunk = rows.slice(i, i + CHUNK);
+      const loaded = (await load()).map(({ names, ...row }) => ({
+        ...row,
+        text: scrubTrainingText(row.text, names),
+      }));
+      // One pass, one lookup per chunk: rows with text are added or replaced; rows whose text was
+      // cleared (or went empty) lose their stored copies, the same as an edit does (audit #36).
+      for (let i = 0; i < loaded.length; i += CHUNK) {
+        const chunk = loaded.slice(i, i + CHUNK);
         const recorded = await this.recordedTexts(entityType, [...new Set(chunk.map((r) => r.ref))]);
         const fresh = chunk.filter((r) => {
+          if (!r.text) return recorded.has(`${r.ref}|${r.field}`); // cleared: drop the old copies below
           const prev = recorded.get(`${r.ref}|${r.field}`);
           return !prev || prev.text !== r.text || prev.v !== V;
         });
@@ -185,10 +189,11 @@ export class DatasetService {
           prev?.days.forEach((d) => staleDays.add(d));
           return prev?.ids ?? [];
         });
+        const withText = fresh.filter((r): r is typeof r & { text: string } => Boolean(r.text));
         await this.prisma.$transaction([
           this.prisma.event.deleteMany({ where: { id: { in: replaced }, type: 'text' } }),
           this.prisma.event.createMany({
-            data: fresh.map((r) => ({
+            data: withText.map((r) => ({
               type: 'text',
               entityType,
               entityRef: r.ref,
@@ -196,7 +201,7 @@ export class DatasetService {
             })),
           }),
         ]);
-        added += fresh.length;
+        added += withText.length;
       }
     }
     for (const day of staleDays) await this.storage.deletePrivateObject(datasetKey(day));
