@@ -14,6 +14,7 @@ import {
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateDamageRequestDto } from "./dto/create-damage-request.dto";
 import { AuthUserPayload } from "../../common/types/auth-user-payload.type";
+import { isDemoUser } from "../../common/safety/demo";
 import {
   decodeFeedCursor,
   encodeFeedCursor,
@@ -362,6 +363,7 @@ export class DamageRequestsService {
       { providerId: string; userId: string; distanceKm: number }[]
     >(
       getBroadcastRecipientsQuery({
+        customerUserId: ownerUserId,
         latitude: request.latitude,
         longitude: request.longitude,
         providerTypes,
@@ -408,6 +410,7 @@ export class DamageRequestsService {
             longitude: true,
             towingVehicleTypes: true,
             maxVehicleWeightKg: true,
+            user: { select: { isDemo: true } },
           },
         })
       : null;
@@ -436,6 +439,8 @@ export class DamageRequestsService {
     const maxVehicleWeightKg = provider?.maxVehicleWeightKg ?? undefined;
 
     const feedCursor = await this.resolveFeedCursor(params.cursor);
+    // Audit #21: demo businesses see only demo customers' requests, real ones only real requests.
+    const demo = provider?.user.isDemo ?? false;
 
     // Never trust caller-supplied coordinates when a provider profile exists:
     // use the registered location, and fall back to the non-geo feed (no
@@ -448,6 +453,7 @@ export class DamageRequestsService {
 
     if (typeof providerLat === "number" && typeof providerLng === "number") {
       const query = getProviderFeedQuery({
+        demo,
         providerId: params.providerId,
         providerLat,
         providerLng,
@@ -497,6 +503,7 @@ export class DamageRequestsService {
       status: { in: ["OPEN", "QUOTES_RECEIVED"] },
       isBroadcast: true,
       expiresAt: { gt: new Date() },
+      customer: { user: { isDemo: demo } },
     };
     // Hide requests this provider has already quoted.
     if (params.providerId) {
@@ -673,6 +680,10 @@ export class DamageRequestsService {
         if (!hasOwnQuotation) {
           throw new NotFoundException(`Request with ID ${id} not found`);
         }
+      }
+      // Audit #21: a business only opens requests from its own world (demo or real), as in the feed.
+      if (!hasOwnQuotation && (await isDemoUser(this.prisma, user.sub)) !== (await isDemoUser(this.prisma, found.customer?.userId))) {
+        throw new NotFoundException(`Request with ID ${id} not found`);
       }
     }
 

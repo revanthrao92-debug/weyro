@@ -58,6 +58,11 @@ export function maskIdentifier(term: string): string {
 const DUMMY_HASH =
   '$2b$10$WYUiXmXzP2zi.kvJpIJkG.vAukGHgUBx9SvAtZqC6tUIOVO1P8aPm';
 
+
+/** Who asked for a code, without storing the IP itself: sha256 of it, first 16 hex characters. */
+export function otpRequester(ip?: string): string {
+  return crypto.createHash('sha256').update(ip || 'unknown').digest('hex').slice(0, 16);
+}
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -65,7 +70,10 @@ export class AuthService {
 
   /** H5: OTP send limits. */
   private static readonly OTP_RESEND_COOLDOWN_SECONDS = 30;
+  /** Codes one requester may ask for one number per 24 h (audit #27: per requester, not per number). */
   private static readonly OTP_MAX_SENDS_PER_DAY = 5;
+  /** Ceiling per number across all requesters per 24 h, so many requesters can't flood one phone. */
+  private static readonly OTP_MAX_SENDS_PER_PHONE_PER_DAY = 15;
 
   /** M2: per-phone verify throttle (in-memory sliding window, per instance). */
   private static readonly VERIFY_WINDOW_MS = 60_000;
@@ -452,9 +460,9 @@ export class AuthService {
 
     // One client IP may only ask for a few codes an hour, whatever the numbers.
     if (ip) await this.assertOtpIpAllowance(ip);
-    // H5: per-phone cooldown / daily cap and the global hourly cap. A resend
+    // H5: per-phone cooldown / daily caps and the global hourly cap. A resend
     // after the cooldown simply replaces the previous code.
-    await this.reserveOtpSend(phone);
+    await this.reserveOtpSend(phone, otpRequester(ip));
 
     // Generate 6-digit code; store ONLY its HMAC hash (C1/C2 remediation)
     const code = crypto.randomInt(100000, 1000000).toString();
@@ -509,10 +517,11 @@ export class AuthService {
    * Uses Redis when it is ready (atomic Lua script), otherwise counts rows in
    * `otp_sends` under a per-phone advisory lock.
    */
-  private async reserveOtpSend(phone: string): Promise<void> {
+  private async reserveOtpSend(phone: string, requester: string): Promise<void> {
     const cap = env.OTP_GLOBAL_HOURLY_CAP;
     const cooldown = AuthService.OTP_RESEND_COOLDOWN_SECONDS;
     const dailyMax = AuthService.OTP_MAX_SENDS_PER_DAY;
+    const phoneMax = AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY;
 
     // H8: existing accounts and new numbers get separate hourly caps. Spraying random numbers (or
     // sign-ups) can then exhaust only the "new" allowance; registered users can still get a code.
@@ -532,33 +541,42 @@ export class AuthService {
         if g >= tonumber(ARGV[5]) then return 3 end
         local d = tonumber(redis.call('GET', KEYS[2]) or '0')
         if d >= tonumber(ARGV[3]) then return 2 end
+        local t = tonumber(redis.call('GET', KEYS[4]) or '0')
+        if t >= tonumber(ARGV[6]) then return 2 end
         redis.call('SET', KEYS[1], '1', 'EX', ARGV[1])
         local fresh = redis.call('INCR', KEYS[2]) == 1
         if fresh then redis.call('EXPIRE', KEYS[2], ARGV[2]) end
+        if redis.call('INCR', KEYS[4]) == 1 then
+          redis.call('EXPIRE', KEYS[4], ARGV[2])
+          fresh = true
+        end
         if redis.call('INCR', KEYS[3]) == 1 then redis.call('EXPIRE', KEYS[3], ARGV[4]) end
         if fresh then return 4 end
         return 0
       `;
       const cooldownKey = `weyro:otp:send:cooldown:${phone}`;
-      const dailyKey = `weyro:otp:send:daily:${phone}`;
+      const dailyKey = `weyro:otp:send:daily:${phone}:${requester}`;
+      const phoneKey = `weyro:otp:send:phone:${phone}`;
       const globalKey = `weyro:otp:send:global:${bucket}:${hourBucket}`;
       let freshDaily = false;
       try {
         const result = Number(
           await this.redis.eval(
             script,
-            3,
+            4,
             cooldownKey,
             dailyKey,
             globalKey,
+            phoneKey,
             String(cooldown),
             '86400',
             String(dailyMax),
             '3660',
             String(cap),
+            String(phoneMax),
           ),
         );
-        // 4 = ok, and the daily counter was just created (first send in 24 h, or Redis lost it).
+        // 4 = ok, and a daily counter was just created (first send in 24 h, or Redis lost it).
         freshDaily = result === 4;
         verdict = (['ok', 'cooldown', 'daily', 'global'] as const)[result] ?? 'ok';
         if (verdict === 'ok') sentThisHour = Number(await this.redis.get(globalKey));
@@ -568,7 +586,7 @@ export class AuthService {
         );
       }
       if (verdict === 'ok') {
-        verdict = await this.reconcileOtpSendWithDb(phone, known, freshDaily, { cooldownKey, dailyKey, globalKey });
+        verdict = await this.reconcileOtpSendWithDb(phone, requester, known, freshDaily, { cooldownKey, dailyKey, globalKey, phoneKey });
       }
     }
 
@@ -577,16 +595,18 @@ export class AuthService {
         // Serialize concurrent sends for the same phone.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`otp-send:${phone}`}))`;
         const now = Date.now();
-        const [recent, today, thisHour] = await Promise.all([
+        const day = { gte: new Date(now - 24 * 3_600_000) };
+        const [recent, today, thisHour, phoneToday] = await Promise.all([
           tx.otpSend.count({ where: { phone, createdAt: { gte: new Date(now - cooldown * 1000) } } }),
-          tx.otpSend.count({ where: { phone, createdAt: { gte: new Date(now - 24 * 3_600_000) } } }),
+          tx.otpSend.count({ where: { phone, requester, createdAt: day } }),
           tx.otpSend.count({ where: { knownUser: known, createdAt: { gte: new Date(now - 3_600_000) } } }),
+          tx.otpSend.count({ where: { phone, createdAt: day } }),
         ]);
         if (recent > 0) return 'cooldown' as const;
         if (thisHour >= cap) return 'global' as const;
-        if (today >= dailyMax) return 'daily' as const;
+        if (today >= dailyMax || phoneToday >= phoneMax) return 'daily' as const;
         sentThisHour = thisHour + 1;
-        await tx.otpSend.create({ data: { phone, knownUser: known } });
+        await tx.otpSend.create({ data: { phone, knownUser: known, requester } });
         // Keep the log small: drop rows older than the longest window we use.
         if (crypto.randomInt(0, 50) === 0) {
           await tx.otpSend.deleteMany({
@@ -740,19 +760,21 @@ export class AuthService {
    */
   private async reconcileOtpSendWithDb(
     phone: string,
+    requester: string,
     known: boolean,
     freshDaily: boolean,
-    { cooldownKey, dailyKey, globalKey }: { cooldownKey: string; dailyKey: string; globalKey: string },
+    { cooldownKey, dailyKey, globalKey, phoneKey }: { cooldownKey: string; dailyKey: string; globalKey: string; phoneKey: string },
   ): Promise<'ok' | 'daily'> {
     if (freshDaily) {
       try {
-        const today = await this.prisma.otpSend.count({
-          where: { phone, createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) } },
-        });
-        if (today > 0) {
-          await this.redis!.set(dailyKey, String(today + 1), 'EX', 86400);
-        }
-        if (today >= AuthService.OTP_MAX_SENDS_PER_DAY) {
+        const day = { gte: new Date(Date.now() - 24 * 3_600_000) };
+        const [today, phoneToday] = await Promise.all([
+          this.prisma.otpSend.count({ where: { phone, requester, createdAt: day } }),
+          this.prisma.otpSend.count({ where: { phone, createdAt: day } }),
+        ]);
+        if (today > 0) await this.redis!.set(dailyKey, String(today + 1), 'EX', 86400);
+        if (phoneToday > 0) await this.redis!.set(phoneKey, String(phoneToday + 1), 'EX', 86400);
+        if (today >= AuthService.OTP_MAX_SENDS_PER_DAY || phoneToday >= AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY) {
           // This send is refused: don't count it globally, and drop the cooldown the
           // script set so a retry gets the daily message, not "wait 30 seconds".
           await this.redis!.decr(globalKey);
@@ -764,7 +786,7 @@ export class AuthService {
       }
     }
     try {
-      await this.prisma.otpSend.create({ data: { phone, knownUser: known } });
+      await this.prisma.otpSend.create({ data: { phone, knownUser: known, requester } });
       // Same pruning as the database branch, which rarely runs while Redis is up.
       if (crypto.randomInt(0, 50) === 0) {
         await this.prisma.otpSend.deleteMany({

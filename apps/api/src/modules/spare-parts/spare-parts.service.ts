@@ -1,3 +1,4 @@
+import { assertSameWorld, isDemoUser } from '../../common/safety/demo';
 import {
   BadRequestException,
   ConflictException,
@@ -106,6 +107,8 @@ export class SparePartsService {
   }
 
   async findAll(params: {
+    /** Signed-in viewer, if any: a demo account sees only demo dealers' parts, everyone else only real ones (audit #21). */
+    viewerUserId?: string;
     search?: string;
     make?: string;
     model?: string;
@@ -119,7 +122,11 @@ export class SparePartsService {
       isActive: true,
       deletedAt: null,
       // A deleted dealer's listings disappear with it.
-      provider: { verificationStatus: 'VERIFIED', deletedAt: null },
+      provider: {
+        verificationStatus: 'VERIFIED',
+        deletedAt: null,
+        user: { isDemo: await isDemoUser(this.prisma, params.viewerUserId) },
+      },
     };
     const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
 
@@ -196,13 +203,18 @@ export class SparePartsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, viewerUserId?: string) {
     const part = await this.prisma.sparePart.findFirst({
       where: {
         id,
         isActive: true,
         deletedAt: null,
-        provider: { verificationStatus: 'VERIFIED', deletedAt: null },
+        // Audit #21: same world as the catalogue (a demo part isn't there for real shoppers).
+        provider: {
+          verificationStatus: 'VERIFIED',
+          deletedAt: null,
+          user: { isDemo: await isDemoUser(this.prisma, viewerUserId) },
+        },
       },
       include: {
         provider: {
@@ -403,7 +415,7 @@ export class SparePartsService {
       where: { id: partId, isActive: true, deletedAt: null, provider: { deletedAt: null } },
       include: {
         provider: {
-          select: { verificationStatus: true, isAvailable: true },
+          select: { verificationStatus: true, isAvailable: true, userId: true },
         },
       },
     });
@@ -411,6 +423,9 @@ export class SparePartsService {
     if (!part) {
       throw new NotFoundException(`Spare part with ID ${partId} not found`);
     }
+    // Audit #21: a real customer can't order from a demo dealer, nor the reverse.
+    const buyer = await this.prisma.customerProfile.findUnique({ where: { id: customerId }, select: { userId: true } });
+    await assertSameWorld(this.prisma, buyer?.userId, part.provider.userId, 'This part');
 
     if (part.provider.verificationStatus !== 'VERIFIED') {
       throw new ForbiddenException(

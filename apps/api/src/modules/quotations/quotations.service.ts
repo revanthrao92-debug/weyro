@@ -1,4 +1,5 @@
 import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
+import { assertSameWorld } from '../../common/safety/demo';
 import { serializeBooking } from './booking-serializer';
 import { HIDDEN_WHILE_SUSPENDED, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
@@ -85,6 +86,10 @@ export class QuotationsService {
       (await isBlockedEitherWay(this.prisma, providerProfile.userId, request.customer.userId))
     ) {
       throw new ForbiddenException(BLOCKED_MESSAGE);
+    }
+    // Audit #21: demo businesses quote only demo customers, real ones only real customers.
+    if (providerProfile && request.customer?.userId) {
+      await assertSameWorld(this.prisma, providerProfile.userId, request.customer.userId, 'This request');
     }
 
     // Enforce category / equipment / capacity matching before quoting.

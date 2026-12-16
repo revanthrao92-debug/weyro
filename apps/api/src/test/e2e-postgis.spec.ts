@@ -219,7 +219,7 @@ describe('PostGIS & Soft Delete E2E', () => {
       await provider('Parts dealer', { type: 'PARTS_DEALER' });
 
       const rows = await prisma.$queryRaw<{ userId: string; distanceKm: number }[]>(
-        getBroadcastRecipientsQuery({ ...customer, providerTypes: ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'] }),
+        getBroadcastRecipientsQuery({ ...customer, customerUserId: null, providerTypes: ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'] }),
       );
       const mine = rows.filter((r) => made.includes(r.userId));
       expect(mine.map((r) => r.userId)).toEqual([near, wideFar]); // nearest first
@@ -232,7 +232,7 @@ describe('PostGIS & Soft Delete E2E', () => {
       const recipients = async () =>
         (
           await prisma.$queryRaw<{ userId: string }[]>(
-            getBroadcastRecipientsQuery({ ...customer, providerTypes: ['MECHANIC'] }),
+            getBroadcastRecipientsQuery({ ...customer, customerUserId: null, providerTypes: ['MECHANIC'] }),
           )
         ).map((r) => r.userId);
       expect(await recipients()).not.toContain(mover);

@@ -1,3 +1,4 @@
+import { assertSameWorld } from '../../common/safety/demo';
 import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
 import {
   ForbiddenException,
@@ -50,6 +51,8 @@ export class ChatService {
     if (await isBlockedEitherWay(this.prisma, user.sub, provider.userId)) {
       throw new ForbiddenException(BLOCKED_MESSAGE);
     }
+    // Audit #21: demo and real accounts never chat.
+    await assertSameWorld(this.prisma, user.sub, provider.userId, 'This business');
 
     if (dto.requestId) {
       const request = await this.prisma.serviceRequest.findUnique({

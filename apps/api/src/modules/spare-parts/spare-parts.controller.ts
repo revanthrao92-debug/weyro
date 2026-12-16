@@ -19,6 +19,7 @@ import {
   VerifySparePartOrderDto,
 } from './dto/spare-parts.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Viewer } from '../../common/decorators/viewer.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -44,8 +45,10 @@ export class SparePartsController {
   async findAll(
     @Query(new ZodValidationPipe(sparePartsQuerySchema))
     query: SparePartsQuery,
+    @Viewer() viewer?: AuthUserPayload,
   ) {
     return this.service.findAll({
+      viewerUserId: viewer?.sub,
       search: query.search,
       make: query.make,
       model: query.model,
@@ -134,8 +137,8 @@ export class SparePartsController {
   }
 
   @Get(':id')
-  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
-    return this.service.findOne(id);
+  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string, @Viewer() viewer?: AuthUserPayload) {
+    return this.service.findOne(id, viewer?.sub);
   }
 
   @Post()

@@ -15,6 +15,8 @@ describe('QuotationsService authorization and state regressions', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       quotation: {
         findUnique: jest.fn(),
         findMany: jest.fn(),
@@ -501,6 +503,8 @@ describe('QuotationsService authorization and state regressions', () => {
 describe('BookingsService.getBookings: active jobs', () => {
   it('active=true returns every job still moving for this provider, however old', async () => {
     const prisma: any = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       booking: { findMany: jest.fn().mockResolvedValue([]) },
       providerProfile: { findUnique: jest.fn().mockResolvedValue({ verificationStatus: 'VERIFIED' }) },
     };
@@ -526,6 +530,8 @@ describe('QuotationsService.updateQuotation (BUG-13)', () => {
   };
   const build = (updateCount: number) => {
     const prisma: any = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       quotation: {
         findUnique: jest.fn().mockResolvedValue(pendingQuote),
         updateMany: jest.fn().mockResolvedValue({ count: updateCount }),

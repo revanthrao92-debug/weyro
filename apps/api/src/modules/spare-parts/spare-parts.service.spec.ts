@@ -12,6 +12,8 @@ describe('SparePartsService public projection', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       sparePart: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
@@ -75,6 +77,8 @@ describe('SparePartsService order flow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       sparePart: {
         findFirst: jest.fn(),
         findUnique: jest.fn().mockResolvedValue({ name: 'Brake Pad' }),
@@ -965,6 +969,8 @@ describe('SparePartsService stock + / − buttons (stockDelta)', () => {
   beforeEach(() => {
     stock = 5;
     prisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       sparePart: {
         findFirst: jest.fn().mockResolvedValue({ id: 'p1', providerId: 'prov-1', kind: 'PART' }),
         // Behaves like the database: conditional on the CURRENT stock.
@@ -1013,6 +1019,8 @@ describe('spare-parts routes (BUG-21)', () => {
 describe('SparePartsService.updateFulfillment – suspended dealer (BUG-16)', () => {
   it('a suspended dealer cannot ship or advance a paid order', async () => {
     const prisma: any = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       sparePartOrder: {
         findUnique: jest.fn().mockResolvedValue({ id: 'o1', providerId: 'prov-1', status: 'PAID', deletedAt: null }),
         updateMany: jest.fn(),

@@ -1,6 +1,6 @@
 import { ThrottlerException, ThrottlerStorageService } from '@nestjs/throttler';
 import { ForbiddenException } from '@nestjs/common';
-import { PRESIGNS_PER_HOUR, UploadsController } from './uploads.controller';
+import { MAX_FILES_PER_ACCOUNT, PRESIGNS_PER_HOUR, UploadsController } from './uploads.controller';
 import { StorageService } from './interfaces/storage.interface';
 import { S3StorageService } from './services/s3-storage.service';
 import { presignedUrlQuerySchema } from './dto/presigned-url.dto';
@@ -16,7 +16,7 @@ const user = {
 describe('Uploads Module', () => {
   let controller: UploadsController;
   let mockStorage: jest.Mocked<StorageService>;
-  let mockPrisma: { uploadedObject: { upsert: jest.Mock }; pendingUpload: { create: jest.Mock } };
+  let mockPrisma: { uploadedObject: { upsert: jest.Mock; count: jest.Mock }; pendingUpload: { create: jest.Mock } };
 
   beforeEach(() => {
     mockStorage = {
@@ -26,13 +26,32 @@ describe('Uploads Module', () => {
     };
 
     mockPrisma = {
-      uploadedObject: { upsert: jest.fn().mockResolvedValue({}) },
+      uploadedObject: { upsert: jest.fn().mockResolvedValue({}), count: jest.fn().mockResolvedValue(0) },
       pendingUpload: { create: jest.fn().mockResolvedValue({}) },
     };
     controller = new UploadsController(mockStorage, mockPrisma as any);
   });
 
   describe('UploadsController', () => {
+    it('#37: refuses a new upload link once the account stores MAX_FILES_PER_ACCOUNT files', async () => {
+      mockStorage.getPresignedUploadUrl.mockResolvedValue({ uploadUrl: 'u', fileUrl: 'f', key: 'k', expiresInSeconds: 300 } as any);
+      const ask = () =>
+        controller.getPresignedUrl({ sub: 'user-9' } as any, { filename: 'a.jpg', contentType: 'image/jpeg', folder: 'damage-requests', fileSize: 1 } as any);
+      mockPrisma.uploadedObject.count.mockResolvedValueOnce(MAX_FILES_PER_ACCOUNT - 1);
+      await expect(ask()).resolves.toBeTruthy();
+      mockPrisma.uploadedObject.count.mockResolvedValueOnce(MAX_FILES_PER_ACCOUNT);
+      await expect(ask()).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mockPrisma.uploadedObject.count).toHaveBeenCalledWith({ where: { ownerId: 'user-9' } });
+    });
+
+    it('#37: finalize checks the cap again (links issued just below it must not all count)', async () => {
+      mockPrisma.uploadedObject.count.mockResolvedValueOnce(MAX_FILES_PER_ACCOUNT);
+      await expect(
+        controller.finalize({ sub: 'user-9' } as any, { key: 'damage-requests/user-9/a.jpg', contentType: 'image/jpeg' } as any),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mockStorage.finalizeImage).not.toHaveBeenCalled();
+    });
+
     it('M15: refuses upload links past the hourly cap per user', async () => {
       const storage = new ThrottlerStorageService();
       const ctrl = new UploadsController(mockStorage, mockPrisma as any, storage);

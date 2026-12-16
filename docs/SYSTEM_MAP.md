@@ -166,16 +166,20 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   Only finalised keys owned by the caller can be attached (`assertOwnedMediaKeys`).
   Finalize shrinks images to at most 2048 px (JPEG decodes already shrunk), refuses > 50 Mpx, and
   decodes at most 2 images at a time per API task (H7, 2026-12-10). Upload links: 20/min and 120/hour
-  per user (M15).
+  per user (M15), and none once the account stores 500 finalized files (`MAX_FILES_PER_ACCOUNT`, 403,
+  checked at presign and again at finalize, audit #37).
 - **Rate limiting:** counters in Redis (shared by all tasks), failing fast; if Redis errors the
   counters fall back to the task's memory instead of failing the request (H3,
-  `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 600 requests a minute per
+  `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 3,000 requests a minute per
   IP whatever the outcome, so bad-token floods are counted too (H4); the per-user 100/min runs last.
   The provider earnings report is limited to 20/min (H5) and the app reuses it for 60 s.
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
   2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
   whether an account exists, with one message for email and phone (H9). Password login only works for an
-  account whose phone is verified. OTPs are hashed, limited (1 per 30 s, 5 per day per phone,
+  account whose phone is verified. OTPs are hashed, limited (1 per 30 s per phone; 5 per day per phone
+  **and requester** (sha256 of the IP, `otp_sends.requester`), so a stranger can't use up the owner's
+  codes, with a ceiling of 15 per day per phone (audit #27). Limit: someone using 3+ networks can
+  still reach the ceiling and block a number for a day; the ceiling is what stops SMS floods;
   `OTP_IP_HOURLY_CAP` (5) sends per client IP per hour, and a global hourly cap counted separately
   for registered numbers and new numbers, so random-number spam can't lock existing users out, H8) and attempt-capped
   atomically; reset-password shares verify-otp's per-phone attempt window and refuses disabled or
@@ -212,6 +216,15 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   keeps its registry row and is retried by the uploads reaper (every 10 min). The 48 h OTP send log is
   kept (it enforces the per-phone limit). Admin accounts can't self-delete.
 
+- **Demo accounts (audit #21, 2026-12-16):** `User.isDemo` (set by `seed:review`) puts an account in
+  a separate world: the provider feed and new-request alerts (SQL in `packages/database/src/geo.ts`),
+  quoting, opening a request or part by id, the parts catalogue, parts orders and chat starts never
+  cross between demo and real accounts (`common/safety/demo.ts`). Public routes notice a valid,
+  fully checked sign-in as `request.viewer` (`@Viewer()`), never `request.user`, so rate limits on
+  public auth routes stay per IP. `seed:review` refuses to turn an existing real account into a
+  demo one. This is what makes the store-review accounts safe on production.
+  Known gaps: Driver Go has no demo split (it is switched off on the server; add it before turning
+  it on). Admin dashboard counts include demo activity (small; filter `isDemo` if it matters).
 - **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
   one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
   (by chat threadId or userId; by userId only with a shared chat or booking, audit #34), `GET /blocks`

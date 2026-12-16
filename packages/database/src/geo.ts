@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 
 export interface ProviderFeedQueryParams {
+  /** The viewer is a demo (store-review) account: it sees only demo customers' requests, and the reverse. */
+  demo: boolean;
   /**
    * The calling provider. Requests this provider has already quoted are
    * excluded so the feed only shows work they can still act on.
@@ -87,6 +89,7 @@ const RANK_URGENCY: Record<number, string> = { 1: 'EMERGENCY', 2: 'URGENT', 3: '
  */
 export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sql {
   const {
+    demo,
     providerId,
     providerLat,
     providerLng,
@@ -181,6 +184,9 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
           : Prisma.sql`0.0::float`
       } AS "distanceKm"
     FROM service_requests sr
+    -- Audit #21: only requests from customers in the viewer's world (demo or real).
+    JOIN customer_profiles feed_cp ON feed_cp.id = sr."customerId"
+    JOIN users feed_cu ON feed_cu.id = feed_cp."userId" AND feed_cu."isDemo" = ${demo}
     WHERE sr.status IN ('OPEN', 'QUOTES_RECEIVED')
       AND sr."isBroadcast" = true
       AND sr."deletedAt" IS NULL
@@ -223,6 +229,11 @@ export function getProviderFeedQuery(params: ProviderFeedQueryParams): Prisma.Sq
 }
 
 export interface BroadcastRecipientsParams {
+  /**
+   * The request's customer (user id). Only businesses in the same world are pinged: demo with demo,
+   * real with real (audit #21). Read inside this query, so posting a request costs no extra statement.
+   */
+  customerUserId: string | null | undefined;
   latitude: number;
   longitude: number;
   /** Provider types that serve the request's category (from PROVIDER_TYPE_CATEGORIES). */
@@ -237,7 +248,7 @@ export interface BroadcastRecipientsParams {
  * service radius covers the customer, nearest first. Towing also needs the right truck and capacity.
  */
 export function getBroadcastRecipientsQuery(params: BroadcastRecipientsParams): Prisma.Sql {
-  const { latitude, longitude, providerTypes, towingVehicleType, vehicleWeightKg, limit = 50 } = params;
+  const { customerUserId, latitude, longitude, providerTypes, towingVehicleType, vehicleWeightKg, limit = 50 } = params;
   const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography`;
   const providerPoint = Prisma.sql`pp.location`;
   const towingSql =
@@ -259,6 +270,7 @@ export function getBroadcastRecipientsQuery(params: BroadcastRecipientsParams): 
     JOIN users u ON u.id = pp."userId"
     WHERE pp."deletedAt" IS NULL
       AND u."isActive" = true
+      AND u."isDemo" = COALESCE((SELECT cu."isDemo" FROM users cu WHERE cu.id = ${customerUserId ?? null}), false)
       AND pp."verificationStatus" = 'VERIFIED'
       AND pp."isAvailable" = true
       AND pp."providerType"::text IN (${Prisma.join(providerTypes)})

@@ -10,6 +10,8 @@ describe('ChatService', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       // No blocks unless a test adds one.
       userBlock: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
       thread: {

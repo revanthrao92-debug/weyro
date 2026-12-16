@@ -1,7 +1,8 @@
 import { UploadsCleanupService } from './uploads-cleanup.service';
 
-/** Audit #25/#37: finalized objects of deleted accounts must be reaped (account deletion
- *  keeps the registry row when the object delete failed). */
+/** Audit #25: finalized objects of deleted accounts must be reaped (account deletion
+ *  keeps the registry row when the object delete failed). This is #25's retry loop; the #37
+ *  per-account cap lives in uploads.controller.ts (MAX_FILES_PER_ACCOUNT). */
 describe('UploadsCleanupService deleted-account reaper (audit #25)', () => {
   let service: UploadsCleanupService;
   let prisma: any;

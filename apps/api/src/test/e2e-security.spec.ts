@@ -106,20 +106,27 @@ describe('Security foundations (Postgres)', () => {
     await prisma.oTP.deleteMany({ where: { phone } });
   });
 
-  it('H5: the 6th OTP send in 24h is refused (database limiter, real Postgres)', async () => {
-    const phone = `+9190${String(Date.now()).slice(-8)}`;
-    // Five earlier sends today, all outside the 30s cooldown.
-    await prisma.otpSend.createMany({
-      data: Array.from({ length: 5 }, (_, i) => ({
-        phone,
-        createdAt: new Date(Date.now() - (60 + i * 600) * 1000),
-      })),
+  // Earlier sends today from someone else (no requester match), all outside the 30s cooldown.
+  const seedSends = (phone: string, n: number) =>
+    prisma.otpSend.createMany({
+      data: Array.from({ length: n }, (_, i) => ({ phone, createdAt: new Date(Date.now() - (60 + i * 300) * 1000) })),
     });
 
+  it('#27: another requester using 5 codes on a number does not lock its owner out (database limiter)', async () => {
+    const phone = `+9190${String(Date.now()).slice(-8)}`;
+    await seedSends(phone, 5);
+    const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
+    expect(res.status).toBe(201);
+    await prisma.otpSend.deleteMany({ where: { phone } });
+    await prisma.oTP.deleteMany({ where: { phone } });
+  });
+
+  it('H5: a number that had 15 codes today gets no more, from anyone (database limiter, real Postgres)', async () => {
+    const phone = `+9191${String(Date.now()).slice(-8)}`;
+    await seedSends(phone, 15);
     const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
     expect(res.status).toBe(429);
     expect(await prisma.oTP.count({ where: { phone } })).toBe(0);
-
     await prisma.otpSend.deleteMany({ where: { phone } });
   });
 
@@ -339,12 +346,13 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
   const newPhone = () => `+9192${String(Date.now()).slice(-6)}${String(seq++).padStart(2, '0')}`;
   const keys = (phone: string) => ({
     cooldown: `weyro:otp:send:cooldown:${phone}`,
-    daily: `weyro:otp:send:daily:${phone}`,
+    phone: `weyro:otp:send:phone:${phone}`,
     global: `weyro:otp:send:global:new:${Math.floor(Date.now() / 3_600_000)}`,
   });
   const cleanup = async (phone: string) => {
     const k = keys(phone);
-    await redis.del(k.cooldown, k.daily, k.global);
+    const daily = await redis.keys(`weyro:otp:send:daily:${phone}:*`);
+    await redis.del(k.cooldown, k.phone, k.global, ...daily);
     await prisma.otpSend.deleteMany({ where: { phone } });
     await prisma.oTP.deleteMany({ where: { phone } });
   };
@@ -379,16 +387,20 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
       const second = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
       expect(second.status).toBe(429);
       expect(await prisma.otpSend.count({ where: { phone } })).toBe(1);
-      expect(await redis.get(keys(phone).daily)).toBe('1');
+      // Counted per number and requester (audit #27), and per number overall.
+      const daily = await redis.keys(`weyro:otp:send:daily:${phone}:*`);
+      expect(daily).toHaveLength(1);
+      expect(await redis.get(daily[0])).toBe('1');
+      expect(await redis.get(keys(phone).phone)).toBe('1');
     } finally {
       await cleanup(phone);
     }
   });
 
-  it('H5 (Redis): the 6th send in 24h is refused when the daily counter is at 5', async () => {
+  it('H5 (Redis): a send is refused when the number already had its 15 codes today', async () => {
     const phone = newPhone();
     try {
-      await redis.set(keys(phone).daily, '5', 'EX', 86400);
+      await redis.set(keys(phone).phone, '15', 'EX', 86400);
       await redis.del(keys(phone).cooldown);
       const res = await http().post(`${API}/auth/send-otp`).send({ phone, purpose: 'login' });
       expect(res.status).toBe(429);

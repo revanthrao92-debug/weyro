@@ -1,7 +1,7 @@
 import { base32Encode, totpAt } from '../../common/auth/totp';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
-import { AuthService } from './auth.service';
+import { AuthService, otpRequester } from './auth.service';
 import { env } from '../../config/env.config';
 
 /**
@@ -572,18 +572,20 @@ describe('AuthService – OTP security hardening', () => {
   describe('H5 – OTP send abuse limits', () => {
     const phone = '+919876500777';
     const send = () => service.sendOtp({ phone, purpose: 'login' } as never);
-    /** otpSend.count is called as [recent(30s), today(24h), thisHour] per send. */
-    const counts = (recent: number, today: number, hour: number) =>
+    /** otpSend.count is called as [recent(30s), today for this requester(24h), thisHour, today for the number] per send. */
+    const counts = (recent: number, today: number, hour: number, phoneToday = today) =>
       mockPrisma.otpSend.count
         .mockResolvedValueOnce(recent)
         .mockResolvedValueOnce(today)
-        .mockResolvedValueOnce(hour);
+        .mockResolvedValueOnce(hour)
+        .mockResolvedValueOnce(phoneToday);
+    const requester = otpRequester(undefined);
 
     it('allows a send, logs it, and serializes concurrent sends per phone', async () => {
       counts(0, 0, 0);
       await send();
       expect(mockPrisma.$executeRaw).toHaveBeenCalled(); // advisory lock
-      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false } });
+      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false, requester } });
       expect(mockPrisma.oTP.upsert).toHaveBeenCalledTimes(1);
     });
 
@@ -610,6 +612,22 @@ describe('AuthService – OTP security hardening', () => {
       await expect(send()).resolves.toMatchObject({ status: 'sent' });
     });
 
+    it('#27: a stranger who used 5 codes on this number does not block the owner (counted per requester)', async () => {
+      // This requester has none today; the number has 5 from someone else.
+      counts(0, 0, 10, 5);
+      await expect(
+        service.sendOtp({ phone, purpose: 'login' } as never, '198.51.100.7'),
+      ).resolves.toMatchObject({ status: 'sent' });
+      const todayWhere = mockPrisma.otpSend.count.mock.calls[1][0].where;
+      expect(todayWhere).toMatchObject({ phone, requester: otpRequester('198.51.100.7') });
+    });
+
+    it('#27: a number still gets at most 15 codes a day across all requesters', async () => {
+      counts(0, 0, 10, 15);
+      await expect(send()).rejects.toMatchObject({ status: 429 });
+      expect(mockPrisma.oTP.upsert).not.toHaveBeenCalled();
+    });
+
     it('enforces the global hourly cap with 503 and logs an error', async () => {
       const errorSpy = jest
         .spyOn((service as unknown as { logger: { error: unknown } }).logger, 'error')
@@ -632,7 +650,7 @@ describe('AuthService – OTP security hardening', () => {
       counts(0, 0, 0);
       await send();
       expect(mockPrisma.otpSend.count.mock.calls[2][0].where).toMatchObject({ knownUser: true });
-      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: true } });
+      expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: true, requester } });
     });
 
     it('a resend after the cooldown replaces the previous OTP (no "wait for it to expire" rule)', async () => {
@@ -691,13 +709,14 @@ describe('AuthService – OTP security hardening', () => {
         await svc.sendOtp({ phone, purpose: 'login' } as never);
         expect(redis.eval).toHaveBeenCalledTimes(1);
         const args = redis.eval.mock.calls[0];
-        expect(args[1]).toBe(3); // three keys
-        expect(args.slice(2, 5)).toEqual([
+        expect(args[1]).toBe(4); // four keys
+        expect(args.slice(2, 6)).toEqual([
           `weyro:otp:send:cooldown:${phone}`,
-          `weyro:otp:send:daily:${phone}`,
+          `weyro:otp:send:daily:${phone}:${otpRequester(undefined)}`,
           expect.stringMatching(/^weyro:otp:send:global:new:\d+$/),
+          `weyro:otp:send:phone:${phone}`,
         ]);
-        expect(args.slice(5)).toEqual(['30', '86400', '5', '3660', String(env.OTP_GLOBAL_HOURLY_CAP)]);
+        expect(args.slice(6)).toEqual(['30', '86400', '5', '3660', String(env.OTP_GLOBAL_HOURLY_CAP), '15']);
         expect(mockPrisma.otpSend.count).not.toHaveBeenCalled();
       });
 
@@ -717,7 +736,7 @@ describe('AuthService – OTP security hardening', () => {
       it('mirrors an allowed send into otp_sends, and a failed mirror does not block the SMS', async () => {
         const { svc } = withRedis(0);
         await svc.sendOtp({ phone, purpose: 'login' } as never);
-        expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false } });
+        expect(mockPrisma.otpSend.create).toHaveBeenCalledWith({ data: { phone, knownUser: false, requester: otpRequester(undefined) } });
 
         mockPrisma.otpSend.create.mockRejectedValueOnce(new Error('db down'));
         const { svc: svc2 } = withRedis(0);
@@ -736,9 +755,11 @@ describe('AuthService – OTP security hardening', () => {
           del: jest.fn(),
         };
         const svc = new AuthService(mockPrisma, mockJwt, redis as never);
-        mockPrisma.otpSend.count.mockResolvedValueOnce(5);
+        // [this requester today, the number today]
+        mockPrisma.otpSend.count.mockResolvedValueOnce(5).mockResolvedValueOnce(7);
         await expect(svc.sendOtp({ phone, purpose: 'login' } as never)).rejects.toMatchObject({ status: 429 });
-        expect(redis.set).toHaveBeenCalledWith(`weyro:otp:send:daily:${phone}`, '6', 'EX', 86400);
+        expect(redis.set).toHaveBeenCalledWith(`weyro:otp:send:daily:${phone}:${otpRequester(undefined)}`, '6', 'EX', 86400);
+        expect(redis.set).toHaveBeenCalledWith(`weyro:otp:send:phone:${phone}`, '8', 'EX', 86400);
         expect(redis.decr).toHaveBeenCalledWith(expect.stringMatching(/^weyro:otp:send:global:new:\d+$/));
         expect(redis.del).toHaveBeenCalledWith(`weyro:otp:send:cooldown:${phone}`);
         expect(mockPrisma.otpSend.create).not.toHaveBeenCalled();

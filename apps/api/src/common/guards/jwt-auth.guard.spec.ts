@@ -92,6 +92,31 @@ describe('JwtAuthGuard', () => {
     await expect(guardFor(true).canActivate(ctx)).resolves.toBe(true);
   });
 
+  describe('public routes (audit #21 review)', () => {
+    const publicGuard = (isRevoked: jest.Mock) => {
+      const reflector = { getAllAndOverride: jest.fn().mockReturnValue(true) } as any;
+      return new JwtAuthGuard(new JwtService(), reflector, { isRevoked } as any);
+    };
+
+    it('notices a valid sign-in as request.viewer, never request.user (the throttler keys on user)', async () => {
+      const token = await jwt.signAsync(payload, { secret: env.JWT_ACCESS_SECRET });
+      const { ctx, request } = context(`Bearer ${token}`);
+      await expect(publicGuard(jest.fn().mockResolvedValue(false)).canActivate(ctx)).resolves.toBe(true);
+      expect(request.viewer).toMatchObject({ sub: 'user-1' });
+      expect(request.user).toBeUndefined();
+    });
+
+    it('treats a revoked or broken token as signed out, and still lets the public page through', async () => {
+      const token = await jwt.signAsync(payload, { secret: env.JWT_ACCESS_SECRET });
+      const revoked = context(`Bearer ${token}`);
+      await expect(publicGuard(jest.fn().mockResolvedValue(true)).canActivate(revoked.ctx)).resolves.toBe(true);
+      expect(revoked.request.viewer).toBeUndefined();
+      const broken = context('Bearer not-a-token');
+      await expect(publicGuard(jest.fn()).canActivate(broken.ctx)).resolves.toBe(true);
+      expect(broken.request.viewer).toBeUndefined();
+    });
+  });
+
   describe('M10 – revoked users', () => {
     const guardWith = (isRevoked: jest.Mock) => {
       const reflector = { getAllAndOverride: jest.fn().mockReturnValue(false) } as any;

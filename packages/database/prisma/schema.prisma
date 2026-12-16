@@ -200,6 +200,9 @@ model User {
   emailVerified   Boolean          @default(false)
   phoneVerified   Boolean          @default(false)
   isActive        Boolean          @default(true)
+  /// Store-review / test account (audit #21). Demo and real accounts never meet: no feed, alerts,
+  /// quotes, parts, orders, chats or directory entries across the line. Set by seed-review-demo.
+  isDemo          Boolean          @default(false)
   deletedAt       DateTime?
   // Admin 2-step login (TOTP). Secret is set at first admin login; enabled once a code is accepted.
   // shortcut: secret stored as plain base32; move to field encryption with the KYC/licence work.
@@ -858,9 +861,13 @@ model OtpSend {
   phone     String
   // H8: sends to registered numbers have their own hourly cap, so random-number spam can't lock users out.
   knownUser Boolean  @default(false)
+  /// Who asked (sha256 of the client IP, 16 hex). The 5-a-day cap is per number AND requester, so
+  /// a stranger can't use up the owner's codes; a higher per-number ceiling still limits SMS floods.
+  requester String?
   createdAt DateTime @default(now())
 
   @@index([phone, createdAt])
+  @@index([phone, requester, createdAt])
   @@index([createdAt])
   @@map("otp_sends")
 }

@@ -66,14 +66,22 @@ function settings() {
 const prisma = new PrismaClient();
 
 async function upsertUser(email: string, phone: string, passwordHash: string, role: 'CUSTOMER' | 'PROVIDER') {
+  // Never turn an existing REAL account into a demo one: its chats, quotes and orders with real
+  // people would stay open across the line (audit #21 review).
+  const existing = await prisma.user.findUnique({ where: { email }, select: { isDemo: true } });
+  if (existing && !existing.isDemo) {
+    throw new Error(`${email} already exists as a real account; use a fresh review email.`);
+  }
   const existingPhone = await prisma.user.findUnique({ where: { phone }, select: { email: true } });
   if (existingPhone && existingPhone.email !== email) {
     throw new Error(`${phone} already belongs to another account; choose another number.`);
   }
+  // isDemo: these accounts live in their own world and never meet real customers or businesses
+  // (audit #21), which is what makes it safe to create them on production for store review.
   return prisma.user.upsert({
     where: { email },
-    update: { phone, passwordHash, role, isActive: true, deletedAt: null, phoneVerified: true, emailVerified: true },
-    create: { email, phone, passwordHash, role, isActive: true, phoneVerified: true, emailVerified: true },
+    update: { phone, passwordHash, role, isActive: true, isDemo: true, deletedAt: null, phoneVerified: true, emailVerified: true },
+    create: { email, phone, passwordHash, role, isActive: true, isDemo: true, phoneVerified: true, emailVerified: true },
   });
 }
 

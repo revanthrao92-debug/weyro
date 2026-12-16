@@ -8,6 +8,8 @@ describe('DamageRequestsService', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       serviceRequest: {
         create: jest.fn(),
         findMany: jest.fn(),
@@ -420,12 +422,15 @@ describe('DamageRequestsService', () => {
         providerType: 'TOWING',
         towingVehicleTypes: ['FLATBED'],
         maxVehicleWeightKg: 3500,
+        user: { isDemo: false },
       });
       mockPrisma.serviceRequest.findMany.mockResolvedValue([]);
 
       await service.getBroadcastFeed({ providerId: 'prov-tow' });
 
       const where = mockPrisma.serviceRequest.findMany.mock.calls[0][0].where;
+      // Audit #21: a real business only sees real customers' requests.
+      expect(where.customer).toEqual({ user: { isDemo: false } });
       expect(where.category).toEqual({ in: ['TOWING'] });
       expect(where.OR).toEqual(
         expect.arrayContaining([
@@ -562,6 +567,8 @@ describe('DamageRequestsService authorization regressions', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       serviceRequest: {
         findMany: jest.fn(),
         findUnique: jest.fn(),

@@ -41,6 +41,11 @@ const UPLOAD_FOLDERS = [
 
 /** Upload links per user per hour: far above real use (a few car photos per request). */
 export const PRESIGNS_PER_HOUR = 120;
+/**
+ * Stored photos/documents per account (audit #37): far above real use, but one account can't fill
+ * the bucket. Deleting a request, car or listing frees its files.
+ */
+export const MAX_FILES_PER_ACCOUNT = 500;
 
 @Controller('uploads')
 export class UploadsController {
@@ -61,6 +66,7 @@ export class UploadsController {
     if (!(await withinLimit(this.throttleStorage, `presign:${user.sub}`, PRESIGNS_PER_HOUR, 3_600_000))) {
       throw new ThrottlerException('Too many uploads in the last hour. Please try again later.');
     }
+    await this.assertBelowFileCap(user.sub);
     const presigned = await this.storageService.getPresignedUploadUrl({
       filename: query.filename,
       contentType: query.contentType,
@@ -86,6 +92,9 @@ export class UploadsController {
     if (!isOwnedKey || dto.key.includes('..')) {
       throw new ForbiddenException('You can only finalize your own uploads');
     }
+    // Checked again here: links issued just below the cap must not all count (the raw file is
+    // swept by the cleanup a day later).
+    await this.assertBelowFileCap(user.sub);
 
     const finalized = await this.storageService.finalizeImage({
       key: dto.key,
@@ -148,5 +157,14 @@ export class UploadsController {
     // on another origin. The signed, expiring token above is what protects the file.
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.send(file.body);
+  }
+
+  /** Audit #37: an account stores at most MAX_FILES_PER_ACCOUNT finalized files. */
+  private async assertBelowFileCap(userId: string): Promise<void> {
+    if ((await this.prisma.uploadedObject.count({ where: { ownerId: userId } })) >= MAX_FILES_PER_ACCOUNT) {
+      throw new ForbiddenException(
+        `Your account has reached its limit of ${MAX_FILES_PER_ACCOUNT} photos. Remove old requests or listings, or contact support.`,
+      );
+    }
   }
 }

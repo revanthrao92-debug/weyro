@@ -8,6 +8,8 @@ describe('DamageRequestsService pre-award customer masking (audit #29)', () => {
 
   beforeEach(() => {
     prisma = {
+      // Audit #21: every account here is a real (non-demo) one.
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
       providerProfile: {
         findUnique: jest.fn().mockResolvedValue({
           providerType: 'GARAGE',
@@ -15,6 +17,7 @@ describe('DamageRequestsService pre-award customer masking (audit #29)', () => {
           longitude: null,
           towingVehicleTypes: [],
           maxVehicleWeightKg: null,
+          user: { isDemo: false },
         }),
       },
       serviceRequest: {

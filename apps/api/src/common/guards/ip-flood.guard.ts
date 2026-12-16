@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/commo
 import { ThrottlerException, ThrottlerStorage, getStorageToken } from '@nestjs/throttler';
 import { env } from '../../config/env.config';
 
-/** Requests per minute from one client IP, whatever the outcome (env IP_FLOOD_LIMIT_PER_MINUTE, default 600). Generous: Indian mobile carriers put many users behind one IP. */
+/** Requests per minute from one client IP, whatever the outcome (env IP_FLOOD_LIMIT_PER_MINUTE, default 3000; was 600, audit #40). Generous: Indian mobile carriers and office Wi-Fi put many users behind one IP; per-user limits still apply after login. */
 export const ipFloodLimit = () => env.IP_FLOOD_LIMIT_PER_MINUTE;
 const WINDOW_MS = 60_000;
 
