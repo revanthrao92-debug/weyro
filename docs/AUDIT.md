@@ -460,7 +460,7 @@ README as known limitations rather than silently claimed as done.
 | M1 | Feed cursor is `(urgency rank, createdAt, id)` as base64 JSON, compared as a tuple. |
 | M2 | Booking / request / driver-booking status updates are compare-and-set; 409 on a lost race. |
 | M8 | Background location for active provider jobs (task manager, foreground service, iOS background mode). |
-| M9 | Railway region `asia-southeast1-eqsg3a`; Sentry (API + app) with PII scrubbing. |
+| M9 | API region moved closer to the database (now AWS Mumbai); Sentry (API + app) with PII scrubbing. |
 | M10 | Suspension revokes sessions immediately (Redis marker + refresh tokens; 60 s `isActive` fallback). |
 | M11 | Dependency hygiene; slim production image (built and booted). |
 

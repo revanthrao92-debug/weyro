@@ -6,7 +6,7 @@ accounts), **Together** (submission). Background on why each item matters is at 
 ## 1. App fixes (Claude)
 - [x] In-app "Delete account" on every profile screen (`DELETE /auth/me`)
 - [x] App name "Weyro", iPhone only, Android target API 36
-- [x] Store builds point at AWS (`api.weyro.in`) instead of Railway
+- [x] Store builds point at AWS (`api.weyro.in`)
 - [x] Explanation screen right before every "Allow location" prompt: job screen (background), sign-up, map (Google rejects without it)
 - [x] Report and Block in chat and on reviews; blocking must stop all contact (Apple 1.2)
 - [x] Privacy Policy, Terms and Refund policy links inside the app

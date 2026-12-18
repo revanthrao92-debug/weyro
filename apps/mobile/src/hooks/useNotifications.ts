@@ -89,14 +89,3 @@ export function useNotifications() {
     isLoadingMore: list.isLoadingMore,
   };
 }
-
-export function useChatUnreadCount() {
-  return useQuery({
-    queryKey: ['chat', 'unreadCount'],
-    queryFn: async () => {
-      const res = await apiClient<{ unreadCount: number }>('/chat/unread-count');
-      return res;
-    },
-    refetchInterval: 30_000,
-  });
-}

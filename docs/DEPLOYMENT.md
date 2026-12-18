@@ -1,9 +1,7 @@
 # Deployment notes
 
 **Hosting: AWS Mumbai only.** Setup, deploys and operations are in [DEPLOY_AWS.md](./DEPLOY_AWS.md).
-Railway (and the old docker-compose production file) were removed from the code; Railway keeps
-serving the old version until the switch-over in DEPLOY_AWS.md §6. This page collects the settings
-that are easy to get wrong.
+This page collects the settings that are easy to get wrong.
 
 ## Reverse proxy: `TRUST_PROXY` (required)
 

@@ -40,6 +40,6 @@ deploy setup, GitHub settings. Still for you: check **Billing → Credits** in t
 shows the $100.
 
 ## 4. Later, when going live
-- Railway and Supabase: being removed (AWS only). Delete those accounts' projects when you're ready; nothing waits on them.
+- Supabase: delete the old project when you're ready; nothing waits on it.
 - Buy a domain (Route 53, about $12–20/year) for `api.<domain>`.
 - Optional: AWS Activate Founders ($1,000 credits) needs a simple company website.

@@ -25,14 +25,11 @@ export type { BackButtonProps } from './BackButton';
 export { FilterBar } from './FilterBar';
 export type { FilterBarProps } from './FilterBar';
 
-export { IconButton } from './IconButton';
-export type { IconButtonProps } from './IconButton';
-
 export { SectionCard } from './SectionCard';
 export type { SectionCardProps } from './SectionCard';
 
-export { Chip, FilterChips } from './Chip';
-export type { ChipProps, FilterChipsProps } from './Chip';
+export { Chip } from './Chip';
+export type { ChipProps } from './Chip';
 
 export { StatusPill } from './StatusPill';
 export type { StatusPillProps } from './StatusPill';
@@ -49,7 +46,7 @@ export type { EmptyStateProps } from './EmptyState';
 export { ErrorState } from './ErrorState';
 export type { ErrorStateProps } from './ErrorState';
 
-export { Skeleton, SkeletonBlock } from './Skeleton';
+export { Skeleton } from './Skeleton';
 export type { SkeletonProps } from './Skeleton';
 
 export { Avatar } from './Avatar';
@@ -63,9 +60,7 @@ export { AdSlot } from './AdSlot';
 export type { AdSlotProps } from './AdSlot';
 export type { AdBannerProps, AdPlacement } from './AdBanner';
 
-export { CountUp, FadeSlideIn, FlashBorder, PopIn, PressableScale, Pulse } from './Motion';
-export { MetallicEdge, SideFade } from './Metallic';
-export type { MetallicEdgeProps, SideFadeProps } from './Metallic';
+export { CountUp, FadeSlideIn, FlashBorder, PopIn, PressableScale } from './Motion';
 export { Section } from './Section';
 export { SectionHead } from './SectionHead';
 export type { SectionHeadProps } from './SectionHead';
