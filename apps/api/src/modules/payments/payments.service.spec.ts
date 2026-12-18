@@ -592,6 +592,23 @@ describe('PaymentsService', () => {
 
           expect(mockPrisma.refund.create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 60 }) });
           expect(mockGateway.refundPayment).toHaveBeenCalledWith(expect.objectContaining({ amountInPaise: 6000 }));
+          // Lifecycle #27: the audit row records what was refunded, not the captured amount.
+          expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ action: 'payment.refund_requested', newValues: expect.objectContaining({ amount: 60 }) }),
+          });
+        });
+
+        it('lifecycle #28: a refund that timed out after Razorpay made it is still audited', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockGateway.refundPayment.mockRejectedValue(new Error('timeout'));
+          mockGateway.findRefund = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ refundId: 'rfnd_late' });
+
+          const result = await service.refundCapturedBookingPayment('pay-1', { reason: 'booking_cancelled' });
+
+          expect(result.status).toBe('REFUND_PENDING');
+          expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ action: 'payment.refund_requested', newValues: expect.objectContaining({ refundId: 'rfnd_late' }) }),
+          });
         });
 
         it('records a Refund, asks the gateway, and leaves the payment REFUND_PENDING until the webhook', async () => {

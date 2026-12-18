@@ -177,6 +177,8 @@ function ProviderRow({
         id: item.id,
         status,
         ...(notes.trim() ? { auditorNotes: notes.trim() } : {}),
+        // Approve exactly the documents shown above (the server refuses if they changed since).
+        documentsVersion: detail.data?.documentsVersion,
       });
       setNotes('');
       notice('Done', d.done(item.businessName));

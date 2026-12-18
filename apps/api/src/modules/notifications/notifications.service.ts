@@ -9,12 +9,6 @@ import {
   encodeCursor,
 } from '../../common/utils/cursor';
 
-/** Mask a push token for safe log lines (Expo tokens are ~40+ chars). */
-function maskToken(token: string): string {
-  if (token.length <= 8) return '****';
-  return `${token.slice(0, 4)}****${token.slice(-4)}`;
-}
-
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -47,7 +41,7 @@ export class NotificationsService {
     }) as unknown as Promise<void>;
   };
 
-  async registerPushToken(userId: string, dto: RegisterPushTokenDto) {
+  async registerPushToken(userId: string, dto: RegisterPushTokenDto, familyId?: string) {
     if (!Expo.isExpoPushToken(dto.token)) {
       // Never log the raw token (it is a delivery credential).
       const raw = String(dto.token ?? '');
@@ -55,30 +49,19 @@ export class NotificationsService {
       return { status: 'ignored', reason: 'invalid_format' };
     }
 
-    // H4: a push token is a delivery credential, so one user can never take over another user's
-    // binding. Both steps below only ever touch this user's row, and the unique index on token
-    // decides a race: a check-then-upsert would let two users both pass the check and the last
-    // write reassign the device.
-    const refreshed = await this.prisma.pushToken.updateMany({
-      where: { token: dto.token, userId },
-      data: { deviceOs: dto.deviceOs, updatedAt: new Date() },
+    // A push token belongs to the DEVICE, not a person (Firebase/Expo guidance): whoever is signed
+    // in on that device owns it now. A shared or resold phone moves to the new account instead of
+    // leaking the old one's notifications (lifecycle audit #8; this replaces the old "first owner
+    // keeps it" rule). Only the device knows its token. Trade-off, chosen on purpose (review
+    // 2026-12-19): someone who obtains a token can move it away from its device, which stops that
+    // device's pushes; the old rule leaked a previous account's pushes on every shared or resold
+    // phone, the common case. One atomic upsert on the unique token.
+    // `familyId` ties it to this login, so ending the login deletes it (audit #1).
+    const tokenRecord = await this.prisma.pushToken.upsert({
+      where: { token: dto.token },
+      update: { userId, familyId: familyId ?? null, deviceOs: dto.deviceOs, deletedAt: null, updatedAt: new Date() },
+      create: { userId, familyId: familyId ?? null, token: dto.token, deviceOs: dto.deviceOs },
     });
-    let tokenRecord;
-    if (refreshed.count === 0) {
-      try {
-        tokenRecord = await this.prisma.pushToken.create({
-          data: { userId, token: dto.token, deviceOs: dto.deviceOs },
-        });
-      } catch (error: any) {
-        if (error?.code !== 'P2002') throw error;
-        this.logger.warn(
-          `Push token ${maskToken(dto.token)} already bound to another user — registration ignored (authUserId=${userId})`,
-        );
-        return { status: 'ignored', reason: 'owned_by_other' };
-      }
-    } else {
-      tokenRecord = await this.prisma.pushToken.findUniqueOrThrow({ where: { token: dto.token } });
-    }
 
     // Multi-device with a sane limit: keep this user's newest MAX_TOKENS_PER_USER tokens.
     const MAX_TOKENS_PER_USER = 5;

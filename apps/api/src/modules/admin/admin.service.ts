@@ -1,3 +1,5 @@
+import * as crypto from 'crypto';
+import { Prisma } from '@prisma/client';
 import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 import {
   BadRequestException,
@@ -29,6 +31,14 @@ import {
 } from '../uploads/interfaces/storage.interface';
 import { PaymentsService } from '../payments/payments.service';
 
+
+/** Fingerprint of a business's KYC documents (labels and keys), for approve-what-you-reviewed. */
+export function documentsVersion(documents: unknown): string {
+  const entries = documents && typeof documents === 'object' && !Array.isArray(documents)
+    ? Object.entries(documents as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+    : [];
+  return crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex').slice(0, 16);
+}
 @Injectable()
 export class AdminService {
   private readonly logger = new Logger(AdminService.name);
@@ -268,9 +278,19 @@ export class AdminService {
     if (!provider) {
       throw new NotFoundException(`Provider with ID ${id} not found`);
     }
-
-    const updated = await this.prisma.providerProfile.update({
-      where: { id },
+    // Lifecycle #4 (Stripe's pattern: a review is tied to the exact files): approving needs the
+    // fingerprint of the documents the admin saw, and the write only lands if they are unchanged.
+    const reviewed = documentsVersion(provider.verificationDocuments);
+    if (dto.status === 'VERIFIED' && dto.documentsVersion !== reviewed) {
+      throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
+    }
+    // Only an approval is tied to the documents: a suspend or reject must land even if the business
+    // is re-uploading at that moment.
+    const { count } = await this.prisma.providerProfile.updateMany({
+      where:
+        dto.status === 'VERIFIED'
+          ? { id, verificationDocuments: { equals: provider.verificationDocuments ?? Prisma.DbNull } }
+          : { id },
       data: {
         verificationStatus: dto.status as any,
         verifiedBy: adminUserId,
@@ -278,6 +298,10 @@ export class AdminService {
         auditorNotes: dto.auditorNotes,
       },
     });
+    if (count !== 1) {
+      throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
+    }
+    const updated = await this.prisma.providerProfile.findUniqueOrThrow({ where: { id } });
 
     await this.prisma.auditLog.create({
       data: {
@@ -437,6 +461,7 @@ export class AdminService {
       ...profile,
       email: user.email,
       verificationDocuments,
+      documentsVersion: documentsVersion(provider.verificationDocuments),
       counts: {
         quotations: _count.quotations,
         bookings: _count.bookings,

@@ -48,7 +48,10 @@ any record, which side it acts as comes from **ownership, not role** (bookings, 
 listings. Admin routes sit behind `AdminAuthGuard` and/or `@Roles('ADMIN')`. A token that says ADMIN is
 confirmed against the database (role, isActive, deletedAt) in `JwtAuthGuard` on every request, so a
 demoted admin loses every admin path at once (401), not when the 15-min token expires (audit #7,
-review fix 2026-12-14: the check covers @Roles routes such as payout release too).
+review fix 2026-12-14: the check covers @Roles routes such as payout release too; since 2026-12-19
+it also needs a completed authenticator setup, `totpEnabledAt`). Approving a business needs the
+`documentsVersion` fingerprint the admin was shown (GET /admin/providers/:id), and only lands if the
+documents are unchanged (lifecycle #4, Stripe-style "approve what you reviewed").
 
 **Which business sees which request** (`PROVIDER_TYPE_CATEGORIES`, api-contracts):
 mechanic/garage/authorised centre → REPAIR, MAINTENANCE, INSPECTION; garage also → DETAILING;
@@ -191,15 +194,32 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   other devices keep working). Logout ends the whole login the presented token belongs to; presenting
   an already-rotated token also cuts that login's access tokens. The app clears its query cache on
   every sign-out, including one the server forced, and drops a refresh answer that arrives after the
-  session changed. A password
-  reset revokes access tokens too (M3). Soft-deleted accounts can't log in or refresh (M6).
+  session changed; every sign-in/sign-out starts a new session number, and a 401 from an older
+  session neither refreshes, retries nor signs the new account out (lifecycle #24). Rotation,
+  logout, reset, reuse detection and suspension all take one per-user lock (`common/auth/
+  session-lock.ts`), so a refresh can't slip a token past a revocation (lifecycle #7). Refresh, like
+  login, needs a verified phone (#6). A password reset revokes access tokens too (M3) and is refused
+  for ADMIN accounts (#12). Soft-deleted accounts can't log in or refresh (M6). Ending sessions also
+  writes `users.tokensValidAfter`, read when Redis is down (with the login's live refresh rows), so
+  other replicas see a revocation within their 60 s cache instead of never (#17). Login lockout: 10
+  wrong passwords per identifier **and network** in 15 min, 100 per identifier overall, both cleared
+  by a correct login (#14; the overall ceiling can still be reached from 10+ networks, the standard
+  trade-off against spread-out guessing); code attempts: 10 a minute per number and network
+  (checked first), 30 per number (#10).
+- **Push tokens (lifecycle #1/#8, 2026-12-19):** a token belongs to the device; the account signed in
+  on it owns it (registration moves it to the new account on a shared phone) and it remembers the
+  login (`push_tokens.familyId`) that registered it. Trade-off chosen on purpose: someone who obtains
+  a token could move it away from its device (stopping that device's pushes); the old "first owner
+  keeps it" rule leaked a previous account's pushes on every shared or resold phone. Logout, reuse detection, password reset,
+  suspension and an admin authenticator reset delete the matching tokens.
   Payout release needs a real transfer reference (UTR/UPI 12-22 chars or pout_…), never reused (M10). The app logs out only on a 401/403 from the server, never on a network error.
 - **Admin 2-step login (H1, 2026-12-10):** an ADMIN account needs password **and** a 6-digit
   authenticator code (TOTP, RFC 6238, `common/auth/totp.ts`). **The key is never given out at login**
   (audit 2026-12-12: that let anyone with the password enrol their own authenticator). The operator
   provisions it with `ADMIN_EMAIL=… CONFIRM_ADMIN_TOTP=yes npm run db:admin-totp -w @weyro/database`,
   which prints the key and an otpauth link (make a QR from it); running it again replaces the key
-  (lost phone). Login answers 401 `TOTP_NOT_PROVISIONED` (no key yet), `TOTP_REQUIRED` or
+  (lost phone) and signs the admin out everywhere: refresh rows revoked, and every admin token is
+  refused at once because the ADMIN re-check also needs `totpEnabledAt` (lifecycle #3). Login answers 401 `TOTP_NOT_PROVISIONED` (no key yet), `TOTP_REQUIRED` or
   `TOTP_INVALID`; the first accepted code sets `totpEnabledAt`. Codes can't be reused
   (`totpLastStep` compare-and-set); wrong codes count as failed logins. `verify-otp` (SMS code) is
   refused for ADMIN. No recovery codes. The error filter forwards `code` and `details` on 4xx errors.
@@ -224,7 +244,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   public auth routes stay per IP. `seed:review` refuses to turn an existing real account into a
   demo one. This is what makes the store-review accounts safe on production.
   Known gaps: Driver Go has no demo split (it is switched off on the server; add it before turning
-  it on). Admin dashboard counts include demo activity (small; filter `isDemo` if it matters).
+  it on). A suspended driver sees no customer details: trip lists/pages are refused, decline and
+  earnings answer with the details hidden (lifecycle #2). Admin dashboard counts include demo activity (small; filter `isDemo` if it matters).
 - **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
   one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
   (by chat threadId or userId; by userId only with a shared chat or booking, audit #34), `GET /blocks`
@@ -249,7 +270,8 @@ shipping details read "Hidden while your business is suspended", and its chats a
 booking `completionNotes` (the delivery address typed at accept). It can't edit its profile, go
 available or share live location, and a KYC resubmission can't overwrite a suspension made meanwhile
 (compare-and-set). A BOTH account's customer side is unchanged.
-Suspending also cuts live sessions and sockets (re-checked every 60 s), clears the public profile
+Suspending also cuts live sessions and sockets (re-checked every 60 s; an ADMIN socket is also
+closed within a minute of a demotion, lifecycle #5), clears the public profile
 cache, and notifies each customer with open work once.
 
 ### 4.8 Reference numbers

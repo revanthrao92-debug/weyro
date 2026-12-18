@@ -21,8 +21,8 @@ const DEFAULT_TTL_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class AdvisoryLockService implements OnModuleDestroy {
-  /** Lock name → owner token of the lease this instance holds. */
-  private readonly held = new Map<string, string>();
+  /** Lock name → owner token (and start) of the lease this instance holds. */
+  private readonly held = new Map<string, { owner: string; since: number }>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -34,6 +34,14 @@ export class AdvisoryLockService implements OnModuleDestroy {
 
   /** Try to take the named lease. Non-blocking: false if another holder's lease is live. */
   async tryLock(name: string, ttlMs = DEFAULT_TTL_MS): Promise<boolean> {
+    // Lifecycle #25: a run on THIS instance that outlived its lease must not be taken over by a
+    // second run here, or the first run's release would drop the second run's fresh lease. It
+    // blocks only this instance; another replica can still take over an expired lease, and its
+    // row is safe from this run's release (owner check).
+    // shortcut: after 2x ttl a stuck run is presumed dead and this instance takes over again; make
+    // callers hold their owner token if jobs ever run that long.
+    const mine = this.held.get(name);
+    if (mine && Date.now() - mine.since < ttlMs * 2) return false;
     const owner = randomUUID();
     const expiresAt = new Date(Date.now() + ttlMs);
 
@@ -52,13 +60,13 @@ export class AdvisoryLockService implements OnModuleDestroy {
       if (taken.count === 0) return false;
     }
 
-    this.held.set(name, owner);
+    this.held.set(name, { owner, since: Date.now() });
     return true;
   }
 
   /** Release a lease this instance holds; a lease taken over by another replica is left alone. */
   async release(name: string): Promise<void> {
-    const owner = this.held.get(name);
+    const owner = this.held.get(name)?.owner;
     this.held.delete(name);
     if (!owner) return;
     await this.prisma.jobLock.deleteMany({ where: { name, owner } });

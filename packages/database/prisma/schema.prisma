@@ -203,6 +203,9 @@ model User {
   /// Store-review / test account (audit #21). Demo and real accounts never meet: no feed, alerts,
   /// quotes, parts, orders, chats or directory entries across the line. Set by seed-review-demo.
   isDemo          Boolean          @default(false)
+  /// Access tokens issued at or before this were cut off (password reset, suspension). The database
+  /// copy of the Redis marker, read when Redis is down so no replica fails open (lifecycle audit #17).
+  tokensValidAfter DateTime?
   deletedAt       DateTime?
   // Admin 2-step login (TOTP). Secret is set at first admin login; enabled once a code is accepted.
   // shortcut: secret stored as plain base32; move to field encryption with the KYC/licence work.
@@ -781,12 +784,16 @@ model PushToken {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   token     String    @unique
+  /// The login (refresh-token family) that registered this device. Ending that login deletes the
+  /// token, so a removed device stops getting the account's notifications (lifecycle audit #1).
+  familyId  String?
   deviceOs  String?
   deletedAt DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
   @@index([userId])
+  @@index([familyId])
   @@index([deletedAt])
   @@map("push_tokens")
 }

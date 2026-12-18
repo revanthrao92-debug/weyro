@@ -47,10 +47,12 @@ describe('AuthService – OTP security hardening', () => {
         create: jest.fn(),
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         deleteMany: jest.fn(),
       },
+      pushToken: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       otpSend: {
         count: jest.fn().mockResolvedValue(0),
         create: jest.fn().mockResolvedValue({}),
@@ -620,6 +622,14 @@ describe('AuthService – OTP security hardening', () => {
       ).resolves.toMatchObject({ status: 'sent' });
       const todayWhere = mockPrisma.otpSend.count.mock.calls[1][0].where;
       expect(todayWhere).toMatchObject({ phone, requester: otpRequester('198.51.100.7') });
+    });
+
+    it('lifecycle #11: a registered number gets 40 a day across requesters (strangers need 8+ networks to block it)', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({ id: 'u-1' });
+      counts(0, 0, 10, 39);
+      await expect(send()).resolves.toMatchObject({ status: 'sent' });
+      counts(0, 0, 10, 40);
+      await expect(send()).rejects.toMatchObject({ status: 429 });
     });
 
     it('#27: a number still gets at most 15 codes a day across all requesters', async () => {

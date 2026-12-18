@@ -312,6 +312,9 @@ export const VerifyProviderSchema = z
   .object({
     status: z.enum(['PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED']),
     auditorNotes: z.string().max(1000).optional(),
+    // Fingerprint of the documents the admin reviewed (from GET /admin/providers/:id); required to
+    // approve, so an approval can't apply to documents swapped in after the review (lifecycle #4).
+    documentsVersion: z.string().max(64).optional(),
   })
   .strict();
 

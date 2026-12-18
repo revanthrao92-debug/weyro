@@ -432,7 +432,7 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
     }
   });
 
-  it('login lock (Redis): 10 wrong passwords lock the account for everyone, even with the right one', async () => {
+  it('login lock (Redis): 10 wrong passwords lock the account from that network, even with the right one', async () => {
     const email = `e2e-lock-${Date.now()}@example.com`;
     const user = await prisma.user.create({
       data: {
@@ -446,14 +446,19 @@ const testRedisUrl = process.env.TEST_REDIS_URL;
       for (let i = 0; i < 10; i++) {
         expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'Wrong123!' })).status).toBe(401);
       }
+      // Counted per identifier on this network (lifecycle #14) and per identifier overall.
+      const pair = await redis.keys(`${key}:*`);
+      expect(pair).toHaveLength(1);
+      expect(await redis.get(pair[0])).toBe('10');
       expect(await redis.get(key)).toBe('10');
       const locked = await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' });
       expect(locked.status).toBe(429);
       expect(locked.body.message).toMatch(/Too many failed attempts/);
-      await redis.del(key); // the lock lifting (15 min in real life)
+      await redis.del(pair[0]); // the lock lifting (15 min in real life)
       expect((await http().post(`${API}/auth/login`).send({ emailOrPhone: email, password: 'LockRight123!' })).status).toBe(201);
     } finally {
-      await redis.del(key);
+      const left = await redis.keys(`${key}*`);
+      if (left.length) await redis.del(...left);
       await prisma.user.deleteMany({ where: { id: user.id } });
     }
   });

@@ -1,3 +1,4 @@
+import { lockUserSessions } from '../../common/auth/session-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -41,8 +42,13 @@ export const OTP_ALERT_MARKER = 'OTP_ABUSE_ALERT';
 export const LOGIN_FAILED_MARKER = 'LOGIN_FAILED';
 /** Logged on every successful admin login (CloudWatch emails it). */
 export const ADMIN_LOGIN_MARKER = 'ADMIN_LOGIN';
-/** Wrong passwords allowed per email/phone in LOGIN_LOCK_SECONDS before logins are refused. */
+/**
+ * Wrong passwords allowed per email/phone AND network in LOGIN_LOCK_SECONDS before that network is
+ * refused (OWASP: count per account+source, so a stranger can't lock the owner out, lifecycle #14).
+ */
 export const LOGIN_MAX_FAILURES = 10;
+/** Ceiling per email/phone across all networks: bounds spread-out guessing. */
+export const LOGIN_MAX_FAILURES_PER_ACCOUNT = 100;
 export const LOGIN_LOCK_SECONDS = 15 * 60;
 
 /** Email or phone for logs: enough to recognise, not enough to reuse. */
@@ -63,6 +69,9 @@ const DUMMY_HASH =
 export function otpRequester(ip?: string): string {
   return crypto.createHash('sha256').update(ip || 'unknown').digest('hex').slice(0, 16);
 }
+
+/** Login failure counters: per identifier on one network, and per identifier overall. */
+type LoginLock = { pair: string; id: string };
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -72,12 +81,18 @@ export class AuthService {
   private static readonly OTP_RESEND_COOLDOWN_SECONDS = 30;
   /** Codes one requester may ask for one number per 24 h (audit #27: per requester, not per number). */
   private static readonly OTP_MAX_SENDS_PER_DAY = 5;
-  /** Ceiling per number across all requesters per 24 h, so many requesters can't flood one phone. */
+  /**
+   * Ceiling per number across all requesters per 24 h, so many requesters can't flood one phone.
+   * Registered numbers get more room (lifecycle #11): SMS-pumping fraud mostly targets random or
+   * premium numbers, not your users, so a stranger needs 8+ networks to block a real customer.
+   */
   private static readonly OTP_MAX_SENDS_PER_PHONE_PER_DAY = 15;
+  private static readonly OTP_MAX_SENDS_PER_KNOWN_PHONE_PER_DAY = 40;
 
   /** M2: per-phone verify throttle (in-memory sliding window, per instance). */
   private static readonly VERIFY_WINDOW_MS = 60_000;
   private static readonly VERIFY_MAX_PER_WINDOW = 10;
+  private static readonly VERIFY_MAX_PER_PHONE_WINDOW = 30;
   private readonly verifyAttemptsByPhone = new Map<string, number[]>();
   /** Fallback per-IP send counts when Redis is not available. */
   private readonly otpSendsByIp = new Map<string, { hour: number; count: number }>();
@@ -122,8 +137,8 @@ export class AuthService {
    * as verifyOtp: atomic attempt ceiling, constant-time hash compare, and the
    * code can be used exactly once.
    */
-  private async consumeRegisterOtp(phone: string, code: string): Promise<void> {
-    await this.assertPhoneVerifyAllowance(phone);
+  private async consumeRegisterOtp(phone: string, code: string, ip?: string): Promise<void> {
+    await this.assertPhoneVerifyAllowance(phone, ip);
 
     const otp = await this.prisma.oTP.findUnique({ where: { phone } });
     if (
@@ -159,7 +174,7 @@ export class AuthService {
     }
   }
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, ip?: string) {
     const email = dto.email.trim().toLowerCase();
     // dto.phone is already E.164 (shared phoneSchema).
     const phone = dto.phone.trim();
@@ -178,7 +193,7 @@ export class AuthService {
     // victim's number and keep a live password/session on it.
     // H9: and only THEN is anything said about existing accounts, with one message for both
     // email and phone, so sign-up can't be used to check who uses Weyro.
-    await this.consumeRegisterOtp(phone, dto.otpCode);
+    await this.consumeRegisterOtp(phone, dto.otpCode, ip);
 
     const existing = await this.prisma.user.findFirst({
       where: {
@@ -255,11 +270,16 @@ export class AuthService {
       ? rawTerm
       : (normalizePhone(rawTerm) ?? rawTerm);
 
-    // Per-account lock: counted by the identifier, whether or not an account exists, so the lock
-    // itself never reveals which emails/phones are registered. Checked before any password work.
+    // Lock counted by the identifier (whether or not an account exists, so it never reveals which
+    // emails/phones are registered) per network, plus a per-identifier ceiling. Checked before any
+    // password work.
     const identifier = rawTerm.includes('@') ? term : phoneTerm;
-    const lockKey = `weyro:login:fail:${crypto.createHash('sha256').update(identifier).digest('hex')}`;
-    if ((await this.loginFailures(lockKey)) >= LOGIN_MAX_FAILURES) {
+    const idKey = `weyro:login:fail:${crypto.createHash('sha256').update(identifier).digest('hex')}`;
+    const lockKey: LoginLock = { pair: `${idKey}:${otpRequester(ip)}`, id: idKey };
+    if (
+      (await this.loginFailures(lockKey.pair)) >= LOGIN_MAX_FAILURES ||
+      (await this.loginFailures(lockKey.id)) >= LOGIN_MAX_FAILURES_PER_ACCOUNT
+    ) {
       throw new HttpException(
         'Too many failed attempts. Try again in 15 minutes, or reset your password.',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -340,10 +360,7 @@ export class AuthService {
     // again.
     if (tokenRow.revokedAt) {
       const familyId = tokenRow.familyId ?? tokenRow.id;
-      await this.prisma.refreshToken.updateMany({
-        where: { familyId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.endLoginRows(tokenRow.userId, familyId);
       // The thief may already hold an access token minted from this family: end those too
       // (this login only; the user's other devices keep working).
       await this.revocation?.revokeFamily(familyId);
@@ -371,13 +388,18 @@ export class AuthService {
       },
     });
 
-    if (!storedToken || !storedToken.user.isActive || storedToken.user.deletedAt) {
+    // Same rule as password login (lifecycle #6): an account whose phone was never proven can't keep
+    // minting sessions; it signs in with an SMS code first.
+    if (!storedToken || !storedToken.user.isActive || storedToken.user.deletedAt || !storedToken.user.phoneVerified) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
     // Rotate token atomically: revoke current and issue a new one in the
     // SAME rotation family.
     const newTokens = await this.prisma.$transaction(async (tx) => {
+      // Lifecycle #7: logout, password reset and reuse revocations take the same lock, so a rotation
+      // can't mint a child after (and outside) a revocation of this user's sessions.
+      await lockUserSessions(tx, storedToken.userId);
       // Atomic rotation: only the winner of a concurrent refresh may revoke
       // and replace this row. The loser must not mint a second live chain.
       const claimed = await tx.refreshToken.updateMany({
@@ -392,7 +414,7 @@ export class AuthService {
       // M4: two clients refreshed the same token at once. The app refreshes single-flight, so the
       // other one is a copy of the token: end the whole login (winner included), like reuse below.
       const familyId = storedToken.familyId ?? storedToken.id;
-      await this.prisma.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await this.endLoginRows(storedToken.userId, familyId);
       await this.revocation?.revokeFamily(familyId);
       this.logger.warn(`Concurrent refresh of one token (family=${familyId.slice(0, 8)}) — family revoked`);
       throw new UnauthorizedException('This login was used from two places at once and has been ended. Please sign in again.');
@@ -418,12 +440,10 @@ export class AuthService {
         select: { id: true, familyId: true, revokedAt: true },
       });
       if (row) {
-        await this.prisma.refreshToken.updateMany({
-          where: { familyId: row.familyId ?? row.id, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
+        const familyId = row.familyId ?? row.id;
+        await this.endLoginRows(userId, familyId);
         // Presenting an already-rotated token is the copy case: cut that login's access tokens too.
-        if (row.revokedAt) await this.revocation?.revokeFamily(row.familyId ?? row.id);
+        if (row.revokedAt) await this.revocation?.revokeFamily(familyId);
       }
     } else {
       await this.prisma.refreshToken.updateMany({
@@ -521,7 +541,7 @@ export class AuthService {
     const cap = env.OTP_GLOBAL_HOURLY_CAP;
     const cooldown = AuthService.OTP_RESEND_COOLDOWN_SECONDS;
     const dailyMax = AuthService.OTP_MAX_SENDS_PER_DAY;
-    const phoneMax = AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY;
+    let phoneMax = AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY;
 
     // H8: existing accounts and new numbers get separate hourly caps. Spraying random numbers (or
     // sign-ups) can then exhaust only the "new" allowance; registered users can still get a code.
@@ -529,6 +549,7 @@ export class AuthService {
       await this.prisma.user.findFirst({ where: { phone, deletedAt: null }, select: { id: true } }),
     );
     const bucket = known ? 'known' : 'new';
+    if (known) phoneMax = AuthService.OTP_MAX_SENDS_PER_KNOWN_PHONE_PER_DAY;
     let verdict: 'ok' | 'cooldown' | 'daily' | 'global' | null = null;
     /** Sends counted this hour, including this one (for the 80% warning). */
     let sentThisHour = 0;
@@ -700,7 +721,13 @@ export class AuthService {
     return entry && entry.until > Date.now() ? entry.count : 0;
   }
 
-  private async recordLoginFailure(key: string): Promise<number> {
+  /** Counts a failed login for the identifier on this network and overall; returns the network count. */
+  private async recordLoginFailure(lock: LoginLock): Promise<number> {
+    await this.bumpLoginCounter(lock.id);
+    return this.bumpLoginCounter(lock.pair);
+  }
+
+  private async bumpLoginCounter(key: string): Promise<number> {
     if (this.redis && this.redis.status === 'ready') {
       try {
         return Number(
@@ -725,10 +752,12 @@ export class AuthService {
     return next.count;
   }
 
-  private async clearLoginFailures(key: string): Promise<void> {
-    this.loginFailuresLocal.delete(key);
+  /** A correct login clears both counts: the owner's own typos never count toward the ceiling. */
+  private async clearLoginFailures(lock: LoginLock): Promise<void> {
+    this.loginFailuresLocal.delete(lock.pair);
+    this.loginFailuresLocal.delete(lock.id);
     if (this.redis && this.redis.status === 'ready') {
-      await this.redis.del(key).catch(() => undefined);
+      await this.redis.del(lock.pair, lock.id).catch(() => undefined);
     }
   }
 
@@ -774,7 +803,8 @@ export class AuthService {
         ]);
         if (today > 0) await this.redis!.set(dailyKey, String(today + 1), 'EX', 86400);
         if (phoneToday > 0) await this.redis!.set(phoneKey, String(phoneToday + 1), 'EX', 86400);
-        if (today >= AuthService.OTP_MAX_SENDS_PER_DAY || phoneToday >= AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY) {
+        const phoneMax = known ? AuthService.OTP_MAX_SENDS_PER_KNOWN_PHONE_PER_DAY : AuthService.OTP_MAX_SENDS_PER_PHONE_PER_DAY;
+        if (today >= AuthService.OTP_MAX_SENDS_PER_DAY || phoneToday >= phoneMax) {
           // This send is refused: don't count it globally, and drop the cooldown the
           // script set so a retry gets the daily message, not "wait 30 seconds".
           await this.redis!.decr(globalKey);
@@ -804,15 +834,31 @@ export class AuthService {
    * On successful verification for login/register, returns JWT tokens.
    */
   /**
-   * Per-phone sliding-window gate for verify-otp. Uses an atomic Redis
-   * sorted-set when available so N replicas enforce one shared limit; falls
-   * back to the in-process map only when Redis is not configured.
+   * Sliding-window gate for verify-otp (and reset/register, which check a code too): 10 a minute
+   * per number AND network, so a stranger can't keep the owner's window full (lifecycle #10, OWASP),
+   * and 30 a minute per number overall. Each code's own attempt cap (attempts < maxAttempts) is what
+   * stops guessing a 6-digit code and stays per code.
    */
-  private async assertPhoneVerifyAllowance(phone: string): Promise<void> {
+  private async assertPhoneVerifyAllowance(phone: string, ip?: string): Promise<void> {
+    // Per-network first: an attempt it refuses must not use up the number-wide allowance.
+    const ok =
+      (await this.withinVerifyWindow(`weyro:otp:verify:${phone}:${otpRequester(ip)}`, AuthService.VERIFY_MAX_PER_WINDOW)) &&
+      (await this.withinVerifyWindow(`weyro:otp:verify:${phone}`, AuthService.VERIFY_MAX_PER_PHONE_WINDOW));
+    if (!ok) {
+      throw new BadRequestException(
+        'Too many verification attempts for this number. Please wait a minute and try again.',
+      );
+    }
+  }
+
+  /**
+   * One sliding window: an atomic Redis sorted-set when available, so N replicas enforce one shared
+   * limit; otherwise this process's map. Counts the attempt and returns whether it is allowed.
+   */
+  private async withinVerifyWindow(key: string, max: number): Promise<boolean> {
+    const now = Date.now();
+    const windowMs = AuthService.VERIFY_WINDOW_MS;
     if (this.redis && this.redis.status === 'ready') {
-      const key = `weyro:otp:verify:${phone}`;
-      const now = Date.now();
-      const windowMs = AuthService.VERIFY_WINDOW_MS;
       const script = `
         local key = KEYS[1]
         local now = tonumber(ARGV[1])
@@ -832,48 +878,37 @@ export class AuthService {
           key,
           String(now),
           String(windowMs),
-          String(AuthService.VERIFY_MAX_PER_WINDOW),
+          String(max),
           `${now}:${crypto.randomBytes(6).toString('hex')}`,
         );
-        if (Number(allowed) === 0) {
-          throw new BadRequestException(
-            'Too many verification attempts for this number. Please wait a minute and try again.',
-          );
-        }
-        return;
+        return Number(allowed) !== 0;
       } catch (error) {
-        if (error instanceof BadRequestException) throw error;
         this.logger.warn(
           `Redis OTP throttle unavailable, falling back to local window: ${(error as Error).message}`,
         );
       }
     }
 
-    const now = Date.now();
-    const window = this.verifyAttemptsByPhone.get(phone) ?? [];
-    const recent = window.filter((t) => now - t < AuthService.VERIFY_WINDOW_MS);
-    if (recent.length >= AuthService.VERIFY_MAX_PER_WINDOW) {
-      throw new BadRequestException(
-        'Too many verification attempts for this number. Please wait a minute and try again.',
-      );
-    }
+    const recent = (this.verifyAttemptsByPhone.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= max) return false;
     recent.push(now);
-    this.verifyAttemptsByPhone.set(phone, recent);
+    this.verifyAttemptsByPhone.set(key, recent);
 
     // Opportunistic cleanup to keep the map bounded
     if (this.verifyAttemptsByPhone.size > 10_000) {
-      for (const [key, times] of this.verifyAttemptsByPhone) {
-        if (!times.some((t) => now - t < AuthService.VERIFY_WINDOW_MS)) {
-          this.verifyAttemptsByPhone.delete(key);
+      for (const [k, times] of this.verifyAttemptsByPhone) {
+        if (!times.some((t) => now - t < windowMs)) {
+          this.verifyAttemptsByPhone.delete(k);
         }
       }
     }
+    return true;
   }
 
-  async verifyOtp(dto: VerifyOtpDto) {
+  async verifyOtp(dto: VerifyOtpDto, ip?: string) {
     const phone = dto.phone.trim();
     // M2: phone-scoped rate limit BEFORE any DB work
-    await this.assertPhoneVerifyAllowance(phone);
+    await this.assertPhoneVerifyAllowance(phone, ip);
 
     const otp = await this.prisma.oTP.findUnique({
       where: { phone },
@@ -978,16 +1013,19 @@ export class AuthService {
       // proved ownership (possible pre-takeover). The OTP holder is the real
       // owner: drop the claimant's password and kill every session they hold.
       const existing = user!;
-      await this.prisma.$transaction([
-        this.prisma.user.update({
-          where: { id: existing.id },
-          data: { phoneVerified: true, passwordHash: '' },
-        }),
-        this.prisma.refreshToken.updateMany({
+      const families = await this.prisma.$transaction(async (tx) => {
+        await lockUserSessions(tx, existing.id);
+        const live = await tx.refreshToken.findMany({
           where: { userId: existing.id, revokedAt: null },
-          data: { revokedAt: new Date() },
-        }),
-      ]);
+          select: { familyId: true },
+        });
+        await tx.user.update({ where: { id: existing.id }, data: { phoneVerified: true, passwordHash: '' } });
+        await tx.refreshToken.updateMany({ where: { userId: existing.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        return [...new Set(live.map((t) => t.familyId))];
+      });
+      // Lifecycle #13: the claimant's live access tokens and sockets end too. Per login (family), not
+      // revokeUser: the owner's new login is minted in this same second and must survive.
+      for (const familyId of families) await this.revocation?.revokeFamily(familyId);
       user = { ...existing, phoneVerified: true, passwordHash: '' };
     }
 
@@ -1005,10 +1043,10 @@ export class AuthService {
    * Reset a user's password after OTP verification (purpose: 'reset_password').
    * Verifies the OTP, then updates the password hash and marks the OTP as used.
    */
-  async resetPassword(dto: ResetPasswordDto) {
+  async resetPassword(dto: ResetPasswordDto, ip?: string) {
     const phone = dto.phone.trim();
     // Same per-phone attempt window as verify-otp: the reset code is just as guessable.
-    await this.assertPhoneVerifyAllowance(phone);
+    await this.assertPhoneVerifyAllowance(phone, ip);
 
     const otp = await this.prisma.oTP.findUnique({
       where: { phone },
@@ -1056,7 +1094,9 @@ export class AuthService {
     });
 
     // A disabled or deleted account can't sign in anyway: refuse before spending a hash on it.
-    if (!user || !user.isActive || user.deletedAt) {
+    // ADMIN too (lifecycle #12): an SMS code never changes an admin's password, same as verify-otp
+    // refuses admins; the operator resets it. Same error, so admin accounts aren't revealed.
+    if (!user || !user.isActive || user.deletedAt || user.role === 'ADMIN') {
       // Same error as a wrong code: the response must not reveal whether an
       // account exists for this phone number.
       throw new BadRequestException('Invalid OTP code');
@@ -1064,26 +1104,22 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
 
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessions(tx, user.id); // lifecycle #7: no rotation slips past the reset
+      await tx.user.update({
         where: { id: user.id },
         // The reset code proved this phone belongs to the caller (same rule as H1 in verifyOtp), so the
         // phone is verified now. Without this an older unverified account could never log in with
         // the new password (login requires phoneVerified).
         data: { passwordHash, phoneVerified: true },
-      }),
-      this.prisma.oTP.update({
-        where: { phone },
-        data: { verifiedAt: new Date() },
-      }),
-      // A password reset must terminate every existing session.
-      this.prisma.refreshToken.updateMany({
-        where: { userId: user.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+      });
+      await tx.oTP.update({ where: { phone }, data: { verifiedAt: new Date() } });
+    });
+    // A password reset ends every session (refresh rows, access tokens, devices' push tokens): done
+    // by revokeUser below under the same per-user lock, or by endAllLoginRows when it isn't wired.
     // M3: ...including access tokens already issued (they'd otherwise live up to 15 more minutes).
-    await this.revocation?.revokeUser(user.id);
+    if (this.revocation) await this.revocation.revokeUser(user.id);
+    else await this.endAllLoginRows(user.id);
 
     return { status: 'reset', phone };
   }
@@ -1172,7 +1208,7 @@ export class AuthService {
   private async assertAdminTotp(
     user: { id: string; email: string | null; phone: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: number | null },
     code: string | undefined,
-    lockKey: string,
+    lockKey: LoginLock,
     ip?: string,
   ): Promise<void> {
     // The secret is provisioned out of band (`npm run db:admin-totp`), never handed out here: a login
@@ -1213,6 +1249,27 @@ export class AuthService {
         message: 'That authenticator code is wrong or already used. Wait for the next code and try again.',
       });
     }
+  }
+
+  /**
+   * End one login's rows under the per-user lock (lifecycle #7): its refresh tokens and the push
+   * token of the device it registered (#1). Access tokens are cut by revocation.revokeFamily.
+   */
+  private async endLoginRows(userId: string, familyId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessions(tx, userId);
+      await tx.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.pushToken.deleteMany({ where: { familyId } });
+    });
+  }
+
+  /** Every login of the user (fallback when no revocation service is wired, e.g. some tests). */
+  private async endAllLoginRows(userId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessions(tx, userId);
+      await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.pushToken.deleteMany({ where: { userId } });
+    });
   }
 
   private sanitizeUser(user: any) {

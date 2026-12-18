@@ -18,7 +18,7 @@ jest.mock('@/services/offline-queue', () => ({ clearOfflineQueue: jest.fn(), flu
 // eslint-disable-next-line import/first
 import { performTokenRefresh } from '../src/hooks/useAuth';
 // eslint-disable-next-line import/first
-import { apiClient, setAccessToken } from '../src/services/api-client';
+import { apiClient, setAccessToken, setTokenRefresher, startSession } from '../src/services/api-client';
 // eslint-disable-next-line import/first
 import { tokenStorage } from '@/services/token-storage';
 
@@ -52,5 +52,24 @@ describe('login pass renewal', () => {
 
     await expect(performTokenRefresh()).rejects.toThrow('session changed');
     expect(storage.setAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('audit #24: a 401 that arrives after the session changed neither refreshes nor retries', async () => {
+    startSession('token_A');
+    const refresher = jest.fn().mockResolvedValue('token_new');
+    setTokenRefresher(refresher);
+    let answer: (r: Response) => void = () => undefined;
+    // @ts-expect-error global fetch in jest-expo
+    global.fetch = jest.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
+
+    const pending = apiClient('/bookings');
+    await Promise.resolve();
+    startSession('token_B'); // signed out and someone else signed in meanwhile
+    answer(json({ message: 'expired' }, 401));
+
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(refresher).not.toHaveBeenCalled();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    setTokenRefresher(null);
   });
 });

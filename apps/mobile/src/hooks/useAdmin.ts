@@ -39,14 +39,17 @@ export function useVerifyProvider() {
       id,
       status,
       auditorNotes,
+      documentsVersion,
     }: {
       id: string;
       status: ProviderVerificationRecord['verificationStatus'];
       auditorNotes?: string;
+      /** From the provider detail the admin reviewed; the server refuses an approval if the documents changed since. */
+      documentsVersion?: string;
     }) => {
       return apiClient<ProviderVerificationRecord>(`/admin/providers/${id}/verify`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, auditorNotes }),
+        body: JSON.stringify({ status, auditorNotes, documentsVersion }),
       });
     },
     onSuccess: () => {
@@ -74,6 +77,8 @@ export type AdminOverview = {
 export type AdminProviderDetail = ProviderVerificationRecord & {
   email: string;
   verificationDocuments?: Record<string, string> | null;
+  /** Fingerprint of the documents shown; sent back when approving. */
+  documentsVersion?: string;
   verifiedAt?: string;
   auditorNotes?: string;
   counts: {

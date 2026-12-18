@@ -9,7 +9,7 @@ import {
 import { Platform as RNPlatform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, apiClient, isSessionRejected, setAccessToken, setTokenRefresher, setSessionExpiredHandler } from '@/services/api-client';
+import { ApiError, apiClient, isSessionRejected, setAccessToken, setTokenRefresher, setSessionExpiredHandler, startSession } from '@/services/api-client';
 import {
   roleMatches,
   roleMismatchMessage,
@@ -126,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!token) {
         return;
       }
-      setAccessToken(token);
+      startSession(token);
       // A weak signal at start-up must not log anyone out: retry, and only clear the saved login
       // when the server actually rejects it.
       let me: AuthUser | null = null;
@@ -146,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // The server rejected the saved login: clear it and stay unauthenticated.
       await tokenStorage.clearAll();
-      setAccessToken(null);
+      startSession(null);
     } finally {
       setIsLoading(false);
     }
@@ -190,7 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
       return res.user;
     },
@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
     },
     []
@@ -230,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
     },
     []
@@ -255,7 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await stopJobLocationUpdates();
     await tokenStorage.clearAll();
     await clearOfflineQueue();
-    setAccessToken(null);
+    startSession(null); // signed out: a new (empty) session, so stale 401s can't act (audit #24)
     setUser(null);
     // The next account on this phone must not see the previous one's cached bookings, chats, addresses.
     queryClient.clear();

@@ -33,6 +33,18 @@ export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
+/**
+ * Lifecycle audit #24: every sign-in, sign-out and app start begins a new session number. A request
+ * whose 401 comes back after the session changed neither refreshes nor retries (it must not act on
+ * the next account, or sign it out). A token refresh in the same session keeps the number.
+ */
+let sessionEpoch = 0;
+export function startSession(token: string | null) {
+  sessionEpoch += 1;
+  refreshInFlight = null;
+  accessToken = token;
+}
+
 export function getAccessToken(): string | null {
   return accessToken;
 }
@@ -74,16 +86,20 @@ export async function refreshTokenSingleFlight(): Promise<string | null> {
     return null;
   }
   if (!refreshInFlight) {
-    refreshInFlight = tokenRefresher()
+    const epoch = sessionEpoch;
+    const flight: Promise<string | null> = tokenRefresher()
       .catch((error: unknown) => {
-        // Only a server that REJECTS the session ends it (once). No network or a server error
-        // keeps the session: this request fails, the next one tries the refresh again.
-        if (isSessionRejected(error)) void sessionExpiredHandler?.();
+        // Only a server that REJECTS the session ends it (once), and only if it is still the session
+        // this refresh was for. No network or a server error keeps the session: this request fails,
+        // the next one tries the refresh again.
+        if (isSessionRejected(error) && epoch === sessionEpoch) void sessionExpiredHandler?.();
         return null as string | null;
       })
       .finally(() => {
-        refreshInFlight = null;
+        // Only clear our own: a sign-in since then may have started the new session's refresh.
+        if (refreshInFlight === flight) refreshInFlight = null;
       });
+    refreshInFlight = flight;
   }
   return refreshInFlight;
 }
@@ -153,6 +169,7 @@ export async function apiClient<T = any>(
     ...(init?.headers as Record<string, string> | undefined),
   };
 
+  const epoch = sessionEpoch; // the session this request belongs to (audit #24)
   const currentToken = accessToken ?? (await tokenStorage.getAccessToken());
   if (currentToken) {
     headers['Authorization'] = `Bearer ${currentToken}`;
@@ -207,10 +224,11 @@ export async function apiClient<T = any>(
   if (
     response.status === 401 &&
     !isRetry &&
+    epoch === sessionEpoch &&
     !RETRY_EXEMPT_PATHS.some((p) => rawPath.includes(p))
   ) {
     const refreshed = await refreshTokenSingleFlight();
-    if (refreshed) {
+    if (refreshed && epoch === sessionEpoch) {
       return apiClient<T>(input, init, true);
     }
     // fallthrough: the expired-session handler fired; surface 401 to the caller

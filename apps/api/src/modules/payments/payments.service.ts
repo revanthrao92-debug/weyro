@@ -626,16 +626,7 @@ export class PaymentsService {
         where: { id: refundRow.id },
         data: { gatewayRefundId: result.refundId },
       });
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: opts.actorId,
-          actorRole: opts.actorRole,
-          action: 'payment.refund_requested',
-          entityType: 'Payment',
-          entityId: payment.id,
-          newValues: { refundId: result.refundId, amount: Number(payment.amount), reason: opts.reason },
-        },
-      });
+      await this.auditRefundRequested(payment.id, result.refundId, amountInPaise, opts);
       this.logger.log(
         `Refund ${result.refundId} requested for payment ${payment.id} (${opts.reason}); awaiting webhook`,
       );
@@ -658,6 +649,8 @@ export class PaymentsService {
         if (made !== 'unknown') {
           await this.prisma.refund.update({ where: { id: refundRow.id }, data: { gatewayRefundId: made.refundId } });
         }
+        // Lifecycle #28: this path asked for a refund too, so it leaves the same audit row.
+        await this.auditRefundRequested(payment.id, made === 'unknown' ? null : made.refundId, amountInPaise, opts);
         this.logger.warn(
           `Refund for payment ${payment.id} errored (${message}) but ${made === 'unknown' ? 'Razorpay could not be checked' : 'Razorpay has it'}; left REFUND_PENDING`,
         );
@@ -666,6 +659,25 @@ export class PaymentsService {
       await this.failRefund(refundRow.id, payment.id, message, opts);
       return { status: 'FAILED', refundId: refundRow.id };
     }
+  }
+
+  /** Audit row for a refund we asked the gateway for: the amount actually refunded (lifecycle #27). */
+  private async auditRefundRequested(
+    paymentId: string,
+    refundId: string | null,
+    amountInPaise: number,
+    opts: { reason: string; actorId?: string; actorRole?: string },
+  ): Promise<void> {
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: opts.actorId,
+        actorRole: opts.actorRole,
+        action: 'payment.refund_requested',
+        entityType: 'Payment',
+        entityId: paymentId,
+        newValues: { refundId, amount: amountInPaise / 100, reason: opts.reason },
+      },
+    });
   }
 
   /** Refund confirmed: Refund PROCESSED, payment REFUND_PENDING -> REFUNDED. */

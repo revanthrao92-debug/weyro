@@ -1,6 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { formatRef } from '@weyro/api-contracts';
-import { AdminService } from './admin.service';
+import { AdminService, documentsVersion } from './admin.service';
 import type { PaymentsService } from '../payments/payments.service';
 
 describe('AdminService.refundBooking (one refund path with cancellations)', () => {
@@ -61,12 +61,15 @@ describe('AdminService.verifyProvider', () => {
     prisma = {
       providerProfile: {
         findFirst: jest.fn(),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn(),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
     service = new AdminService(prisma, {} as PaymentsService);
   });
+
+  const docs = { 'GST certificate': 'verification-documents/u1/gst.pdf' };
 
   it('records approval with reviewer and audit trail', async () => {
     prisma.providerProfile.findFirst.mockResolvedValue({
@@ -76,9 +79,10 @@ describe('AdminService.verifyProvider', () => {
       phone: '+919876543210',
       address: 'Indiranagar, Bengaluru',
       verificationStatus: 'PENDING',
+      verificationDocuments: docs,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
-    prisma.providerProfile.update.mockResolvedValue({
+    prisma.providerProfile.findUniqueOrThrow.mockResolvedValue({
       id: 'provider-1',
       businessName: 'Deccan Auto Care',
       providerType: 'GARAGE',
@@ -90,12 +94,13 @@ describe('AdminService.verifyProvider', () => {
 
     const result = await service.verifyProvider(
       'provider-1',
-      { status: 'VERIFIED', auditorNotes: 'GST and ID checked' },
+      { status: 'VERIFIED', auditorNotes: 'GST and ID checked', documentsVersion: documentsVersion(docs) },
       'admin-1',
     );
 
-    expect(prisma.providerProfile.update).toHaveBeenCalledWith({
-      where: { id: 'provider-1' },
+    // Lands only if the documents are still the reviewed ones (lifecycle #4).
+    expect(prisma.providerProfile.updateMany).toHaveBeenCalledWith({
+      where: { id: 'provider-1', verificationDocuments: { equals: docs } },
       data: expect.objectContaining({
         verificationStatus: 'VERIFIED',
         verifiedBy: 'admin-1',
@@ -120,7 +125,7 @@ describe('AdminService.verifyProvider', () => {
       phone: '', address: '', verificationStatus: 'VERIFIED', createdAt: new Date(),
     };
     prisma.providerProfile.findFirst.mockResolvedValue(row);
-    prisma.providerProfile.update.mockResolvedValue({ ...row, verificationStatus: 'SUSPENDED' });
+    prisma.providerProfile.findUniqueOrThrow.mockResolvedValue({ ...row, verificationStatus: 'SUSPENDED' });
     prisma.booking = { findMany: jest.fn().mockResolvedValue([{ customer: { userId: 'c1' } }, { customer: { userId: 'c2' } }]) };
     prisma.driverBooking = { findMany: jest.fn().mockResolvedValue([]) };
     prisma.sparePartOrder = { findMany: jest.fn().mockResolvedValue([{ customer: { userId: 'c1' } }]) };
@@ -144,7 +149,34 @@ describe('AdminService.verifyProvider', () => {
     await expect(
       service.verifyProvider('missing', { status: 'VERIFIED' }, 'admin-1'),
     ).rejects.toThrow('not found');
-    expect(prisma.providerProfile.update).not.toHaveBeenCalled();
+    expect(prisma.providerProfile.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('lifecycle #4: approval is refused without, or with a stale, document fingerprint', async () => {
+    prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', verificationStatus: 'PENDING', verificationDocuments: docs });
+    await expect(service.verifyProvider('provider-1', { status: 'VERIFIED' }, 'admin-1')).rejects.toThrow('documents changed');
+    await expect(
+      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion({ other: 'x' }) }, 'admin-1'),
+    ).rejects.toThrow('documents changed');
+    expect(prisma.providerProfile.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('lifecycle #4 review: a suspend is not tied to the documents (it lands even mid re-upload)', async () => {
+    prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', userId: 'u', verificationStatus: 'VERIFIED', verificationDocuments: docs });
+    prisma.providerProfile.findUniqueOrThrow.mockResolvedValue({ id: 'provider-1', verificationStatus: 'SUSPENDED', createdAt: new Date() });
+    prisma.booking = { findMany: jest.fn().mockResolvedValue([]) };
+    prisma.driverBooking = { findMany: jest.fn().mockResolvedValue([]) };
+    prisma.sparePartOrder = { findMany: jest.fn().mockResolvedValue([]) };
+    await service.verifyProvider('provider-1', { status: 'SUSPENDED' }, 'admin-1');
+    expect(prisma.providerProfile.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'provider-1' } }));
+  });
+
+  it('lifecycle #4: documents swapped between the read and the write make the approval fail', async () => {
+    prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', verificationStatus: 'PENDING', verificationDocuments: docs });
+    prisma.providerProfile.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion(docs) }, 'admin-1'),
+    ).rejects.toThrow('documents changed');
   });
 });
 

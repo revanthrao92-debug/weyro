@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { SUSPENDED_MESSAGE } from '../../common/guards/verified-provider.guard';
+import { HIDDEN_WHILE_SUSPENDED, SUSPENDED_MESSAGE } from '../../common/guards/verified-provider.guard';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { verifyDriverStartOtp } from './driver-otp';
@@ -68,14 +68,27 @@ export class DriverGoService {
     return provider;
   }
 
+  /**
+   * Lifecycle #2: like every other business, a suspended driver sees no customer details: trip
+   * lists and trip pages are refused; declining (it may still let a customer go) and earnings
+   * answer with shapeJob(job, hide).
+   */
+  private assertNotSuspended(provider: { verificationStatus: string }) {
+    if (provider.verificationStatus === 'SUSPENDED') throw new ForbiddenException(SUSPENDED_MESSAGE);
+  }
+
   private maskPhone(phone?: string | null) {
     if (!phone) return null;
     const digits = phone.replace(/\D/g, '');
     return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : '••••';
   }
 
-  private shapeJob(job: any) {
-    return {
+  /**
+   * The driver's view of a trip. `hide` (a suspended driver, lifecycle #2) keeps status and money
+   * but no customer details: no addresses, coordinates, notes, name, phone or car number.
+   */
+  private shapeJob(job: any, hide = false) {
+    const shaped = {
       id: job.id,
       ref: job.ref,
       status: job.status,
@@ -118,6 +131,19 @@ export class DriverGoService {
             fuelType: job.vehicle.fuelType,
           }
         : null,
+    };
+    if (!hide) return shaped;
+    return {
+      ...shaped,
+      pickupAddress: HIDDEN_WHILE_SUSPENDED,
+      pickupLatitude: null,
+      pickupLongitude: null,
+      destinationAddress: shaped.destinationAddress ? HIDDEN_WHILE_SUSPENDED : null,
+      destinationLatitude: null,
+      destinationLongitude: null,
+      notes: null,
+      customer: { firstName: 'Customer', lastName: '', phoneMasked: null },
+      vehicle: shaped.vehicle ? { ...shaped.vehicle, registrationNumber: null } : null,
     };
   }
 
@@ -243,6 +269,7 @@ export class DriverGoService {
 
   async getJobs(user: AuthUserPayload, status?: DriverJobStatus) {
     const provider = await this.driverFor(user);
+    this.assertNotSuspended(provider); // trips hold customer addresses, names and car numbers
     const base = { driverId: provider.id, deletedAt: null };
     if (status) {
       // Open trips: soonest first. Finished ones: newest first, so the latest 100 show.
@@ -277,6 +304,7 @@ export class DriverGoService {
 
   async getJob(user: AuthUserPayload, id: string) {
     const provider = await this.driverFor(user);
+    this.assertNotSuspended(provider);
     const job = await this.prisma.driverBooking.findFirst({
       where: { id, driverId: provider.id, deletedAt: null },
       include: JOB_INCLUDE,
@@ -377,7 +405,7 @@ export class DriverGoService {
       { type: accepted ? 'DRIVER_JOB_CANCELLED' : 'DRIVER_JOB_DECLINED', driverBookingId: id },
       job.ref,
     );
-    return this.shapeJob(job);
+    return this.shapeJob(job, provider.verificationStatus === 'SUSPENDED');
   }
 
   async updateStatus(user: AuthUserPayload, id: string, dto: DriverJobStatusDto) {
@@ -542,7 +570,7 @@ export class DriverGoService {
       week,
       month,
       platformFeeRate: PLATFORM_COMMISSION,
-      trips: jobs.map((job) => this.shapeJob(job)),
+      trips: jobs.map((job) => this.shapeJob(job, provider.verificationStatus === 'SUSPENDED')),
     };
   }
 }

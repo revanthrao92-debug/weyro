@@ -1645,6 +1645,7 @@ describe('HTTP E2E flows (Postgres)', () => {
           passwordHash: '',
           role: 'ADMIN',
           phoneVerified: true,
+          totpEnabledAt: new Date(), // an admin's sessions need a completed authenticator setup
         },
       });
       sessions.push({ accessToken: '', userId: adminUser.id, profileId: '' });
@@ -1906,6 +1907,7 @@ describe('HTTP E2E flows (Postgres)', () => {
           passwordHash: '',
           role: 'ADMIN',
           phoneVerified: true,
+          totpEnabledAt: new Date(), // an admin's sessions need a completed authenticator setup
         },
       });
       sessions.push({ accessToken: '', userId: adminUser.id, profileId: '' });
