@@ -74,6 +74,7 @@ async function main() {
   });
 
   console.log(`✔ Admin created: ${admin.email} (${admin.phone}) id=${admin.id}`);
+  console.log(`  Next: set up the authenticator with ADMIN_EMAIL=${admin.email} CONFIRM_ADMIN_TOTP=yes npm run db:admin-totp`);
 }
 
 main()

@@ -28,7 +28,7 @@ export class NotificationsController {
     @CurrentUser() user: AuthUserPayload,
     @Body() dto: RegisterPushTokenDto,
   ) {
-    return this.service.registerPushToken(user.sub, dto);
+    return this.service.registerPushToken(user.sub, dto, user.fid);
   }
 
   @Delete('push-token')

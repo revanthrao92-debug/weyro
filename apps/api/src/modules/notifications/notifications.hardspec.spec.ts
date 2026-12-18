@@ -1,89 +1,85 @@
 import { NotificationsService } from './notifications.service';
 
-/** H4 remediation: push tokens cannot be stolen across users. */
-describe('NotificationsService.registerPushToken – H4', () => {
-  let service: NotificationsService;
-  let mockPrisma: any;
-
+/**
+ * H4: push tokens cannot be stolen across users. The fake table enforces the unique index on
+ * `token` like Postgres does (P2002), so the race between two users is decided by the database.
+ */
+/**
+ * A push token belongs to the device: whoever is signed in on it owns it (lifecycle audit #8,
+ * replacing H4's "first owner keeps it", which leaked the old account's pushes on a shared phone).
+ * It also remembers the login that registered it (audit #1).
+ */
+describe('NotificationsService.registerPushToken', () => {
   const TOKEN = 'ExponentPushToken[aabbccddeeff0011223344]';
+  let rows: Array<{ token: string; userId: string; familyId?: string | null; deviceOs?: string; updatedAt: Date }>;
+  let service: NotificationsService;
 
   beforeEach(() => {
-    mockPrisma = {
+    rows = [];
+    const matches = (where: any) => (r: any) =>
+      (where.token === undefined || (typeof where.token === 'string' ? r.token === where.token : where.token.in.includes(r.token))) &&
+      (where.userId === undefined || r.userId === where.userId);
+    const prisma: any = {
       pushToken: {
-        findUnique: jest.fn(),
-        upsert: jest.fn(),
-        findMany: jest.fn().mockResolvedValue([]),
-        deleteMany: jest.fn(),
+        // Atomic on the unique token, like Postgres.
+        upsert: jest.fn(async ({ where, update, create }: any) => {
+          const row = rows.find((r) => r.token === where.token);
+          if (row) return Object.assign(row, update, { updatedAt: new Date(Date.now() + rows.length) });
+          const created = { ...create, updatedAt: new Date(Date.now() + rows.length) };
+          rows.push(created);
+          return created;
+        }),
+        findMany: jest.fn(async ({ where, skip }: any) =>
+          rows
+            .filter(matches(where))
+            .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+            .slice(skip ?? 0),
+        ),
+        deleteMany: jest.fn(async ({ where }: any) => {
+          const before = rows.length;
+          rows = rows.filter((r) => !matches(where)(r));
+          return { count: before - rows.length };
+        }),
       },
     };
-    service = new NotificationsService(mockPrisma);
+    service = new NotificationsService(prisma);
   });
 
   const dto = { token: TOKEN, deviceOs: 'ios' };
 
-  it('allows a user to register their own token (initial create)', async () => {
-    mockPrisma.pushToken.findUnique.mockResolvedValue(null);
-    mockPrisma.pushToken.upsert.mockImplementation(async ({ where, create }: any) => ({
-      token: where.token,
-      ...create,
-    }));
-
-    const res = await service.registerPushToken('user-1', dto as any);
-
-    expect(res.status).toBeUndefined(); // returns the token record
-    expect(mockPrisma.pushToken.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { token: TOKEN },
-        create: { userId: 'user-1', token: TOKEN, deviceOs: 'ios' },
-      }),
-    );
+  it('registers a new token for the caller, tied to the login that registered it', async () => {
+    const res: any = await service.registerPushToken('user-1', dto as any, 'fam-1');
+    expect(res).toMatchObject({ token: TOKEN, userId: 'user-1', familyId: 'fam-1' });
   });
 
-  it('re-registers by the same owner (update path, keeps binding)', async () => {
-    mockPrisma.pushToken.findUnique.mockResolvedValue({
-      token: TOKEN,
-      userId: 'user-1',
-    });
-
+  it('re-registering by the same owner keeps the one binding', async () => {
     await service.registerPushToken('user-1', dto as any);
-
-    expect(mockPrisma.pushToken.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { token: TOKEN },
-        update: expect.objectContaining({ userId: 'user-1' }),
-      }),
-    );
+    await service.registerPushToken('user-1', { token: TOKEN, deviceOs: 'android' } as any);
+    expect(rows).toEqual([expect.objectContaining({ userId: 'user-1', deviceOs: 'android' })]);
   });
 
-  it('ignores a cross-user claim of an existing token (no silent theft)', async () => {
-    mockPrisma.pushToken.findUnique.mockResolvedValue({
-      token: TOKEN,
-      userId: 'user-victim',
-    });
-
-    const res = await service.registerPushToken('user-attacker', dto as any);
-
-    expect(res).toEqual({ status: 'ignored', reason: 'owned_by_other' });
-    expect(mockPrisma.pushToken.upsert).not.toHaveBeenCalled();
-    expect(mockPrisma.pushToken.deleteMany).not.toHaveBeenCalled();
+  it('the next person signed in on a shared phone takes the token over (the old account stops getting pushes)', async () => {
+    await service.registerPushToken('user-old', dto as any, 'fam-old');
+    await service.registerPushToken('user-new', dto as any, 'fam-new');
+    expect(rows).toEqual([expect.objectContaining({ userId: 'user-new', familyId: 'fam-new' })]);
   });
 
-  it('caps tokens per user (drops oldest beyond MAX_TOKENS_PER_USER)', async () => {
-    mockPrisma.pushToken.findUnique.mockResolvedValue(null);
-    // 5 existing tokens = the cap; a 6th registration should evict the oldest.
-    const oldest = { token: 'ExponentPushToken[0000000000000000000000000000000000000000]' };
-    mockPrisma.pushToken.findMany.mockResolvedValue([
-      oldest,
-      { token: 'ExpoPushToken[0011]' },
-      { token: 'ExpoPushToken[0022]' },
-      { token: 'ExpoPushToken[0033]' },
-      { token: 'ExpoPushToken[0044]' },
+  it('two sign-ins registering the same token at once leave exactly one row', async () => {
+    await Promise.all([
+      service.registerPushToken('user-a', dto as any),
+      service.registerPushToken('user-b', dto as any),
     ]);
+    expect(rows).toHaveLength(1);
+  });
 
-    await service.registerPushToken('user-1', dto as any);
-
-    expect(mockPrisma.pushToken.deleteMany).toHaveBeenCalledWith({
-      where: { token: { in: [oldest.token] } },
-    });
+  it('caps tokens per user, dropping the oldest, and never touches other users', async () => {
+    await service.registerPushToken('user-2', { token: 'ExponentPushToken[other]' } as any);
+    for (let i = 0; i < 6; i += 1) {
+      await service.registerPushToken('user-1', { token: `ExponentPushToken[t${i}]` } as any);
+    }
+    const mine = rows.filter((r) => r.userId === 'user-1').map((r) => r.token);
+    expect(mine).toHaveLength(5);
+    expect(mine).not.toContain('ExponentPushToken[t0]');
+    expect(rows.some((r) => r.userId === 'user-2')).toBe(true);
   });
 });

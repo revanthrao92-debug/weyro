@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { env } from '../../config/env.config';
+import { env, isRealProduction } from '../../config/env.config';
 
 /**
  * SMS gateway abstraction for the auth module (OTP delivery).
@@ -24,7 +24,7 @@ export interface SmsGateway {
 /** Minutes an OTP stays valid — shown in the SMS body and sent to MSG91. */
 export const OTP_VALIDITY_MINUTES = 10;
 
-function maskPhone(phone: string): string {
+export function maskPhone(phone: string): string {
   if (phone.length <= 4) return '****';
   return `${'X'.repeat(Math.max(0, phone.length - 4))}${phone.slice(-4)}`;
 }
@@ -34,8 +34,9 @@ export class ConsoleSmsGateway implements SmsGateway {
   private readonly logger = new Logger('SmsGateway');
 
   async sendOtp(phone: string, code: string): Promise<void> {
-    if (env.NODE_ENV === 'production') {
+    if (isRealProduction()) {
       // Safety net — should never be selected in production (fail-fast in AuthModule).
+      // Allowed on the staging test stack (APP_ENV=staging): codes go to the logs.
       throw new Error(
         'ConsoleSmsGateway must never run in production. Configure SMS_PROVIDER.',
       );

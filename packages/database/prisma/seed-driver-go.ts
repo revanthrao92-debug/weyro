@@ -11,6 +11,7 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 
@@ -32,14 +33,7 @@ function atTime(hour: number, dayOffset = 0) {
 }
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   const demoPasswordHash = await bcrypt.hash('DriverGo123', 12);
   const customerUser = await prisma.user.upsert({

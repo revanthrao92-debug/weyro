@@ -123,8 +123,8 @@ import {
 } from './state-machines';
 
 describe('M3 – payment policy gate', () => {
-  it('defaults to requiring payment before COMPLETED', () => {
-    expect(PAYMENT_REQUIRED_BEFORE).toBe('COMPLETED');
+  it('defaults to requiring payment before work starts (IN_PROGRESS)', () => {
+    expect(PAYMENT_REQUIRED_BEFORE).toBe('IN_PROGRESS');
   });
 
   it.each(['PENDING', 'AUTHORIZED', 'FAILED', 'REFUND_PENDING', 'REFUNDED', undefined, null] as const)(
@@ -142,8 +142,8 @@ describe('M3 – payment policy gate', () => {
     ).toEqual({ overridden: false });
   });
 
-  it('does not gate other transitions under the default policy', () => {
-    for (const targetStatus of ['PROVIDER_EN_ROUTE', 'IN_PROGRESS', 'CANCELLED', 'DISPUTED'] as const) {
+  it('does not gate travelling, cancelling or disputing under the default policy', () => {
+    for (const targetStatus of ['PROVIDER_EN_ROUTE', 'CANCELLED', 'DISPUTED'] as const) {
       expect(
         assertPaymentSatisfied({ targetStatus, paymentStatus: 'PENDING', actorRole: 'PROVIDER' }),
       ).toEqual({ overridden: false });

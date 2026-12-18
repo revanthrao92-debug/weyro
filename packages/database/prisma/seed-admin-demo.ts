@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 
@@ -85,14 +86,7 @@ async function ensureProvider(input: {
 }
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   const pending = await ensureProvider({
     email: 'pending@weyro.dev',

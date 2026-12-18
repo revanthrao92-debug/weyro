@@ -1,7 +1,7 @@
 import { StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { palette, spacing, typography } from '@/theme';
+import { palette, radii, spacing, typography } from '@/theme';
 
 export interface InputProps extends Omit<TextInputProps, 'autoCompleteType'> {
   autoCompleteType?: string;
@@ -71,7 +71,9 @@ export function Input({
         style={[
           {
             borderColor,
-            borderRadius: 6,
+            // Explicit: the text-foreground class kept the light-theme colour on web, near-invisible in dark.
+            color: palette.textPrimary,
+            borderRadius: radii.md,
             backgroundColor: hasError ? palette.dangerSoftBg : palette.surfaceAlt,
           },
           style,

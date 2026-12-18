@@ -19,6 +19,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/** True if transform() would change anything: same field rules, synchronous, stops at the first hit. */
+export function hasMedia(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasMedia);
+  if (!isPlainObject(value)) return false;
+  if (typeof value.url === 'string' && typeof value.fileType === 'string') return true;
+  for (const [field, item] of Object.entries(value)) {
+    if (SINGLE_FIELDS.has(field) && (typeof item === 'string' || item === null)) return true;
+    if (ARRAY_FIELDS.has(field) && Array.isArray(item) && item.every((entry) => typeof entry === 'string')) {
+      return true;
+    }
+    if (hasMedia(item)) return true;
+  }
+  return false;
+}
+
 /**
  * C3: every HTTP response that carries media is serialized here — stored keys
  * are swapped for freshly signed URLs on the way out. Dates, Decimals, Buffers
@@ -29,7 +44,8 @@ export class MediaUrlInterceptor implements NestInterceptor {
   constructor(private readonly media: MediaUrlService) {}
 
   intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    return next.handle().pipe(mergeMap((body) => this.transform(body)));
+    // Most responses carry no media: hand those back as they are (no async deep copy).
+    return next.handle().pipe(mergeMap(async (body) => (hasMedia(body) ? this.transform(body) : body)));
   }
 
   async transform(value: unknown): Promise<unknown> {

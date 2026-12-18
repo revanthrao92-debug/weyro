@@ -40,6 +40,8 @@ export type QueuedMutation = {
   nextAttemptAt: string;
   status: QueuedMutationStatus;
   lastError?: string;
+  /** M1: the signed-in user who queued it. Never replayed for anyone else. */
+  ownerId?: string;
 };
 
 type Listener = (items: QueuedMutation[]) => void;
@@ -47,13 +49,36 @@ type Listener = (items: QueuedMutation[]) => void;
 const listeners = new Set<Listener>();
 let flushing = false;
 let memoryCache: QueuedMutation[] | null = null;
+let queueOwner: string | null = null;
+
+/** M1: set by AuthProvider whenever the signed-in user changes (null when signed out). */
+export function setQueueOwner(userId: string | null) {
+  queueOwner = userId;
+}
+
+/**
+ * Serialises every mutation of the queue. `enqueueMutation` and the flusher
+ * both read-modify-write the same array; without this, whichever persists last
+ * wins and a mutation the user was told is queued can silently disappear.
+ */
+let writeChain: Promise<unknown> = Promise.resolve();
+
+function withQueueLock<T>(op: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(op, op);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 function notify(items: QueuedMutation[]) {
   memoryCache = items;
   listeners.forEach((listener) => listener(items));
 }
 
-function randomId(): string {
+/** A fresh idempotency key: send it on the first attempt and reuse it for any retry. */
+export function randomId(): string {
   return `q_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -126,29 +151,32 @@ export function subscribeToQueue(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
-export async function enqueueMutation(input: {
+export function enqueueMutation(input: {
   endpoint: string;
   method: QueuedMutation['method'];
   body?: unknown;
   idempotencyKey?: string;
 }): Promise<QueuedMutation> {
-  if (BLOCKED_PATH.test(input.endpoint)) {
-    throw new Error('Financial operations cannot be queued for offline retry.');
-  }
-  const items = await listQueuedMutations();
-  const mutation: QueuedMutation = {
-    id: randomId(),
-    idempotencyKey: input.idempotencyKey ?? randomId(),
-    endpoint: input.endpoint,
-    method: input.method,
-    body: input.body,
-    createdAt: new Date().toISOString(),
-    attempts: 0,
-    nextAttemptAt: new Date().toISOString(),
-    status: 'PENDING',
-  };
-  await persist([...items, mutation]);
-  return mutation;
+  return withQueueLock(async () => {
+    if (BLOCKED_PATH.test(input.endpoint)) {
+      throw new Error('Financial operations cannot be queued for offline retry.');
+    }
+    const items = await listQueuedMutations();
+    const mutation: QueuedMutation = {
+      id: randomId(),
+      idempotencyKey: input.idempotencyKey ?? randomId(),
+      endpoint: input.endpoint,
+      method: input.method,
+      body: input.body,
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      nextAttemptAt: new Date().toISOString(),
+      status: 'PENDING',
+      ownerId: queueOwner ?? undefined,
+    };
+    await persist([...items, mutation]);
+    return mutation;
+  });
 }
 
 export function isNetworkFailure(error: unknown): boolean {
@@ -167,12 +195,24 @@ function backoffIso(attempts: number): string {
  * Attempt every due mutation once. Safe to call on mount, on foreground and
  * after enqueueing. Returns the number of mutations that synced.
  */
-export async function flushOfflineQueue(): Promise<number> {
+export function flushOfflineQueue(): Promise<number> {
+  return withQueueLock(flushOfflineQueueUnlocked);
+}
+
+async function flushOfflineQueueUnlocked(): Promise<number> {
   if (flushing) return 0;
   flushing = true;
   let synced = 0;
   try {
+    // M1: nobody signed in, nothing replays. Anything queued by another account (or before owners
+    // were recorded) is dropped: user A's request, address or photos must never land in B's account.
+    if (!queueOwner) return 0;
     let items = await listQueuedMutations();
+    const mine = items.filter((item) => item.ownerId === queueOwner);
+    if (mine.length !== items.length) {
+      items = mine;
+      await persist(items);
+    }
     const now = Date.now();
 
     for (const item of items) {
@@ -227,7 +267,11 @@ export async function flushOfflineQueue(): Promise<number> {
   return synced;
 }
 
-export async function clearOfflineQueue(): Promise<void> {
+export function clearOfflineQueue(): Promise<void> {
+  return withQueueLock(clearOfflineQueueUnlocked);
+}
+
+async function clearOfflineQueueUnlocked(): Promise<void> {
   memoryCache = [];
   notify([]);
   try {

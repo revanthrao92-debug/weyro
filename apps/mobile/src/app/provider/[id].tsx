@@ -2,12 +2,11 @@ import {
   View,
   Text,
   KeyboardAvoidingView,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePublicProvider, useProviderReviews } from '@/hooks/useProfile';
 import {
   Button,
@@ -19,14 +18,18 @@ import {
   EmptyState,
   Skeleton,
   BackButton,
+  ErrorState,
 } from '@/components/ui';
 import { palette, spacing, radii, typography } from '@/theme';
+import { isNotFound } from '@/services/api-client';
+import { notice } from '@/lib/confirm';
 
 type ProviderParams = { id: string };
 
 export default function ProviderProfilePublicScreen() {
   const { id } = useLocalSearchParams<ProviderParams>();
-  const { data: provider, isLoading } = usePublicProvider(id || '');
+  const router = useRouter();
+  const { data: provider, isLoading, isError, error, refetch } = usePublicProvider(id || '');
   const { data: reviewsData } = useProviderReviews(id || '');
 
   const reviews = reviewsData?.items ?? [];
@@ -48,13 +51,17 @@ export default function ProviderProfilePublicScreen() {
     return (
       <ScreenContainer chrome="dark" safeBottom>
         <AppHeader left={<BackButton />} title="Provider" />
-        <EmptyState title="Provider not found" message="This provider may have been removed." />
+        {isError && !isNotFound(error) ? (
+          <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
+        ) : (
+          <EmptyState title="Provider not found" message="This provider may have been removed." />
+        )}
       </ScreenContainer>
     );
   }
 
   const handleStartChat = () => {
-    Alert.alert(
+    notice(
       'Start Chat',
       'Chat functionality will connect you with this provider.'
     );
@@ -110,6 +117,15 @@ export default function ProviderProfilePublicScreen() {
                     <Text style={styles.reviewCustomer}>{r.customerName}</Text>
                     <Text style={styles.reviewRating}>★ {r.rating}</Text>
                     <Text style={styles.reviewComment}>{r.comment || ''}</Text>
+                    <Text
+                      style={styles.reviewReport}
+                      onPress={() => router.push({ pathname: '/report', params: { targetType: 'REVIEW', targetId: r.id } })}
+                      accessibilityRole="link"
+                      accessibilityLabel="Report this review"
+                      suppressHighlighting
+                    >
+                      Report
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -160,18 +176,14 @@ const styles = StyleSheet.create({
   statValue: { ...typography.heading, color: palette.textPrimary },
   statLabel: { ...typography.label, color: palette.textSecondary, marginTop: spacing.xs },
   card: {
-    backgroundColor: palette.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
     marginBottom: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   sectionTitle: {
     ...typography.label,
     color: palette.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
     marginBottom: spacing.sm,
   },
   description: { ...typography.body, color: palette.textSecondary, lineHeight: 22 },
@@ -187,4 +199,5 @@ const styles = StyleSheet.create({
   reviewCustomer: { ...typography.bodyMedium, color: palette.textPrimary, marginBottom: spacing.xs },
   reviewRating: { ...typography.captionMedium, color: palette.textPrimary, marginBottom: spacing.xs },
   reviewComment: { ...typography.body, color: palette.textSecondary },
+  reviewReport: { ...typography.caption, color: palette.textMuted, alignSelf: 'flex-start', paddingVertical: 4 },
 });

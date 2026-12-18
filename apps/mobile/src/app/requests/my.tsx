@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useMyRequests, type ServiceRequest } from '@/hooks/useRequests';
+import { type ServiceRequest } from '@/hooks/useRequests';
+import { usePagedList } from '@/hooks/usePagedList';
 import {
+  BackButton,
   ScreenContainer,
   PressableScale,
   Chip,
@@ -10,6 +12,7 @@ import {
   EmptyState,
   Skeleton,
   Button,
+  ErrorState,
 } from '@/components/ui';
 import {
   StatusTone,
@@ -17,9 +20,9 @@ import {
   spacing,
   typography,
   displayFamily,
-  fontFamilyMono,
 } from '@/theme';
-import { formatDate, labelize } from '@/utils/format';
+import { formatDate, labelize, plural } from '@/utils/format';
+import { useRefreshControl } from '@/hooks/useRefreshControl';
 
 const FILTERS = ['OPEN', 'QUOTES_RECEIVED', 'ACCEPTED', 'CANCELLED', 'COMPLETED'];
 
@@ -54,7 +57,7 @@ function RequestRow({
     <PressableScale
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}, ${labelize(item.status)}, ${quotes} quotes`}
+      accessibilityLabel={`${item.title}, ${labelize(item.status)}, ${plural(quotes, 'quote')}`}
       scaleTo={0.99}
       style={[styles.row, divider && styles.rowDivider]}
     >
@@ -77,9 +80,11 @@ function RequestRow({
 export default function MyRequestsScreen() {
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const router = useRouter();
-  const { data, isLoading } = useMyRequests();
+  // Every request, page by page (the API sends 20 at a time).
+  const { items: all, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } =
+    usePagedList<ServiceRequest>(['myRequests'], '/damage-requests/my');
+  const refreshControl = useRefreshControl(refetch);
 
-  const all = data?.items ?? [];
   const requests = statusFilter
     ? all.filter((r) => r.status === statusFilter)
     : all;
@@ -89,7 +94,12 @@ export default function MyRequestsScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
+      >
+        <BackButton />
         <Text style={styles.eyebrow}>Requests</Text>
         <Text style={styles.title}>Your requests</Text>
         <Text style={styles.summary}>
@@ -110,6 +120,8 @@ export default function MyRequestsScreen() {
               </View>
             ))}
           </View>
+        ) : isError ? (
+          <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
         ) : all.length === 0 ? (
           <View style={styles.empty}>
             <EmptyState
@@ -125,7 +137,11 @@ export default function MyRequestsScreen() {
           </View>
         ) : (
           <>
-            <View style={styles.filterRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+            >
               {FILTERS.map((s) => (
                 <Chip
                   key={s}
@@ -136,7 +152,7 @@ export default function MyRequestsScreen() {
                   }
                 />
               ))}
-            </View>
+            </ScrollView>
 
             {requests.length === 0 ? (
               <View style={styles.empty}>
@@ -164,6 +180,10 @@ export default function MyRequestsScreen() {
                 ))}
               </View>
             )}
+            {/* Filters only look at loaded requests, so older ones stay one tap away. */}
+            {hasMore ? (
+              <Button title="Show older requests" variant="secondary" onPress={loadMore} loading={isLoadingMore} style={styles.more} />
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -172,6 +192,7 @@ export default function MyRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  more: { marginTop: spacing.lg },
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: 104 },
   eyebrow: { ...typography.label, color: palette.textMuted },
   title: {
@@ -183,15 +204,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   summary: {
-    fontFamily: fontFamilyMono,
-    fontSize: 11,
+    fontSize: 12,
     color: palette.textMuted,
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
   },
   filterRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.sm,
     marginBottom: spacing.lg,
   },
@@ -216,8 +235,7 @@ const styles = StyleSheet.create({
   },
   rowText: { flex: 1 },
   rowKicker: {
-    fontFamily: fontFamilyMono,
-    fontSize: 10,
+    fontSize: 12,
     color: palette.textMuted,
   },
   rowTitle: { ...typography.bodyMedium, color: palette.textPrimary, marginTop: 3 },

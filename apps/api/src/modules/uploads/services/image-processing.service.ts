@@ -49,6 +49,31 @@ export function detectImageMime(buffer: Buffer): AllowedImageMime | null {
   return null;
 }
 
+/** Longest side kept after processing: plenty for damage photos, ~16 MB decoded at most. */
+export const MAX_IMAGE_SIDE = 2048;
+/** H7: images decoded at once per API task; the rest wait. Each can need ~200 MB at 50 Mpx. */
+const MAX_PARALLEL_DECODES = 2;
+
+// libvips' operation cache only helps repeated work on the same image; here it just holds memory.
+sharp.cache(false);
+
+let activeDecodes = 0;
+const waiting: Array<() => void> = [];
+async function withDecodeSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (activeDecodes >= MAX_PARALLEL_DECODES) {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  } else {
+    activeDecodes += 1;
+  }
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); // hand the slot straight over
+    else activeDecodes -= 1;
+  }
+}
+
 @Injectable()
 export class ImageProcessingService {
   private readonly logger = new Logger(ImageProcessingService.name);
@@ -81,11 +106,14 @@ export class ImageProcessingService {
       // sharp strips metadata on re-encode by default. Do NOT call
       // withMetadata() here: in sharp 0.35 it keeps EXIF/GPS instead of
       // stripping it.
-      const processed = await sharp(buffer, {
-        limitInputPixels: 50_000_000,
-      })
-        .rotate() // auto-orient from EXIF, then discard the metadata
-        .toBuffer();
+      // 50 Mpx covers phone cameras (12-50 Mpx). Resizing in the same pipeline lets JPEG decode
+      // straight at the smaller size (shrink-on-load), so a big photo never sits in memory at full size.
+      const processed = await withDecodeSlot(() =>
+        sharp(buffer, { limitInputPixels: 50_000_000, sequentialRead: true })
+          .rotate() // auto-orient from EXIF, then discard the metadata
+          .resize({ width: MAX_IMAGE_SIDE, height: MAX_IMAGE_SIDE, fit: 'inside', withoutEnlargement: true })
+          .toBuffer(),
+      );
 
       this.logger.log(
         `EXIF stripped: ${buffer.length} bytes -> ${processed.length} bytes`,

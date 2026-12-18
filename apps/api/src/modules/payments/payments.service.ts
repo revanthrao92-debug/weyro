@@ -23,10 +23,14 @@ import {
   validatePaymentTransition,
 } from '../../common/state-machines/state-machines';
 import { NotificationsService } from '../notifications/notifications.service';
-import { settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
+import { refundCancelledSpareOrder, settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
 import { notifyOrderPaid } from '../spare-parts/spare-part-notifications';
 import { env } from '../../config/env.config';
+import { ensureCaptured } from './ensure-captured';
 
+
+/** Refund rows recorded for partial refunds issued in the Razorpay dashboard. */
+const PARTIAL_DASHBOARD_REFUND = 'gateway_dashboard_partial';
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -57,7 +61,7 @@ export class PaymentsService {
       throw new ForbiddenException('Only the booking customer can initiate payment');
     }
 
-    if (!['CONFIRMED', 'IN_PROGRESS'].includes(booking.status)) {
+    if (!['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(booking.status)) {
       throw new ConflictException(
         'This booking is no longer accepting payment',
       );
@@ -65,15 +69,27 @@ export class PaymentsService {
 
     let payment = booking.payments?.[0];
     if (!payment) {
-      // Create payment record if it does not exist
-      payment = await this.prisma.payment.create({
-        data: {
-          bookingId: booking.id,
-          amount: booking.quotation.totalCost,
-          currency: 'INR',
-          status: 'PENDING',
-          method: 'UPI',
-        },
+      // Two Pay attempts at once (two devices, a retry) must not create two payment rows: the
+      // second would hold a different gateway order, and paying the other one leaves the job stuck.
+      // Locking the booking row makes the second caller wait, then reuse the first one's row.
+      payment = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "bookings" WHERE "id" = ${booking.id} FOR UPDATE`;
+        const existing = await tx.payment.findFirst({
+          where: { bookingId: booking.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        return (
+          existing ??
+          tx.payment.create({
+            data: {
+              bookingId: booking.id,
+              amount: booking.quotation.totalCost,
+              currency: 'INR',
+              status: 'PENDING',
+              method: 'UPI',
+            },
+          })
+        );
       });
     }
 
@@ -156,7 +172,8 @@ export class PaymentsService {
       throw new ForbiddenException('Only the booking customer can verify payment');
     }
 
-    const payment = booking.payments?.[0];
+    const payment =
+      booking.payments?.find((p) => p.gatewayOrderId === dto.orderId) ?? booking.payments?.[0];
     if (!payment) {
       throw new NotFoundException(`Payment record for booking ${dto.bookingId} not found`);
     }
@@ -208,25 +225,12 @@ export class PaymentsService {
           'Gateway payment amount or order does not match this record',
         );
       }
-      // M4: `authorized` is NOT paid. Capture it ourselves for exactly the
-      // amount we expect, and only settle once the gateway reports `captured`.
-      if (remote.status === 'authorized') {
-        try {
-          remote = await this.gateway.capturePayment(
-            dto.paymentId,
-            localMinor,
-            payment.currency,
-          );
-        } catch (err: any) {
-          throw new BadRequestException(
-            `Unable to capture the authorized payment: ${err?.message ?? 'capture failed'}`,
-          );
-        }
-      }
-      if (remote.status !== 'captured') {
-        throw new BadRequestException(
-          `Gateway payment is not captured (status: ${remote.status})`,
-        );
+      // M4: `authorized` is NOT paid. Capture it for exactly the amount we expect,
+      // and only settle once the gateway reports `captured`.
+      try {
+        remote = await ensureCaptured(this.gateway, remote, localMinor, payment.currency);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message ?? 'Gateway payment is not captured');
       }
     }
 
@@ -238,6 +242,11 @@ export class PaymentsService {
         gatewayOrderId: dto.orderId,
       }),
     );
+    if (await this.refundIfBookingCancelled(payment.id)) {
+      throw new ConflictException(
+        'This booking was cancelled before the payment finished, so your money is being refunded.',
+      );
+    }
 
     if (!settleResult.applied) {
       const settledRow = await this.prisma.payment.findUniqueOrThrow({
@@ -392,6 +401,7 @@ export class PaymentsService {
             );
             if (settled.applied) {
               this.logger.log(`Payment ${payment.id} transitioned to CAPTURED via webhook`);
+              await this.refundIfBookingCancelled(payment.id);
             } else {
               this.logger.warn(
                 `Webhook ${eventId}: payment ${payment.id} already transitioned concurrently — skipping capture`,
@@ -406,6 +416,7 @@ export class PaymentsService {
               where: { gatewayOrderId: orderId },
               select: {
                 id: true,
+                ref: true,
                 sparePartId: true,
                 quantity: true,
                 status: true,
@@ -426,7 +437,8 @@ export class PaymentsService {
               );
             }
 
-            if (sparePartOrder && sparePartOrder.status === 'PENDING') {
+            // FAILED too: a later attempt on the same Razorpay order can still capture.
+            if (sparePartOrder && (sparePartOrder.status === 'PENDING' || sparePartOrder.status === 'FAILED')) {
               const settled = await this.prisma.$transaction((tx) =>
                 settleSparePartOrderPayment(
                   tx,
@@ -441,10 +453,14 @@ export class PaymentsService {
               this.logger.log(
                 `Spare part order ${sparePartOrder.id} settled via webhook (${settled.status ?? 'no-op'})`,
               );
+              if (settled.outOfStock) {
+                await this.refundCancelledSpareOrder(sparePartOrder.id, gatewayPaymentId, sparePartOrder.totalAmount, 'sold_out_after_capture');
+              }
 
               if (settled.applied) {
                 notifyOrderPaid(this.notifications, {
                   orderId: sparePartOrder.id,
+                  ref: sparePartOrder.ref,
                   partName: sparePartOrder.sparePart?.name ?? 'your order',
                   totalAmount: Number(sparePartOrder.totalAmount),
                   quantity: sparePartOrder.quantity,
@@ -513,6 +529,47 @@ export class PaymentsService {
     return { status: 'processed', eventId, eventType };
   }
 
+  /** Paise already returned by partial refunds made in the gateway dashboard. */
+  private async partialRefundedPaise(paymentId: string, exceptGatewayRefundId?: string): Promise<number> {
+    const sum = await this.prisma.refund.aggregate({
+      where: {
+        paymentId,
+        reason: PARTIAL_DASHBOARD_REFUND,
+        status: 'PROCESSED',
+        ...(exceptGatewayRefundId ? { NOT: { gatewayRefundId: exceptGatewayRefundId } } : {}),
+      },
+      _sum: { amount: true },
+    });
+    return Math.round(Number(sum._sum.amount ?? 0) * 100);
+  }
+
+  /**
+   * A payment can be captured after its booking was cancelled (the checkout page was still open,
+   * or the webhook arrived late). Refund those, once: only payments that never had a refund
+   * attempt, so a refund that failed stays with support instead of being retried forever.
+   * Called after every settlement and by the reconcile job. Returns how many it refunded.
+   */
+  async refundIfBookingCancelled(paymentId?: string): Promise<number> {
+    const rows = await this.prisma.payment.findMany({
+      where: {
+        ...(paymentId ? { id: paymentId } : {}),
+        status: 'CAPTURED',
+        deletedAt: null,
+        // No refund attempt of ours yet; a partial refund made in the gateway dashboard doesn't
+        // count (the rest is still owed: refundCapturedBookingPayment refunds what is left).
+        refunds: { every: { reason: PARTIAL_DASHBOARD_REFUND } },
+        booking: { status: 'CANCELLED' },
+      },
+      select: { id: true },
+      take: 20,
+    });
+    for (const row of rows) {
+      this.logger.warn(`Payment ${row.id} was captured after its booking was cancelled: refunding`);
+      await this.refundCapturedBookingPayment(row.id, { reason: 'paid_after_cancel' });
+    }
+    return rows.length;
+  }
+
   /**
    * M3: refund a CAPTURED booking payment (e.g. the booking was cancelled
    * after the customer paid). Records a Refund row, asks the gateway to
@@ -529,7 +586,9 @@ export class PaymentsService {
     if (!payment || payment.status !== 'CAPTURED') {
       return { status: 'SKIPPED' };
     }
-    const amountInPaise = Math.round(Number(payment.amount) * 100);
+    // What is left after partial refunds made in the gateway dashboard (usually the whole amount).
+    const amountInPaise = Math.round(Number(payment.amount) * 100) - (await this.partialRefundedPaise(payment.id));
+    if (amountInPaise <= 0) return { status: 'SKIPPED' };
 
     // Claim: only one caller may move CAPTURED -> REFUND_PENDING.
     const refundRow = await this.prisma.$transaction(async (tx) => {
@@ -541,7 +600,7 @@ export class PaymentsService {
       return tx.refund.create({
         data: {
           paymentId: payment.id,
-          amount: payment.amount,
+          amount: amountInPaise / 100,
           currency: payment.currency,
           reason: opts.reason,
         },
@@ -567,16 +626,7 @@ export class PaymentsService {
         where: { id: refundRow.id },
         data: { gatewayRefundId: result.refundId },
       });
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: opts.actorId,
-          actorRole: opts.actorRole,
-          action: 'payment.refund_requested',
-          entityType: 'Payment',
-          entityId: payment.id,
-          newValues: { refundId: result.refundId, amount: Number(payment.amount), reason: opts.reason },
-        },
-      });
+      await this.auditRefundRequested(payment.id, result.refundId, amountInPaise, opts);
       this.logger.log(
         `Refund ${result.refundId} requested for payment ${payment.id} (${opts.reason}); awaiting webhook`,
       );
@@ -589,9 +639,45 @@ export class PaymentsService {
       return { status: 'REFUND_PENDING', refundId: refundRow.id };
     } catch (error) {
       const message = (error as Error).message;
+      // A timeout can come AFTER Razorpay made the refund. Only roll back when Razorpay confirms no
+      // refund exists; otherwise stay REFUND_PENDING for the webhook. Rolling back a refund that
+      // happened would allow a second refund, or paying the provider money already returned.
+      const made =
+        payment.gatewayPaymentId &&
+        (await this.gateway.findRefund?.(payment.gatewayPaymentId, amountInPaise).catch(() => 'unknown' as const));
+      if (made) {
+        if (made !== 'unknown') {
+          await this.prisma.refund.update({ where: { id: refundRow.id }, data: { gatewayRefundId: made.refundId } });
+        }
+        // Lifecycle #28: this path asked for a refund too, so it leaves the same audit row.
+        await this.auditRefundRequested(payment.id, made === 'unknown' ? null : made.refundId, amountInPaise, opts);
+        this.logger.warn(
+          `Refund for payment ${payment.id} errored (${message}) but ${made === 'unknown' ? 'Razorpay could not be checked' : 'Razorpay has it'}; left REFUND_PENDING`,
+        );
+        return { status: 'REFUND_PENDING', refundId: refundRow.id };
+      }
       await this.failRefund(refundRow.id, payment.id, message, opts);
       return { status: 'FAILED', refundId: refundRow.id };
     }
+  }
+
+  /** Audit row for a refund we asked the gateway for: the amount actually refunded (lifecycle #27). */
+  private async auditRefundRequested(
+    paymentId: string,
+    refundId: string | null,
+    amountInPaise: number,
+    opts: { reason: string; actorId?: string; actorRole?: string },
+  ): Promise<void> {
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: opts.actorId,
+        actorRole: opts.actorRole,
+        action: 'payment.refund_requested',
+        entityType: 'Payment',
+        entityId: paymentId,
+        newValues: { refundId, amount: amountInPaise / 100, reason: opts.reason },
+      },
+    });
   }
 
   /** Refund confirmed: Refund PROCESSED, payment REFUND_PENDING -> REFUNDED. */
@@ -650,7 +736,9 @@ export class PaymentsService {
     if (!payment || !['CAPTURED', 'REFUND_PENDING'].includes(payment.status)) return;
 
     const refundMinorUnits = Number(refundEntity?.amount);
-    const capturedMinorUnits = Math.round(Number(payment.amount) * 100);
+    // Compared with what is left after earlier partial dashboard refunds (not this one, on redelivery).
+    const capturedMinorUnits =
+      Math.round(Number(payment.amount) * 100) - (await this.partialRefundedPaise(payment.id, gatewayRefundId));
     if (
       !Number.isFinite(refundMinorUnits) ||
       refundMinorUnits > capturedMinorUnits ||
@@ -662,8 +750,29 @@ export class PaymentsService {
       return;
     }
     if (refundMinorUnits < capturedMinorUnits) {
+      // Record it (once per gateway refund) so releasePayment's refund total sees it and never pays
+      // the provider the full captured amount. The payment itself stays CAPTURED.
+      // Keyed on the gateway refund id (Razorpay always sends one): without it a redelivery could
+      // not be told apart and would count the refund twice.
+      if (!gatewayRefundId) {
+        this.logger.error(`Partial refund ${eventId} for payment ${payment.id} has no refund id — not recorded, check manually`);
+        return;
+      }
+      // Upsert: two overlapping deliveries of the same refund can't both insert (unique gatewayRefundId).
+      await this.prisma.refund.upsert({
+        where: { gatewayRefundId },
+        update: {},
+        create: {
+          paymentId: payment.id,
+          amount: refundMinorUnits / 100,
+          currency: payment.currency,
+          gatewayRefundId,
+          status: 'PROCESSED',
+          reason: PARTIAL_DASHBOARD_REFUND,
+        },
+      });
       this.logger.warn(
-        `Partial refund ${eventId} for payment ${payment.id} (${refundMinorUnits}/${capturedMinorUnits}) — local status left ${payment.status}`,
+        `Partial refund ${eventId} for payment ${payment.id} (${refundMinorUnits}/${capturedMinorUnits}) recorded — local status left ${payment.status}`,
       );
       return;
     }
@@ -744,42 +853,9 @@ export class PaymentsService {
     orderId: string,
     gatewayPaymentId: string | undefined,
     amount: unknown,
+    reason = 'cancelled_after_capture',
   ): Promise<void> {
-    if (!gatewayPaymentId) return;
-    const amountInPaise = Math.round(Number(amount) * 100);
-    try {
-      const existing = await this.gateway.findRefund?.(
-        gatewayPaymentId,
-        amountInPaise,
-      );
-      const refund =
-        existing ??
-        (await this.gateway.refundPayment({
-          paymentId: gatewayPaymentId,
-          amountInPaise,
-          notes: { orderId, reason: 'cancelled_after_capture' },
-        }));
-
-      await this.prisma.sparePartOrder.updateMany({
-        where: { id: orderId, status: 'CANCELLED' },
-        data: { status: 'REFUNDED' },
-      });
-      await this.prisma.auditLog.create({
-        data: {
-          action: 'payment.auto_refund',
-          entityType: 'SparePartOrder',
-          entityId: orderId,
-          newValues: { refundId: refund.refundId, reason: 'cancelled_after_capture' },
-        },
-      });
-      this.logger.warn(
-        `Auto-refunded cancelled order ${orderId} after late capture (${refund.refundId})`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Auto-refund failed for cancelled order ${orderId}: ${(error as Error).message}`,
-      );
-    }
+    await refundCancelledSpareOrder(this.prisma, this.gateway, { orderId, gatewayPaymentId, amount, reason });
   }
 
   async releasePayment(
@@ -825,6 +901,38 @@ export class PaymentsService {
         status: 'ALREADY_RELEASED',
         payment,
       };
+    }
+
+    // P0: a refund issued on the gateway (including a partial refund from the
+    // Razorpay dashboard) is not visible in `payment.amount`. Releasing the full
+    // captured amount would pay the provider money we no longer hold.
+    const refunds = await this.prisma.refund.aggregate({
+      where: {
+        paymentId: payment.id,
+        status: { in: ['PENDING', 'PROCESSED'] },
+      },
+      _sum: { amount: true },
+    });
+    const refunded = Number(refunds._sum.amount ?? 0);
+    if (refunded > 0) {
+      const capturable = Number(payment.amount);
+      const releasable = Math.max(0, capturable - refunded);
+      this.logger.warn(
+        `Refusing release of payment ${payment.id}: ₹${refunded} of ₹${capturable} was refunded`,
+      );
+      throw new ConflictException(
+        `This payment has ₹${refunded} refunded; only ₹${releasable} may be released. ` +
+          'Release the remaining net amount through the gateway/manual payout and record that reference, or cancel the refund first.',
+      );
+    }
+
+    // M10: one bank transfer can't settle two jobs.
+    const reused = await this.prisma.payment.findFirst({
+      where: { payoutReference: dto.payoutReference, NOT: { id: payment.id } },
+      select: { id: true },
+    });
+    if (reused) {
+      throw new ConflictException('This payout reference is already recorded for another payment');
     }
 
     const updatedPayment = await this.prisma.$transaction(async (tx) => {
@@ -875,8 +983,8 @@ export class PaymentsService {
         this.notifications
           .sendPushNotification({
             userId: booking.provider.userId,
-            title: 'Escrow Payout Released 💰',
-            body: `Payment of ₹${Number(updatedPayment.amount).toLocaleString('en-IN')} for booking #${booking.id.slice(0, 8)} has been released to your account.`,
+            title: 'Payment released',
+            body: `₹${Number(updatedPayment.amount).toLocaleString('en-IN')} for a completed job has been released to your account.`,
             data: {
               type: 'PAYMENT_RELEASED',
               bookingId: booking.id,

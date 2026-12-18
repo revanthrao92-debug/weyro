@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import { LOCATION_PURPOSE, requestBackgroundLocation, requestForegroundLocation } from '@/lib/location-disclosure';
 import * as SecureStore from 'expo-secure-store';
 import * as TaskManager from 'expo-task-manager';
 import { ApiError, apiClient } from './api-client';
@@ -106,9 +107,9 @@ export type LocationPermissionResult = 'background' | 'foreground-only' | 'denie
  * while the app is open.
  */
 export async function requestJobLocationPermissions(): Promise<LocationPermissionResult> {
-  const foreground = await Location.requestForegroundPermissionsAsync();
+  const foreground = await requestForegroundLocation(LOCATION_PURPOSE.jobTracking);
   if (!foreground.granted) return 'denied';
-  const background = await Location.requestBackgroundPermissionsAsync();
+  const background = await requestBackgroundLocation();
   return background.granted ? 'background' : 'foreground-only';
 }
 

@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NestInterceptor,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   from,
@@ -127,13 +128,12 @@ export class IdempotencyInterceptor implements NestInterceptor {
         ).pipe(map(() => result));
       }),
       catchError((err: any) => {
-        // Mark the key as FAILED, then propagate the original error.
+        // A failed attempt RELEASES the key, so a retry with the same key runs again. Keeping it
+        // as FAILED made every retry 409 for 24 h, and the offline queue then gave up on it.
+        // Only successful results are remembered and replayed.
         return from(
           this.prisma.idempotencyKey
-            .update({
-              where: { key_scope: { key, scope } },
-              data: { status: 'FAILED' },
-            })
+            .deleteMany({ where: { key, scope, status: 'PENDING' } })
             .catch(() => undefined),
         ).pipe(mergeMap(() => throwError(() => err)));
       }),
@@ -221,11 +221,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
               response.status(record.responseStatus);
               subscriber.next(record.responseBody);
               subscriber.complete();
-            } else if (record && record.status === 'FAILED') {
+            } else if (!record || record.status === 'FAILED') {
+              // The earlier attempt failed and released the key (or is an old FAILED row): tell the
+              // client to retry, which claims the key afresh. 503 is retried; a 409 would strand it.
+              if (record) {
+                void this.prisma.idempotencyKey.deleteMany({ where: { id: record.id } }).catch(() => {});
+              }
               subscriber.error(
-                new ConflictException(
-                  'Previous request with this idempotency key failed',
-                ),
+                new ServiceUnavailableException('The earlier attempt did not finish; please retry'),
               );
             } else if (attempts >= maxAttempts) {
               subscriber.error(

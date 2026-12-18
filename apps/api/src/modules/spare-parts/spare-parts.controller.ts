@@ -19,6 +19,7 @@ import {
   VerifySparePartOrderDto,
 } from './dto/spare-parts.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Viewer } from '../../common/decorators/viewer.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -44,8 +45,10 @@ export class SparePartsController {
   async findAll(
     @Query(new ZodValidationPipe(sparePartsQuerySchema))
     query: SparePartsQuery,
+    @Viewer() viewer?: AuthUserPayload,
   ) {
     return this.service.findAll({
+      viewerUserId: viewer?.sub,
       search: query.search,
       make: query.make,
       model: query.model,
@@ -71,6 +74,16 @@ export class SparePartsController {
     );
   }
 
+  /** One of the dealer's own parts for editing: real stock, and hidden listings too. */
+  @Get('mine/:id')
+  @Roles('PROVIDER', 'BOTH', 'ADMIN')
+  async findMineOne(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+  ) {
+    return this.service.findMineOne(user.providerProfileId, user.role, id);
+  }
+
   @Get('orders/my')
   @Roles('CUSTOMER', 'BOTH', 'ADMIN')
   async findMyOrders(@CurrentUser() user: AuthUserPayload) {
@@ -93,20 +106,7 @@ export class SparePartsController {
     return this.service.findDealerOrders(user.providerProfileId || user.sub, {
       status: query.status,
       fulfillmentStatus: query.fulfillmentStatus,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
-  }
-
-  @Get('orders/admin/all')
-  @Roles('ADMIN')
-  async findAdminOrders(
-    @Query(new ZodValidationPipe(sparePartOrderQuerySchema))
-    query: SparePartOrderQuery,
-  ) {
-    return this.service.findAdminOrders({
-      status: query.status,
-      fulfillmentStatus: query.fulfillmentStatus,
+      needsAction: query.needsAction,
       cursor: query.cursor,
       limit: query.limit,
     });
@@ -137,12 +137,13 @@ export class SparePartsController {
   }
 
   @Get(':id')
-  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
-    return this.service.findOne(id);
+  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string, @Viewer() viewer?: AuthUserPayload) {
+    return this.service.findOne(id, viewer?.sub);
   }
 
   @Post()
-  @Roles('PROVIDER', 'ADMIN')
+  // BOTH too, like edit and delete: a verified dealer who also buys parts must be able to list.
+  @Roles('PROVIDER', 'BOTH', 'ADMIN')
   @UseGuards(VerifiedProviderGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async create(

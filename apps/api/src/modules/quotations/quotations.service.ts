@@ -1,4 +1,7 @@
+import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
+import { assertSameWorld } from '../../common/safety/demo';
 import { serializeBooking } from './booking-serializer';
+import { HIDDEN_WHILE_SUSPENDED, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -8,6 +11,7 @@ import { AcceptQuotationDto } from './dto/accept-quotation.dto';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { validateQuotationTransition, validateServiceRequestTransition } from '../../common/state-machines/state-machines';
 import { NotificationsService } from '../notifications/notifications.service';
+import { quoteTiming, quotesCloseAt } from './quote-time';
 import { estimateTowingFare, PROVIDER_TYPE_CATEGORIES, TOWING_TARIFF } from '@weyro/api-contracts';
 import {
   buildCursorWhere,
@@ -46,13 +50,18 @@ export class QuotationsService {
       );
     }
 
-    if (request.expiresAt < new Date()) {
-      throw new BadRequestException('Cannot submit quotation: request has expired');
+    if (quotesCloseAt(request) < new Date()) {
+      throw new BadRequestException('Cannot submit quotation: this request has stopped taking quotes');
     }
+    const timing =
+      dto.startsAt !== undefined && dto.durationHours !== undefined
+        ? quoteTiming(dto.startsAt, dto.durationHours)
+        : null;
 
     const providerProfile = await this.prisma.providerProfile.findUnique({
       where: { id: providerId },
       select: {
+        userId: true,
         providerType: true,
         towingVehicleTypes: true,
         maxVehicleWeightKg: true,
@@ -60,6 +69,28 @@ export class QuotationsService {
         towingPerKmFee: true,
       },
     });
+
+    // A BOTH account must not bid on its own request: it could accept its own
+    // quote and, later, review its own work (rating/badge inflation).
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      providerProfile.userId === request.customer.userId
+    ) {
+      throw new ForbiddenException('You cannot quote on your own request');
+    }
+    // Apple 1.2: a customer who blocked this business (or was blocked by it) gets no quotes from it.
+    if (
+      providerProfile?.userId &&
+      request.customer?.userId &&
+      (await isBlockedEitherWay(this.prisma, providerProfile.userId, request.customer.userId))
+    ) {
+      throw new ForbiddenException(BLOCKED_MESSAGE);
+    }
+    // Audit #21: demo businesses quote only demo customers, real ones only real customers.
+    if (providerProfile && request.customer?.userId) {
+      await assertSameWorld(this.prisma, providerProfile.userId, request.customer.userId, 'This request');
+    }
 
     // Enforce category / equipment / capacity matching before quoting.
     if (providerProfile) {
@@ -135,7 +166,7 @@ export class QuotationsService {
       .$transaction(async (tx) => {
         const current = await tx.serviceRequest.findUnique({
           where: { id: requestId },
-          select: { status: true, expiresAt: true },
+          select: { status: true, expiresAt: true, quotesUntil: true },
         });
 
         if (!current) {
@@ -150,31 +181,36 @@ export class QuotationsService {
           );
         }
 
-        if (current.expiresAt < new Date()) {
+        if (quotesCloseAt(current) < new Date()) {
           throw new BadRequestException(
-            'Cannot submit quotation: request has expired',
+            'Cannot submit quotation: this request has stopped taking quotes',
           );
         }
 
-        const created = await tx.quotation.create({
-          data: {
-            requestId,
-            providerId,
-            partsCost: parts,
-            labourCost: labour,
-            shippingCost: shipping,
-            totalCost,
-            partCondition: (dto.partCondition as any) || 'OEM',
-            warrantyDays: dto.warrantyDays || 30,
-            etaDescription: dto.etaDescription,
-            deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
-            notes: dto.notes,
-            status: 'PENDING',
-          },
-          include: {
-            provider: true,
-          },
+        // One quote per provider per request (unique index). A provider who WITHDREW may quote again
+        // while the request is taking quotes: their old row is reopened with the new terms.
+        const previous = await tx.quotation.findUnique({
+          where: { requestId_providerId: { requestId, providerId } },
+          select: { id: true, status: true },
         });
+        const terms = {
+          partsCost: parts,
+          labourCost: labour,
+          shippingCost: shipping,
+          totalCost,
+          partCondition: (dto.partCondition as any) || 'OEM',
+          warrantyDays: dto.warrantyDays || 30,
+          etaDescription: timing?.etaDescription ?? dto.etaDescription ?? '',
+          startsAt: timing?.startsAt ?? null,
+          durationHours: timing?.durationHours ?? null,
+          deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
+          notes: dto.notes ?? null,
+          status: 'PENDING' as const,
+        };
+        const created =
+          previous?.status === 'WITHDRAWN'
+            ? await tx.quotation.update({ where: { id: previous.id }, data: terms, include: { provider: true } })
+            : await tx.quotation.create({ data: { requestId, providerId, ...terms }, include: { provider: true } });
 
         if (current.status === 'OPEN') {
           await tx.serviceRequest.updateMany({
@@ -205,8 +241,8 @@ export class QuotationsService {
       this.notifications
         .sendPushNotification({
           userId: request.customer.userId,
-          title: 'New Quote Received',
-          body: `${providerLabel} submitted a quotation of ₹${totalCost} for "${request.title}".`,
+          title: 'New quote received',
+          body: `${providerLabel} sent a quote of ₹${Number(totalCost).toLocaleString('en-IN')} for "${request.title}".`,
           data: { requestId, quotationId: quote.id, type: 'new_quote' },
         })
         .catch(() => {});
@@ -412,7 +448,10 @@ export class QuotationsService {
           customerId: quote.request.customerId,
           providerId: quote.providerId,
           status: 'CONFIRMED',
-          scheduledAt: dto.scheduledDate ? new Date(dto.scheduledDate) : new Date(),
+          // The booking starts when the quote promised, not when it was accepted.
+          scheduledAt: dto.scheduledDate
+            ? new Date(dto.scheduledDate)
+            : (quote.startsAt ?? new Date()),
           completionNotes: dto.notes || dto.deliveryAddress,
         },
         include: {
@@ -422,6 +461,24 @@ export class QuotationsService {
           provider: true,
           customer: true,
         },
+      });
+
+      // Open the customer <-> provider chat for this job. The app has no
+      // "start chat" button; its Messages screen says chats open on accept.
+      await tx.thread.upsert({
+        where: {
+          customerId_providerId_requestId: {
+            customerId: quote.request.customerId,
+            providerId: quote.providerId,
+            requestId: quote.requestId,
+          },
+        },
+        create: {
+          customerId: quote.request.customerId,
+          providerId: quote.providerId,
+          requestId: quote.requestId,
+        },
+        update: {},
       });
 
       // Create initial Payment record in PENDING
@@ -448,8 +505,8 @@ export class QuotationsService {
         this.notifications
           .sendPushNotification({
             userId: providerUser.userId,
-            title: 'Quotation Accepted!',
-            body: `Your quotation for "${quote.request.title}" was accepted. Booking #${result.id.slice(0, 8)} confirmed.`,
+            title: 'Quote accepted',
+            body: `Your quote for "${quote.request.title}" was accepted. Open it to get started.`,
             data: {
               type: 'QUOTATION_ACCEPTED',
               bookingId: result.id,
@@ -489,6 +546,7 @@ export class QuotationsService {
       include: {
         request: {
           select: {
+            ref: true,
             id: true,
             title: true,
             description: true,
@@ -517,17 +575,22 @@ export class QuotationsService {
       },
     });
 
+    // H2: a suspended business keeps its quote list (status, money) but no customer details.
+    const suspended = await isProviderSuspended(this.prisma, user.providerProfileId);
     const masked = items.map((item) => ({
       ...item,
+      ...(suspended && item.booking?.completionNotes ? { booking: { ...item.booking, completionNotes: HIDDEN_WHILE_SUSPENDED } } : {}),
       request: item.request
         ? {
             ...item.request,
             // C4: saved vehicle or the request's free-form make/model/year.
             vehicle: resolveRequestVehicle(item.request),
-            address:
-              item.status === 'ACCEPTED'
+            address: suspended
+              ? HIDDEN_WHILE_SUSPENDED
+              : item.status === 'ACCEPTED'
                 ? item.request.address
                 : this.maskAddress(item.request.address),
+            ...(suspended ? { description: HIDDEN_WHILE_SUSPENDED, media: [] } : {}),
           }
         : item.request,
     }));
@@ -592,6 +655,14 @@ export class QuotationsService {
       );
     }
 
+    if (quotesCloseAt(quote.request) < new Date()) {
+      throw new BadRequestException('Cannot edit quotation: this request has stopped taking quotes');
+    }
+    const timing =
+      dto.startsAt !== undefined && dto.durationHours !== undefined
+        ? quoteTiming(dto.startsAt, dto.durationHours)
+        : null;
+
     let parts = Number(dto.partsCost ?? quote.partsCost);
     let labour = Number(dto.labourCost ?? quote.labourCost);
     let shipping = Number(dto.shippingCost ?? quote.shippingCost ?? 0);
@@ -622,8 +693,11 @@ export class QuotationsService {
       shipping = 0;
     }
 
-    return this.prisma.quotation.update({
-      where: { id },
+    // Compare-and-set: only a quote that is STILL pending may change. Checking first and then
+    // updating unconditionally let an edit racing an accept rewrite the price after the booking
+    // and payment amount were fixed.
+    const saved = await this.prisma.quotation.updateMany({
+      where: { id, status: 'PENDING' },
       data: {
         ...(dto.partsCost !== undefined ? { partsCost: parts } : {}),
         ...(dto.labourCost !== undefined ? { labourCost: labour } : {}),
@@ -637,15 +711,21 @@ export class QuotationsService {
         ...(dto.warrantyDays !== undefined
           ? { warrantyDays: dto.warrantyDays }
           : {}),
-        ...(dto.etaDescription !== undefined
-          ? { etaDescription: dto.etaDescription }
-          : {}),
+        ...(timing
+          ? timing
+          : dto.etaDescription !== undefined
+            ? { etaDescription: dto.etaDescription }
+            : {}),
         ...(dto.deliveryMethod !== undefined
           ? { deliveryMethod: dto.deliveryMethod }
           : {}),
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
       },
     });
+    if (saved.count === 0) {
+      throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be edited. Refresh to see it.');
+    }
+    return this.prisma.quotation.findUniqueOrThrow({ where: { id } });
   }
 
   async withdrawQuotation(id: string, user: AuthUserPayload) {
@@ -665,10 +745,16 @@ export class QuotationsService {
 
     validateQuotationTransition(quote.status, 'WITHDRAWN', user.role);
 
-    return this.prisma.quotation.update({
-      where: { id },
+    // Compare-and-set on the status we read: a withdraw racing an accept must
+    // not overwrite the winning quote (the same guard the edit path uses).
+    const claimed = await this.prisma.quotation.updateMany({
+      where: { id, status: quote.status },
       data: { status: 'WITHDRAWN' },
     });
+    if (claimed.count === 0) {
+      throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be withdrawn. Refresh to see it.');
+    }
+    return this.prisma.quotation.findUniqueOrThrow({ where: { id } });
   }
 
   private maskAddress(address: string): string {

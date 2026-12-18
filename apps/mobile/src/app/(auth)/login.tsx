@@ -20,18 +20,21 @@ import {
   Package,
   Wrench,
   Ellipsis,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   palette,
+  radii,
   spacing,
   typography,
   displayFamily,
-  fontFamilyMono,
 } from '@/theme';
 import { PressableScale } from '@/components/ui';
 import { type EntryRole } from '@/auth/entryRole';
+import { ApiError } from '@/services/api-client';
 
 /**
  * Login — full-bleed automotive artwork with a rigid work-order form sheet.
@@ -57,6 +60,9 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorNote, setErrorNote] = useState<string | null>(null);
+  // Admin accounts: the server asks for an authenticator code (and, the first time, sets it up).
+  const [totp, setTotp] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -67,19 +73,28 @@ export default function LoginScreen() {
   }, []);
 
   const canSubmit =
-    emailOrPhone.trim().length > 0 && password.length > 0 && !loading;
+    emailOrPhone.trim().length > 0 &&
+    password.length > 0 &&
+    (!totp || /^\d{6}$/.test(totpCode)) &&
+    !loading;
 
   async function handleLogin() {
     if (!canSubmit) return;
     setLoading(true);
     setErrorNote(null);
     try {
-      await login(emailOrPhone.trim(), password, role);
+      await login(emailOrPhone.trim(), password, role, totp ? totpCode : undefined);
       if (mounted.current) {
         router.replace('/(app)');
       }
     } catch (err: any) {
       if (mounted.current) {
+        const code = err instanceof ApiError ? err.body?.code : undefined;
+        // TOTP_NOT_PROVISIONED has no code to type: only the message is shown.
+        if (code === 'TOTP_REQUIRED' || code === 'TOTP_INVALID') {
+          setTotp(true);
+          setTotpCode('');
+        }
         setErrorNote(err?.message || 'Invalid email/phone or password');
       }
     } finally {
@@ -91,6 +106,8 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Always over a dark photo: light status-bar icons in both themes */}
+      <StatusBar style="light" />
       <Image
         source={{ uri: HERO_CAR }}
         style={StyleSheet.absoluteFill}
@@ -122,7 +139,6 @@ export default function LoginScreen() {
           <View style={styles.form}>
             <View style={styles.formHead}>
               <Text style={styles.formTitle}>Log in</Text>
-              <Text style={styles.formMeta}>Member access</Text>
             </View>
 
             <View style={styles.roleSection}>
@@ -145,7 +161,7 @@ export default function LoginScreen() {
                     >
                       <Icon
                         size={15}
-                        color={selected ? palette.accent : palette.textMuted}
+                        color={selected ? ON_PHOTO_ACCENT : palette.textMuted}
                         strokeWidth={1.8}
                       />
                       <Text
@@ -234,6 +250,32 @@ export default function LoginScreen() {
               </View>
             </View>
 
+            {totp ? (
+              <View style={styles.field}>
+                <Text style={styles.label}>Authenticator code</Text>
+                <View style={styles.inputShell}>
+                  <ShieldCheck size={16} color={palette.textMuted} strokeWidth={1.8} />
+                  <TextInput
+                    accessibilityLabel="Authenticator code"
+                    style={styles.input}
+                    placeholder="6-digit code"
+                    placeholderTextColor={palette.textMuted}
+                    value={totpCode}
+                    onChangeText={(value) => {
+                      setTotpCode(value.replace(/\D/g, '').slice(0, 6));
+                      setErrorNote(null);
+                    }}
+                    keyboardType="number-pad"
+                    textContentType="oneTimeCode"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    returnKeyType="go"
+                    onSubmitEditing={() => void handleLogin()}
+                  />
+                </View>
+              </View>
+            ) : null}
+
             <View style={styles.forgotRow}>
               <Pressable
                 accessibilityRole="link"
@@ -267,7 +309,7 @@ export default function LoginScreen() {
               </Text>
               <ArrowRight
                 size={18}
-                color={palette.canvas}
+                color={palette.onPrimaryButton}
                 strokeWidth={2}
               />
             </PressableScale>
@@ -277,7 +319,7 @@ export default function LoginScreen() {
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel="Create account"
-                onPress={() => router.push('/(auth)/register')}
+                onPress={() => router.push({ pathname: '/(auth)/register', params: { roleKey: role } })}
                 hitSlop={8}
               >
                 <Text style={styles.link}>Create account</Text>
@@ -289,6 +331,11 @@ export default function LoginScreen() {
     </View>
   );
 }
+
+// The whole form sits on the dark photo shade, so its text uses on-photo colours in the light theme:
+// brand orange reads well on the dark shade (~6:1) where the page's deeper orange would not.
+const ON_PHOTO_ACCENT = '#FF5A1F';
+const ON_PHOTO_DANGER = '#FF8A80';
 
 const styles = StyleSheet.create({
   container: {
@@ -320,31 +367,29 @@ const styles = StyleSheet.create({
   },
   wordmark: {
     fontFamily: displayFamily,
-    color: palette.textPrimary,
+    color: palette.onPhoto,
     fontSize: 24,
     marginBottom: spacing.xl,
   },
   headline: {
     fontFamily: displayFamily,
-    color: palette.textPrimary,
+    color: palette.onPhoto,
     fontSize: 30,
     lineHeight: 36,
     letterSpacing: -0.4,
   },
-  headlineAccent: { color: palette.accent },
+  headlineAccent: { color: palette.sos },
   subline: {
     ...typography.caption,
-    color: palette.textSecondary,
+    color: palette.onPhotoMuted,
     marginTop: spacing.sm,
     maxWidth: 300,
   },
   form: {
     marginTop: spacing.xl,
-    padding: spacing.lg,
-    borderRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.borderStrong,
-    backgroundColor: palette.surface,
+    paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   formHead: {
     flexDirection: 'row',
@@ -357,18 +402,12 @@ const styles = StyleSheet.create({
   formTitle: {
     fontFamily: displayFamily,
     fontSize: 18,
-    color: palette.textPrimary,
-  },
-  formMeta: {
-    fontFamily: fontFamilyMono,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    color: palette.textMuted,
+    color: palette.onPhoto,
   },
   field: { marginTop: spacing.md },
   label: {
     ...typography.label,
-    color: palette.textSecondary,
+    color: palette.onPhotoMuted,
     marginBottom: 6,
   },
   roleSection: { marginTop: spacing.md },
@@ -382,14 +421,15 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 6,
     height: 48,
-    borderRadius: 4,
+    borderRadius: radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
   },
+  // Solid so the photo can't show through; bright orange reads on the dark shade.
   roleTabSelected: {
-    borderColor: palette.accent,
-    backgroundColor: palette.accentSoftBg,
+    borderColor: ON_PHOTO_ACCENT,
+    backgroundColor: 'rgba(17, 19, 21, 0.92)',
   },
   roleText: {
     ...typography.label,
@@ -397,14 +437,14 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
   },
-  roleTextSelected: { color: palette.accent },
+  roleTextSelected: { color: ON_PHOTO_ACCENT, fontWeight: '700' },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     height: 52,
     paddingHorizontal: spacing.md,
-    borderRadius: 4,
+    borderRadius: radii.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
     backgroundColor: palette.surfaceAlt,
@@ -426,10 +466,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     marginBottom: spacing.md,
   },
-  link: { ...typography.captionMedium, color: palette.accent },
+  link: { ...typography.captionMedium, color: ON_PHOTO_ACCENT },
   errorNote: {
     ...typography.caption,
-    color: palette.danger,
+    color: ON_PHOTO_DANGER,
     marginBottom: spacing.md,
   },
   loginBtn: {
@@ -438,16 +478,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     height: 48,
-    borderRadius: 4,
-    backgroundColor: palette.textPrimary,
+    borderRadius: radii.md,
+    backgroundColor: palette.primaryButton,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.textPrimary,
+    borderColor: palette.primaryButton,
     marginTop: spacing.xs,
   },
   loginBtnDisabled: { opacity: 0.45 },
   loginText: {
     ...typography.bodyMedium,
-    color: palette.canvas,
+    color: palette.onPrimaryButton,
   },
   footerRow: {
     flexDirection: 'row',
@@ -459,5 +499,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.border,
   },
-  footerText: { ...typography.caption, color: palette.textMuted },
+  footerText: { ...typography.caption, color: palette.onPhotoMuted },
 });

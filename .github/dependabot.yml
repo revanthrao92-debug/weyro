@@ -17,6 +17,15 @@ updates:
         patterns:
           - 'prisma'
           - '@prisma/*'
+    # Major upgrades of these are planned projects after the store launch (Prisma 7 needs driver
+    # adapters and ESM; NestJS 12 is ESM-only and breaks the Jest setup). Minor and patch fixes still come.
+    ignore:
+      - dependency-name: 'prisma'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@prisma/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@nestjs/*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /

@@ -1,6 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { ConflictException } from '@nestjs/common';
-import { lastValueFrom, of } from 'rxjs';
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { lastValueFrom, of, throwError } from 'rxjs';
 import { IdempotencyInterceptor } from './idempotency.interceptor';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
@@ -37,6 +37,39 @@ describe('IdempotencyInterceptor', () => {
       },
     };
     interceptor = new IdempotencyInterceptor(prisma);
+  });
+
+  it('BUG-14: a failed attempt releases its key instead of locking it as FAILED', async () => {
+    prisma.idempotencyKey.create.mockResolvedValue({ id: 'idem-1' });
+    await expect(
+      lastValueFrom(
+        interceptor.intercept(context('/damage-requests', 'POST', { t: 1 }, 'user-a'), {
+          handle: () => throwError(() => new Error('db blip')),
+        } as any),
+      ),
+    ).rejects.toThrow('db blip');
+    expect(prisma.idempotencyKey.deleteMany).toHaveBeenCalledWith({
+      where: { key: 'same-key', scope: expect.any(String), status: 'PENDING' },
+    });
+    expect(prisma.idempotencyKey.update).not.toHaveBeenCalled();
+  });
+
+  it('BUG-14: a duplicate that finds the key released (or an old FAILED row) gets a retryable 503, not a 409', async () => {
+    prisma.idempotencyKey.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }),
+    );
+    prisma.idempotencyKey.findUnique.mockResolvedValue({
+      id: 'idem-old',
+      status: 'FAILED',
+      expiresAt: new Date(Date.now() + 60_000),
+      requestHash: null,
+    });
+    await expect(
+      lastValueFrom(
+        interceptor.intercept(context('/damage-requests', 'POST', { t: 1 }, 'user-a'), { handle: () => of({}) } as any),
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.idempotencyKey.deleteMany).toHaveBeenCalledWith({ where: { id: 'idem-old' } });
   });
 
   it('scopes a key to principal, method and endpoint', async () => {

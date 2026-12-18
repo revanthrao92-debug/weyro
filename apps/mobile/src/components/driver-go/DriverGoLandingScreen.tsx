@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -17,7 +18,6 @@ import {
 } from '@/components/ui';
 import {
   displayFamily,
-  fontFamilyMono,
   palette,
   radii,
   spacing,
@@ -80,7 +80,7 @@ export function DriverGoLandingScreen() {
           />
         </View>
 
-        <SectionHead index="01" title="How it works" />
+        <SectionHead title="How it works" />
         <Feature
           icon={<CalendarClock size={17} color={palette.textPrimary} strokeWidth={1.7} />}
           title="Pick your time"
@@ -113,7 +113,7 @@ export function DriverGoLandingScreen() {
         <PressableScale
           onPress={() =>
             void Linking.openURL(
-              'mailto:support@weyro.app?subject=Drive%20with%20Weyro',
+              `mailto:${SUPPORT_EMAIL}?subject=Drive%20with%20Weyro`,
             )
           }
           accessibilityRole="link"
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   featureIcon: {
     width: 34,
     height: 34,
-    borderRadius: 8,
+    borderRadius: radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.surfaceAlt,
@@ -200,16 +200,11 @@ const styles = StyleSheet.create({
   pilotNote: {
     marginTop: spacing.lg,
     padding: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
     backgroundColor: palette.surface,
   },
   pilotTitle: {
-    fontFamily: fontFamilyMono,
-    fontSize: 10,
+    fontSize: 12,
     color: palette.accent,
-    letterSpacing: 0.8,
   },
   pilotBody: {
     ...typography.caption,

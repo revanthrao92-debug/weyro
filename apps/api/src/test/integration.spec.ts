@@ -27,6 +27,7 @@ describe('End-to-End Core Integration Suite', () => {
           deleteMany: jest.fn(),
         },
         $transaction: jest.fn((cb) => cb(mockPrisma)),
+        $executeRaw: jest.fn().mockResolvedValue(1), // per-user session lock
       };
 
       mockJwt = {
@@ -79,6 +80,7 @@ describe('End-to-End Core Integration Suite', () => {
           phone: '+919876543210',
           role: 'CUSTOMER',
           isActive: true,
+          phoneVerified: true,
           customerProfile: null,
           providerProfile: null,
         },
@@ -200,7 +202,12 @@ describe('End-to-End Core Integration Suite', () => {
           update: jest.fn().mockResolvedValue({}),
         },
         payment: {
+          // paid-after-cancel refund check: nothing to refund by default
+          findMany: jest.fn().mockResolvedValue([]),
           create: jest.fn().mockResolvedValue({}),
+        },
+        thread: {
+          upsert: jest.fn().mockResolvedValue({}),
         },
         providerProfile: {
           findUnique: jest.fn().mockResolvedValue({
@@ -249,6 +256,8 @@ describe('End-to-End Core Integration Suite', () => {
           findUnique: jest.fn(),
         },
         payment: {
+          // paid-after-cancel refund check: nothing to refund by default
+          findMany: jest.fn().mockResolvedValue([]),
           findFirst: jest.fn(),
           findUnique: jest.fn(),
           // settleBookingPayment reads the claimed row back.

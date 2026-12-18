@@ -10,6 +10,9 @@ import {
   setTokenRefresher,
   setSessionExpiredHandler,
   refreshTokenSingleFlight,
+  ApiError,
+  isNotFound,
+  shouldRetryQuery,
 } from '../src/services/api-client';
 
 // Avoid loading the real token-storage (SecureStore) in unit tests
@@ -83,13 +86,13 @@ describe('H6 — single-flight token refresh', () => {
     expect(c).toBe('new_token');
   });
 
-  it('a failed refresh logs the user out via the session-expired handler exactly once per batch', async () => {
+  it('a refresh the server REJECTS logs the user out via the session-expired handler exactly once per batch', async () => {
     let expiredCalls = 0;
     setSessionExpiredHandler(() => {
       expiredCalls += 1;
     });
     setTokenRefresher(async () => {
-      throw new Error('refresh failed');
+      throw new ApiError(401, 'refresh token revoked');
     });
 
     const [a, b] = await Promise.all([
@@ -100,6 +103,19 @@ describe('H6 — single-flight token refresh', () => {
     expect(a).toBeNull();
     expect(b).toBeNull();
     expect(expiredCalls).toBe(1);
+  });
+
+  it('BUG-19/20: a refresh that fails for lack of network keeps the session (no logout)', async () => {
+    let expiredCalls = 0;
+    setSessionExpiredHandler(() => {
+      expiredCalls += 1;
+    });
+    setTokenRefresher(async () => {
+      throw new ApiError(0, 'Network request failed');
+    });
+
+    expect(await refreshTokenSingleFlight()).toBeNull();
+    expect(expiredCalls).toBe(0);
   });
 
   it('apiClient retries the original request exactly once after a 401+refresh', async () => {
@@ -234,5 +250,22 @@ describe('request timeout (30s AbortController)', () => {
     const error = await pending;
     expect(error.status).toBe(0);
     expect(error.message).not.toMatch(/timed out/i);
+  });
+});
+
+describe('query error handling', () => {
+  it('retries network and server failures, but not client errors', () => {
+    expect(shouldRetryQuery(0, new Error('Network request failed'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(503, 'down'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(429, 'slow down'))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError(404, 'missing'))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError(403, 'forbidden'))).toBe(false);
+    expect(shouldRetryQuery(3, new ApiError(503, 'down'))).toBe(false);
+  });
+
+  it('tells a missing resource apart from a failed request', () => {
+    expect(isNotFound(new ApiError(404, 'missing'))).toBe(true);
+    expect(isNotFound(new ApiError(500, 'boom'))).toBe(false);
+    expect(isNotFound(new Error('Network request failed'))).toBe(false);
   });
 });

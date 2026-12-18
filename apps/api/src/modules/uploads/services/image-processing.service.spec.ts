@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
+import sharp from 'sharp';
 import {
   ImageProcessingService,
+  MAX_IMAGE_SIDE,
   MAX_UPLOAD_FILE_SIZE,
   detectImageMime,
 } from './image-processing.service';
@@ -55,5 +57,45 @@ describe('ImageProcessingService — content validation', () => {
     expect(() => service.validateFileSize(MAX_UPLOAD_FILE_SIZE + 1)).toThrow(
       BadRequestException,
     );
+  });
+
+  // H7: a big photo must come out small, and decoding must not run unbounded in parallel.
+  const jpeg = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+
+  it('shrinks a large photo to MAX_IMAGE_SIDE on its longest side', async () => {
+    const out = await service.stripExif(await jpeg(6000, 4000)); // 24 Mpx, like a new iPhone
+    const meta = await sharp(out).metadata();
+    expect(meta.width).toBe(MAX_IMAGE_SIDE);
+    expect(meta.height).toBe(Math.round((4000 * MAX_IMAGE_SIDE) / 6000));
+  });
+
+  it('keeps a small photo at its own size', async () => {
+    const meta = await sharp(await service.stripExif(await jpeg(800, 600))).metadata();
+    expect([meta.width, meta.height]).toEqual([800, 600]);
+  });
+
+  it('refuses images above 50 megapixels', async () => {
+    await expect(service.stripExif(await jpeg(10000, 6000))).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('decodes at most two images at the same time', async () => {
+    const real = sharp.prototype.toBuffer;
+    let running = 0;
+    let peak = 0;
+    const spy = jest.spyOn(sharp.prototype, 'toBuffer').mockImplementation(async function (this: sharp.Sharp) {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 20));
+      running -= 1;
+      return (real as any).call(this);
+    } as any);
+    const input = await jpeg(100, 100);
+    try {
+      await Promise.all(Array.from({ length: 6 }, () => service.stripExif(input)));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(peak).toBe(2);
   });
 });

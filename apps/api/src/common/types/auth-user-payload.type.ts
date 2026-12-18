@@ -9,4 +9,6 @@ export interface AuthUserPayload {
   customerProfileId?: string;
   providerProfileId?: string;
   verificationStatus?: string;
+  /** Refresh-token family (one login). Lets one login be ended without the user's other devices. */
+  fid?: string;
 }

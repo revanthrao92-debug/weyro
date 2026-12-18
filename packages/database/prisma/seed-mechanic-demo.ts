@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { assertLocalDatabase } from './local-only';
 
 const prisma = new PrismaClient();
 const DEMO_TITLES = [
@@ -17,14 +18,7 @@ const DEMO_TITLES = [
 ];
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    process.env.ALLOW_DEMO_SEED !== 'true'
-  ) {
-    throw new Error(
-      'Refusing to seed demo accounts. Set NODE_ENV to a non-production value and ALLOW_DEMO_SEED=true explicitly.',
-    );
-  }
+  assertLocalDatabase();
 
   const passwordHash = await bcrypt.hash('WeyroDev@2026', 12);
 
@@ -143,9 +137,9 @@ async function main() {
         category: data.category,
         title: data.title,
         description: data.description,
-        address: '12th Main Road, Indiranagar, Bengaluru',
-        latitude: 12.9716,
-        longitude: 77.5946,
+        address: 'Road No. 12, Banjara Hills, Hyderabad, Telangana 500034',
+        latitude: 17.4126,
+        longitude: 78.4357,
         urgency: data.urgency ?? 'NORMAL',
         status: data.status,
         isBroadcast: true,

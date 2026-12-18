@@ -16,6 +16,8 @@ describe('PaymentsService', () => {
         findUnique: jest.fn(),
       },
       payment: {
+        // paid-after-cancel refund check: nothing to refund by default
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
         findUnique: jest.fn(),
@@ -34,6 +36,9 @@ describe('PaymentsService', () => {
         create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'rf-1', ...data })),
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        upsert: jest.fn().mockResolvedValue({}),
+        // No partial dashboard refunds unless a test says so.
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn((callback) => callback(mockPrisma)),
@@ -506,10 +511,29 @@ describe('PaymentsService', () => {
         });
       });
 
-      it('a partial refund leaves the payment status alone', async () => {
+      it('a partial refund leaves the payment status alone but is recorded, so release sees it', async () => {
         mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('CAPTURED'));
         await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 4000 }));
         expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+        // Upsert on the gateway refund id: a redelivery (or two overlapping ones) records it once.
+        expect(mockPrisma.refund.upsert).toHaveBeenCalledWith({
+          where: { gatewayRefundId: 'rfnd_123' },
+          update: {},
+          create: expect.objectContaining({ paymentId: 'pay-1', amount: 40, gatewayRefundId: 'rfnd_123', status: 'PROCESSED' }),
+        });
+      });
+
+      it('after a partial dashboard refund, the rest of the refund confirms the payment as REFUNDED', async () => {
+        mockPrisma.payment.findFirst.mockResolvedValue(paymentRow('REFUND_PENDING'));
+        // ₹40 of ₹100 already returned from the dashboard; our refund of the remaining ₹60 arrives.
+        mockPrisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 40 } });
+        mockPrisma.refund.findFirst.mockResolvedValue({ id: 'rf-ours', paymentId: 'pay-1', status: 'PENDING', gatewayRefundId: null });
+        await service.handleWebhook('{}', 'valid_sig', refundEvent('refund.processed', { amount: 6000, id: 'rfnd_rest' }));
+        expect(mockPrisma.refund.upsert).not.toHaveBeenCalled();
+        expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+          where: { id: 'pay-1', status: 'REFUND_PENDING' },
+          data: { status: 'REFUNDED' },
+        });
       });
 
       it('a refund larger than the payment or in another currency is rejected', async () => {
@@ -559,6 +583,34 @@ describe('PaymentsService', () => {
       });
 
       describe('refundCapturedBookingPayment', () => {
+        it('after a partial dashboard refund, refunds only what is left', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockPrisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 40 } });
+          mockGateway.refundPayment.mockResolvedValue({ refundId: 'rfnd_rest', status: 'pending' });
+
+          await service.refundCapturedBookingPayment('pay-1', { reason: 'paid_after_cancel' });
+
+          expect(mockPrisma.refund.create).toHaveBeenCalledWith({ data: expect.objectContaining({ amount: 60 }) });
+          expect(mockGateway.refundPayment).toHaveBeenCalledWith(expect.objectContaining({ amountInPaise: 6000 }));
+          // Lifecycle #27: the audit row records what was refunded, not the captured amount.
+          expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ action: 'payment.refund_requested', newValues: expect.objectContaining({ amount: 60 }) }),
+          });
+        });
+
+        it('lifecycle #28: a refund that timed out after Razorpay made it is still audited', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockGateway.refundPayment.mockRejectedValue(new Error('timeout'));
+          mockGateway.findRefund = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ refundId: 'rfnd_late' });
+
+          const result = await service.refundCapturedBookingPayment('pay-1', { reason: 'booking_cancelled' });
+
+          expect(result.status).toBe('REFUND_PENDING');
+          expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ action: 'payment.refund_requested', newValues: expect.objectContaining({ refundId: 'rfnd_late' }) }),
+          });
+        });
+
         it('records a Refund, asks the gateway, and leaves the payment REFUND_PENDING until the webhook', async () => {
           mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
           mockGateway.refundPayment.mockResolvedValue({ refundId: 'rfnd_new', status: 'pending' });
@@ -626,6 +678,22 @@ describe('PaymentsService', () => {
           expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('manual follow-up'));
         });
 
+        it('BUG-06: a timeout AFTER Razorpay made the refund keeps REFUND_PENDING (no rollback, so no second refund or payout)', async () => {
+          mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('CAPTURED'));
+          mockGateway.findRefund!
+            .mockResolvedValueOnce(null) // before: no refund yet
+            .mockResolvedValueOnce({ refundId: 'rfnd_made', status: 'pending' }); // after the timeout: it exists
+          mockGateway.refundPayment.mockRejectedValue(new Error('ETIMEDOUT'));
+
+          const result = await service.refundCapturedBookingPayment('pay-1', { reason: 'admin_refund' });
+
+          expect(result).toEqual({ status: 'REFUND_PENDING', refundId: 'rf-1' });
+          expect(mockPrisma.refund.update).toHaveBeenCalledWith({ where: { id: 'rf-1' }, data: { gatewayRefundId: 'rfnd_made' } });
+          expect(mockPrisma.payment.updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: { status: 'CAPTURED' } }),
+          );
+        });
+
         it('skips payments that are not CAPTURED, and loses gracefully to a concurrent claim', async () => {
           mockPrisma.payment.findUnique.mockResolvedValue(paymentRow('PENDING'));
           expect(await service.refundCapturedBookingPayment('pay-1', { reason: 'x' })).toEqual({ status: 'SKIPPED' });
@@ -676,7 +744,7 @@ describe('PaymentsService', () => {
       };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
-        update: jest.fn().mockResolvedValue({ stockQuantity: 3 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       };
 
       const payload = {
@@ -697,8 +765,8 @@ describe('PaymentsService', () => {
       const result = await service.handleWebhook('{}', 'valid_sig', payload);
 
       expect(result.status).toBe('processed');
-      expect(mockPrisma.sparePart.update).toHaveBeenCalledWith({
-        where: { id: 'part-1' },
+      expect(mockPrisma.sparePart.updateMany).toHaveBeenCalledWith({
+        where: { id: 'part-1', stockQuantity: { gte: 2 } },
         data: { stockQuantity: { decrement: 2 } },
       });
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
@@ -764,7 +832,7 @@ describe('PaymentsService', () => {
       );
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: { id: 'spo-cancelled', status: 'CANCELLED' },
-        data: { status: 'REFUNDED' },
+        data: { status: 'REFUNDED', refundedAt: expect.any(Date) },
       });
     });
 
@@ -787,7 +855,7 @@ describe('PaymentsService', () => {
       };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PACKAGE' }),
-        update: jest.fn(),
+        updateMany: jest.fn(),
       };
 
       await service.handleWebhook('{}', 'valid_sig', {
@@ -805,7 +873,7 @@ describe('PaymentsService', () => {
         },
       });
 
-      expect(mockPrisma.sparePart.update).not.toHaveBeenCalled();
+      expect(mockPrisma.sparePart.updateMany).not.toHaveBeenCalled();
       // settle claims the order via the conditional updateMany
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: {

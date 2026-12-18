@@ -58,8 +58,9 @@ export function decodeCursor(cursor: string): CursorTuple | null {
  * skipped every row that tied on createdAt, and every older row whose id
  * happened to sort higher than the cursor's id.)
  *
- * The condition lives under `OR`; callers must not also set their own top-level
- * `OR` on the same where clause.
+ * The condition is wrapped in `AND`, so it combines safely with a caller's own top-level `OR`
+ * (e.g. a BOTH account's "my customer side OR my provider side"). Spreading a bare `OR` let the
+ * caller's `OR` overwrite it, and page 2 came back as page 1.
  */
 export function buildCursorWhere<T extends { createdAt?: Date | string; id?: string }>(
   cursor: CursorTuple | null,
@@ -72,9 +73,13 @@ export function buildCursorWhere<T extends { createdAt?: Date | string; id?: str
   const cursorDate = new Date(cursor.createdAt);
 
   return {
-    OR: [
-      { [dateField]: { lt: cursorDate } },
-      { [dateField]: cursorDate, id: { lt: cursor.id } },
+    AND: [
+      {
+        OR: [
+          { [dateField]: { lt: cursorDate } },
+          { [dateField]: cursorDate, id: { lt: cursor.id } },
+        ],
+      },
     ],
   };
 }

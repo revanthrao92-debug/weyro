@@ -53,7 +53,9 @@ export async function uploadImage(
   const contentType = meta.mimeType || MIME_BY_EXT[ext] || 'image/jpeg';
 
   const body = await (await fetch(uri)).blob();
-  const fileSize = meta.fileSize ?? (body.size > 0 ? body.size : 1);
+  // The server signs this exact size into the upload URL: use the bytes we send, not the picker's
+  // reported size (Android reports the original, not the compressed copy, and S3 answers 403).
+  const fileSize = body.size > 0 ? body.size : (meta.fileSize ?? 1);
 
   const qs = new URLSearchParams({
     filename,

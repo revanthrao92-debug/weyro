@@ -1,5 +1,5 @@
 import { StyleSheet, View, ViewStyle } from 'react-native';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing } from '@/theme';
 
@@ -27,6 +27,9 @@ export interface ScreenContainerProps {
  * light content canvas and carries the standard horizontal padding
  * (headers compensate with negative margins to stay full-bleed).
  */
+/** Whether the page adds side padding (AppHeader stretches past it only then). */
+export const ScreenPaddedContext = createContext(true);
+
 export function ScreenContainer({
   children,
   padded = true,
@@ -50,7 +53,7 @@ export function ScreenContainer({
           style,
         ]}
       >
-        {children}
+        <ScreenPaddedContext.Provider value={padded}>{children}</ScreenPaddedContext.Provider>
       </View>
     </View>
   );
@@ -63,18 +66,17 @@ const styles = StyleSheet.create({
     borderTopColor: palette.border,
     paddingVertical: spacing.lg,
   },
+  // Open: a block between hairlines, no box.
   panel: {
-    backgroundColor: palette.surface,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
-    borderRadius: 8,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
   },
+  // The one live block: an accent edge on the left, no box.
   rail: {
-    backgroundColor: palette.surfaceAlt,
     borderLeftWidth: 2,
     borderLeftColor: palette.accent,
-    borderRadius: 6,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
   },
