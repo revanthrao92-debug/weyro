@@ -24,6 +24,19 @@ describe('PrismaExceptionFilter logging of server errors', () => {
     expect(logged.some((l) => l.includes('gateway down'))).toBe(true);
   });
 
+  it.each(['P2024', 'P2028'])('answers 503 SERVER_BUSY with Retry-After for overload (%s), not 400', (code) => {
+    const json = jest.fn();
+    const response = { setHeader: jest.fn(), status: jest.fn(() => ({ json })) };
+    const request = { headers: {}, method: 'POST', url: '/api/v1/quotations/q1/accept' };
+    const host = { switchToHttp: () => ({ getResponse: () => response, getRequest: () => request }) } as any;
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    new PrismaExceptionFilter().catch(new Prisma.PrismaClientKnownRequestError('timeout', { code, clientVersion: '6' }), host);
+    warn.mockRestore();
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '2');
+    expect(json.mock.calls[0][0]).toMatchObject({ statusCode: 503, code: 'SERVER_BUSY' });
+  });
+
   it('logs a non-Error throwable instead of a silent 500', () => {
     const { logged, status } = run({ statusCode: 400, error: { description: 'The id provided does not exist' } });
     expect(status).toBe(500);

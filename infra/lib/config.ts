@@ -26,6 +26,12 @@ export interface EnvConfig {
   taskCpu: number;
   taskMemoryMb: number;
   desiredCount: number;
+  /**
+   * Most API servers automatic scaling may run (CPU target 60%). Equal to `desiredCount` means no
+   * scaling. Above 1 needs `redis`. Each extra 1 vCPU / 2 GB server costs about $0.05/hour, only
+   * while it runs, so this is also the bill's ceiling for the API servers.
+   */
+  maxCount: number;
   /** Redis (Valkey). Needed once more than one API server runs. */
   redis: boolean;
   /**
@@ -72,6 +78,7 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     taskCpu: 1024,
     taskMemoryMb: 2048,
     desiredCount: 1,
+    maxCount: 1, // no scaling: one server, no Redis
     redis: false,
     corsOrigins: [],
     logRetentionDays: 14,
@@ -91,6 +98,9 @@ export const ENVIRONMENTS: Record<EnvName, EnvConfig> = {
     taskCpu: 1024,
     taskMemoryMb: 2048,
     desiredCount: 2,
+    // Load test (Dec 2026): one 1 vCPU server stays fast up to ~400 active users and tops out near
+    // 200 requests/s. 2 → 4 covers ~1,000+ active users; raise it (and the database size) beyond that.
+    maxCount: 4,
     redis: true, // required with desiredCount >= 2 (shared rate limits, OTP limits, sockets)
     corsOrigins: [],
     logRetentionDays: 30,

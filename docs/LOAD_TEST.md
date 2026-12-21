@@ -84,3 +84,35 @@ location index (0.15 ms).
    Real data has more businesses (bigger fan-out), more quotes per request and more photos.
 3. **Not measured here** (needs a staging deploy, which costs money): login on a real 1 vCPU task, the
    two-task production setup with Redis, and network latency to RDS.
+
+## Real-user simulation (21 Dec 2026)
+
+Script: `scripts/loadtest/sim.py` (local `weyro_perf` only). Each simulated customer browses, posts a
+request, waits for quotes, accepts the cheapest, pays (mock gateway) and checks the job; each garage
+polls its feed, quotes, and starts/completes paid jobs. Users arrive over 20 s, 4 minutes per stage.
+
+Setup: a 2-core cloud workspace (no GPU) that also ran Postgres 16 + PostGIS, Redis and the load
+generator. Compiled API, `THROTTLE_DISABLED=true` (all users came from one IP), mock payments. Prisma
+ran in engine-free mode (`queryCompiler` + `@prisma/adapter-pg`) because the engine download was
+blocked there; that change was NOT committed. Absolute numbers will differ on AWS (RDS is separate).
+
+| Active at once | API servers | req/s | p50 | p95 | p99 | Server-side failures |
+|---|---|---|---|---|---|---|
+| 50 customers + 40 garages | 1 (pinned to 1 core) | 19 | 12 ms | 37 | 73 | 0 |
+| 100 + 40 | 1 | 30 | 10 ms | 40 | 76 | 0 |
+| 200 + 40 | 1 | 54 | 21 ms | 100 | 173 | 0 |
+| 400 + 40 | 1 | 97 | 32 ms | 143 | 239 | 0 |
+| 400 + 40, 3× faster (≈1,200 users) | 1 | 197 | 457 ms | 1,448 | 2,079 | 0 |
+| 1,000 + 100 | 2 (sharing 2 cores with DB) | 222 | 232 ms | 1,169 | 1,899 | 6 dropped connections |
+| 2,000 + 100 | 2 (sharing 2 cores with DB) | 300 | 2,141 ms | 5,061 | 6,898 | ~45 (P2028 timeouts → were 400, now 503; dropped connections) |
+
+Other 4xx in the runs were correct refusals: quoting a request just accepted (400), starting a job
+before payment was captured (409).
+
+What it says:
+- **One 1 vCPU server tops out near 200 req/s.** Normal use is ~0.24 req/s per active user, so one
+  server stays fast to ~400 active users. 2,000 active users need ~485 req/s: about 4–5 servers.
+- **Data stayed correct under overload:** 3,085 paid bookings, no request with two bookings or two
+  accepted quotes, no booking with two payments, no job started before capture.
+- **Notification outbox is the first bottleneck** (SYSTEM_MAP §7 item 7b).
+- **SIGTERM hang reproduced** after every loaded run (SYSTEM_MAP §7 item 7b).

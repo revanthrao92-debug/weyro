@@ -254,6 +254,34 @@ describe('capacity (docs/LOAD_TEST.md)', () => {
     staging.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 1 });
   });
 
+  it('production scales 2 → 4 servers on CPU (60% target); staging never scales; no scaling while the API is off', () => {
+    production.hasResourceProperties('AWS::ApplicationAutoScaling::ScalableTarget', {
+      MinCapacity: 2,
+      MaxCapacity: 4,
+      ScalableDimension: 'ecs:service:DesiredCount',
+    });
+    production.hasResourceProperties('AWS::ApplicationAutoScaling::ScalingPolicy', {
+      PolicyType: 'TargetTrackingScaling',
+      TargetTrackingScalingPolicyConfiguration: Match.objectLike({
+        TargetValue: 60,
+        PredefinedMetricSpecification: { PredefinedMetricType: 'ECSServiceAverageCPUUtilization' },
+      }),
+    });
+    production.hasResourceProperties('AWS::CloudWatch::Alarm', { Threshold: 85, EvaluationPeriods: 3, MetricName: 'CPUUtilization', Namespace: 'AWS/ECS' });
+    staging.resourceCountIs('AWS::ApplicationAutoScaling::ScalableTarget', 0);
+    const off = Template.fromStack(
+      new WeyroEnvStack(new App(), 'TestOff', { env, config: ENVIRONMENTS.production, imageTag: 'abc123', alertEmail: 'a@b.c', apiRunning: false }),
+    );
+    off.hasResourceProperties('AWS::ECS::Service', { DesiredCount: 0 });
+    off.resourceCountIs('AWS::ApplicationAutoScaling::ScalableTarget', 0);
+  });
+
+  it('refuses more than one server without Redis', () => {
+    expect(
+      () => new WeyroEnvStack(new App(), 'TestBad', { env, config: { ...ENVIRONMENTS.staging, maxCount: 3 }, imageTag: 'abc123', alertEmail: 'a@b.c' }),
+    ).toThrow(/needs redis/);
+  });
+
   it('emails on failed-login spikes and on every admin sign-in', () => {
     for (const t of [production, staging]) {
       t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: Match.stringLikeRegexp('LOGIN_FAILED') });

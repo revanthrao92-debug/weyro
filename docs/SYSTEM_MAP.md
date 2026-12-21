@@ -176,6 +176,10 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   `FailOpenThrottlerStorage`). Before authentication, `IpFloodGuard` allows 3,000 requests a minute per
   IP whatever the outcome, so bad-token floods are counted too (H4); the per-user 100/min runs last.
   The provider earnings report is limited to 20/min (H5) and the app reuses it for 60 s.
+- **Overload answers 503, not 400 (2026-12-21):** when no database connection comes free in time
+  (Prisma P2024) or a transaction can't start or runs out of time (P2028), `PrismaExceptionFilter`
+  answers 503 `SERVER_BUSY` with `Retry-After: 2`. Before, these read as 400 "bad request". The app
+  retries failed reads on 5xx (`shouldRetryQuery`); writes show the message and the person taps again.
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
   2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
   whether an account exists, with one message for email and phone (H9). Password login only works for an
@@ -349,6 +353,12 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   because CloudFormation is blocked there; WAF logs redact Authorization/Cookie. Both environments log
   CloudFront requests to a private bucket (90 days). No security group allows all outbound: the API
   gets HTTPS, the database and Redis only.
+- **Automatic scaling (user, 2026-12-21):** production runs 2 API servers and adds up to `maxCount`
+  = 4 when average CPU stays above 60% (scale out after 1 min, in after 5 min); staging never scales
+  (one server, no Redis). No scaling while `apiRunning=false`. More than one server without Redis is
+  refused at synth time. Alarm `ApiCpu` emails when CPU stays above 85% for 15 min (scaling likely at
+  its maximum). Extra servers cost ~$0.05/hour each, only while running; `maxCount` is the ceiling.
+  A deploy resets the count to `desiredCount`; under load scaling adds servers back within minutes.
 - Merging PR #9 into `main` is the user's decision, and only during the AWS switch-over (above).
 
 ## 7. Known open problems (fix in this order unless the user says otherwise)
@@ -375,6 +385,11 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
    back to READY); `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
    Mapbox token missing from EAS profiles; notification deep links pick the wrong route for BOTH;
    forged cursor or duplicate review gives 500 instead of 400/409.
+7b. **From the load test of 2026-12-21 (`docs/LOAD_TEST.md`):** (a) the notification outbox falls
+   behind under heavy request creation (each new request alerts every nearby business): alerts were
+   ~5 s late at 200 active customers, 2–5 min at 400, 6–10 min at 2,000. Fix: run the drain in its
+   own worker and/or larger batches. (b) The API ignored SIGTERM for 30 s+ after load, every time
+   (seen once before); ECS kills it after 30 s, cutting in-flight requests on each deploy.
 8. **Flaky test:** the e2e "schedules a failed event for retry" failed 1 in 4 full runs; cause unknown.
 9. **Old docs are unreliable:** `docs/archive/*` and anything older than this map. Trust code + map.
 

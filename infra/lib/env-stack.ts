@@ -355,6 +355,21 @@ export class WeyroEnvStack extends Stack {
       healthCheckGracePeriod: Duration.minutes(10),
       enableExecuteCommand: false,
     });
+    // Automatic scaling: add servers when average CPU stays above 60%, remove them when it falls.
+    // Only while the API is meant to run (a first deploy runs with apiRunning=false and 0 tasks).
+    // Each deploy sets the count back to desiredCount; under load, scaling adds servers again
+    // within a few minutes.
+    if (config.maxCount > 1 && !config.redis) {
+      throw new Error(`${config.name}: maxCount ${config.maxCount} needs redis (shared rate limits, OTP limits, sockets)`);
+    }
+    if (props.apiRunning !== false && config.maxCount > config.desiredCount) {
+      const scaling = service.autoScaleTaskCount({ minCapacity: config.desiredCount, maxCapacity: config.maxCount });
+      scaling.scaleOnCpuUtilization('CpuScaling', {
+        targetUtilizationPercent: 60,
+        scaleOutCooldown: Duration.minutes(1),
+        scaleInCooldown: Duration.minutes(5),
+      });
+    }
     const listener = alb.addListener('Http', { port: 80, open: false });
     const targets = listener.addTargets('Api', {
       port: API_PORT,
@@ -411,6 +426,8 @@ export class WeyroEnvStack extends Stack {
     logAlarm('AdminLogin', 'ADMIN_LOGIN', 1, 'Someone signed in to the admin account');
     // Store rule (Apple 1.2): reported content must be handled within 24 hours.
     logAlarm('ContentReport', 'CONTENT_REPORT', 1, 'A user reported a message, review or person: review it in the admin Reports screen within 24 hours');
+    // Sustained high CPU even with scaling means it has hit maxCount: time to raise it or the server size.
+    alarm('ApiCpu', service.metricCpuUtilization({ period: Duration.minutes(5) }), 85, 'API CPU above 85% for 15 minutes (scaling may be at its maximum)', 3);
     alarm('ApiUnhealthy', targets.metrics.unhealthyHostCount({ period: Duration.minutes(5) }), 1, 'An API server is failing its health check', 2);
     alarm('DbCpu', db.metricCPUUtilization({ period: Duration.minutes(5) }), 80, 'Database CPU above 80% for 15 minutes', 3);
     new cloudwatch.Alarm(this, 'DbStorageLow', {
