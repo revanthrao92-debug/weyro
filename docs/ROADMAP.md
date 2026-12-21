@@ -53,6 +53,9 @@ Details live in `AUDIT.md` (findings and fixes), `DEPLOY_RAILWAY.md` (deploy ste
 - **Image processing off the request path** (`sharp` currently runs inside the upload request).
 - **Sentry source maps** (needs `SENTRY_AUTH_TOKEN` in EAS).
 
+- **Price suggestions for customers** ("most garages quote ₹X–₹Y for this job"). Plan and steps:
+  `docs/PRICE_SUGGESTIONS_PLAN.md`. Step 1 (job types on requests) can start now.
+
 ## 3. Housekeeping (no user impact)
 
 - `npm audit`: 3 high findings in the Prisma CLI's config loader (build time only); fixed only by
