@@ -1,4 +1,4 @@
-import { buildCursorWhere, decodeCursor, encodeCursor } from './cursor';
+import { buildCursorWhere, decodeCursor, encodeCursor, nextPageCursor } from './cursor';
 
 /** Tiny evaluator for the exact where-shape buildCursorWhere returns. */
 function matches(row: { createdAt: Date; id: string }, where: Record<string, any>): boolean {
@@ -75,5 +75,24 @@ describe('decodeCursor', () => {
   it('treats a link whose date is not a date as no link (it used to reach the database as a 500)', () => {
     expect(decodeCursor(link({ createdAt: 'not-a-date', id: 'x' }))).toBeNull();
     expect(decodeCursor(link({ createdAt: '', id: 'x' }))).toBeNull();
+  });
+});
+
+describe('nextPageCursor', () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 10, n));
+  const rows = [{ id: 'c', createdAt: at(3) }, { id: 'b', createdAt: at(2) }, { id: 'a', createdAt: at(1) }];
+
+  it('links to the next page from the last row of a full page', () => {
+    expect(nextPageCursor(rows, 3)).toBe(encodeCursor({ createdAt: at(1).toISOString(), id: 'a' }));
+  });
+
+  it('has no next page when the page is not full', () => {
+    expect(nextPageCursor(rows, 4)).toBeNull();
+    expect(nextPageCursor([], 20)).toBeNull();
+  });
+
+  it('can page by another date (chat threads use the last message time)', () => {
+    const threads = [{ id: 't1', lastMessageAt: at(9) }];
+    expect(nextPageCursor(threads, 1, (t) => t.lastMessageAt)).toBe(encodeCursor({ createdAt: at(9).toISOString(), id: 't1' }));
   });
 });

@@ -42,7 +42,7 @@ import { PAYMENT_GATEWAY, PaymentGateway } from '../payments/interfaces/payment-
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import { env } from '../../config/env.config';
 import { ensureCaptured } from '../payments/ensure-captured';
@@ -193,13 +193,7 @@ export class SparePartsService {
 
     return {
       items: itemsWithBadge,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 
@@ -316,13 +310,7 @@ export class SparePartsService {
         ...item,
         ordersCount: _count.orders,
       })),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 
@@ -913,10 +901,7 @@ export class SparePartsService {
     });
     return {
       items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({ createdAt: items[items.length - 1].createdAt.toISOString(), id: items[items.length - 1].id })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 
@@ -986,13 +971,7 @@ export class SparePartsService {
     const suspended = await isProviderSuspended(this.prisma, providerId);
     return {
       items: suspended ? items.map(redactOrderForSuspendedDealer) : items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

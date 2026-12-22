@@ -16,7 +16,7 @@ import { estimateTowingFare, PROVIDER_TYPE_CATEGORIES, TOWING_TARIFF } from '@we
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import { toPublicProvider } from '../../common/serializers/public-provider';
 
@@ -286,13 +286,7 @@ export class QuotationsService {
                 ? toPublicProvider(item.provider)
                 : item.provider,
             })),
-        nextCursor:
-          items.length === boundedLimit
-            ? encodeCursor({
-                createdAt: items[items.length - 1].createdAt.toISOString(),
-                id: items[items.length - 1].id,
-              })
-            : null,
+        nextCursor: nextPageCursor(items, boundedLimit),
       };
     }
 
@@ -310,13 +304,7 @@ export class QuotationsService {
       });
       return {
         items,
-        nextCursor:
-          items.length === boundedLimit
-            ? encodeCursor({
-                createdAt: items[items.length - 1].createdAt.toISOString(),
-                id: items[items.length - 1].id,
-              })
-            : null,
+        nextCursor: nextPageCursor(items, boundedLimit),
       };
     }
 
@@ -595,13 +583,7 @@ export class QuotationsService {
 
     return {
       items: masked,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

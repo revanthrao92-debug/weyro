@@ -26,7 +26,7 @@ import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import { toPublicProvider } from '../../common/serializers/public-provider';
 import {
@@ -676,13 +676,7 @@ export class ProvidersService {
             : ''
         }`.trim(),
       })),
-      nextCursor:
-        reviews.length === boundedLimit
-          ? encodeCursor({
-              createdAt: reviews[reviews.length - 1].createdAt.toISOString(),
-              id: reviews[reviews.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(reviews, boundedLimit),
     };
   }
 }

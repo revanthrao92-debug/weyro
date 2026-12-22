@@ -27,6 +27,19 @@ export function encodeCursor({ createdAt, id }: CursorTuple): string {
 }
 
 /**
+ * The link to the next page of a (date desc, id desc) list: built from the page's last row when the page
+ * is full, null otherwise. `at` picks the date the list is sorted by (createdAt unless told otherwise).
+ */
+export function nextPageCursor<T extends { id: string; createdAt?: Date }>(
+  rows: T[],
+  limit: number,
+  at: (row: T) => Date = (row) => row.createdAt as Date,
+): string | null {
+  const last = rows[rows.length - 1];
+  return rows.length === limit && last ? encodeCursor({ createdAt: at(last).toISOString(), id: last.id }) : null;
+}
+
+/**
  * Decode an opaque base64url cursor string into a cursor tuple.
  * Returns null if the cursor is invalid.
  */

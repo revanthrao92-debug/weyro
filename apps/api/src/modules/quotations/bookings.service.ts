@@ -20,7 +20,7 @@ import { haversineDistanceKm } from '@weyro/api-contracts';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 
 /**
@@ -187,13 +187,7 @@ export class BookingsService {
           ? redactForSuspendedProvider(serialized)
           : serialized;
       }),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

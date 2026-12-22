@@ -7,7 +7,7 @@ import { RegisterPushTokenDto } from './dto/notifications.dto';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 
 @Injectable()
@@ -207,13 +207,7 @@ export class NotificationsService {
 
     return {
       items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

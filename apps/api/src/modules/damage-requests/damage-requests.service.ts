@@ -33,7 +33,7 @@ import { resolveRequestVehicle } from "../../common/serializers/request-vehicle"
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from "../../common/utils/cursor";
 import { toPublicProvider } from "../../common/serializers/public-provider";
 import { validateServiceRequestTransition } from "../../common/state-machines/state-machines";
@@ -256,13 +256,7 @@ export class DamageRequestsService {
           })),
         }),
       ),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

@@ -14,7 +14,7 @@ import { CreateThreadDto } from './dto/chat.dto';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import {
   toPublicCustomer,
@@ -196,13 +196,7 @@ export class ChatService {
           unreadCount: _count.messages,
         };
       }),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].lastMessageAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit, (row) => row.lastMessageAt),
     };
   }
 

@@ -27,7 +27,7 @@ import { clearPriceGuideCache } from '../damage-requests/price-guide';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import {
   STORAGE_SERVICE,
@@ -628,13 +628,7 @@ export class AdminService {
         oldValues: log.oldValues ?? undefined,
         createdAt: log.createdAt.toISOString(),
       })),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 
