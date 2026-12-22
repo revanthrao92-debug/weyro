@@ -61,6 +61,7 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [x] Socket.io/ws high warnings fixed (M23); CI now fails on any new high/critical (scripts/audit-gate.mjs)
 - [ ] Prisma 7 upgrade (clears the last 4 high warnings; then remove them from scripts/audit-gate.mjs)
 - [ ] Next Expo SDK upgrade + jest-expo on jsdom 27+ (clears `plist` and `parse5`, both build/test-only, added 22 Dec; then remove them from scripts/audit-gate.mjs)
+- [ ] react-native-svg on css-select 6+ (clears `domutils` GHSA-42h4-gpjh-8xhf, tracked 23 Dec; app never parses SVG text)
 - [ ] Encrypt driver licence numbers and provider documents
 - [ ] Backup restore test
 - [x] Small bugs (23 Dec): parts order status going backwards (22 Dec), health check on Redis, alert links

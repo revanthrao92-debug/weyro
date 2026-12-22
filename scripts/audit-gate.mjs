@@ -16,6 +16,10 @@ const KNOWN = {
   // 2026-12-22: jsdom 26 under jest-expo, the app's unit-test environment only. Fixed in parse5 8.1.1,
   // which needs jsdom 27+.
   'GHSA-wp8c-jm64-5g84': { in: 'parse5', via: ['jsdom', '@types/jsdom'], until: 'jest-expo on jsdom 27+' },
+  // 2026-12-23: react-native-svg -> css-select 5 -> domutils 3 (CPU on huge nested documents). Only
+  // reached when the app parses SVG/CSS text (SvgXml/SvgCss/SvgUri), which Weyro never does: icons are
+  // components. No fixed version fits css-select 5. Goes when react-native-svg moves to css-select 6+.
+  'GHSA-42h4-gpjh-8xhf': { in: 'domutils', via: ['css-select'], until: 'react-native-svg on css-select 6+' },
 };
 
 const SERIOUS = ['high', 'critical'];
