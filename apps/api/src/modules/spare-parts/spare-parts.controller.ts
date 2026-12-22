@@ -223,7 +223,10 @@ export class SparePartsController {
   @Post('orders/:orderId/refund')
   @Roles('ADMIN')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  async refundOrder(@Param('orderId', new ZodValidationPipe(idParamSchema)) orderId: string) {
-    return this.service.refundOrder(orderId);
+  async refundOrder(
+    @CurrentUser('sub') adminId: string,
+    @Param('orderId', new ZodValidationPipe(idParamSchema)) orderId: string,
+  ) {
+    return this.service.refundOrder(orderId, adminId);
   }
 }

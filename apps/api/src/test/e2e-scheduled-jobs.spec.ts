@@ -74,13 +74,14 @@ describe('Scheduled jobs across replicas (E2E)', () => {
       const type = `test.${suffix}.fanout`;
       const total = 120;
       await prisma.outboxEvent.createMany({
-        data: Array.from({ length: total }, (_, i) => ({ type, payload: { i } })),
+        // Already due by the DB clock: Prisma stamps now() with this process's clock, which can run ahead.
+        data: Array.from({ length: total }, (_, i) => ({ type, payload: { i }, nextAttemptAt: new Date(Date.now() - 1000) })),
       });
 
       const deliveries: string[] = [];
-      const deliverer = async (event: { id: string; type: string }) => {
+      const deliverer = async (events: { id: string; type: string }[]) => {
         await new Promise((r) => setTimeout(r, 2)); // let the replicas overlap
-        if (event.type === type) deliveries.push(event.id);
+        for (const event of events) if (event.type === type) deliveries.push(event.id);
       };
       const replicas = [
         new OutboxService(prisma, deliverer),
@@ -97,11 +98,13 @@ describe('Scheduled jobs across replicas (E2E)', () => {
 
     it('schedules a failed event for retry instead of re-sending it in the same drain', async () => {
       const type = `test.${suffix}.failing`;
-      const event = await prisma.outboxEvent.create({ data: { type, payload: {} } });
+      // Already due by the DB clock (see the fan-out test).
+      const event = await prisma.outboxEvent.create({ data: { type, payload: {}, nextAttemptAt: new Date(Date.now() - 1000) } });
 
       let calls = 0;
-      const outbox = new OutboxService(prisma, async (e) => {
-        if (e.type === type) {
+      // A failed batch fails all of it; only this event's batch is counted.
+      const outbox = new OutboxService(prisma, async (events) => {
+        if (events.some((e) => e.type === type)) {
           calls += 1;
           throw new Error('push provider down');
         }
@@ -124,8 +127,8 @@ describe('Scheduled jobs across replicas (E2E)', () => {
         data: { type, payload: {}, attempts: 3, maxAttempts: 3, nextAttemptAt: new Date(Date.now() - 1000) },
       });
       let calls = 0;
-      const outbox = new OutboxService(prisma, async (e) => {
-        if (e.type === type) calls += 1;
+      const outbox = new OutboxService(prisma, async (events) => {
+        calls += events.filter((e) => e.type === type).length;
       });
       await outbox.drain(100);
 

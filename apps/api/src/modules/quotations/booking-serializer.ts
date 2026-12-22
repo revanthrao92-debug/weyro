@@ -51,6 +51,8 @@ export function serializeBooking(booking: any, role: string) {
     customer: customer ? toPublicCustomer(customer) : null,
     provider: provider ? toPublicProvider(provider) : null,
     payments: (payments ?? []).map(toPaymentSummary),
+    // Audit #18: a review removed by moderation is gone for both sides (admins keep the record).
+    ...(rest.review && rest.review.status !== 'ACTIVE' ? { review: null } : {}),
   };
 }
 

@@ -135,6 +135,7 @@ export class DatasetService {
               select: {
                 comment: true,
                 rating: true,
+                status: true,
                 booking: { select: { ref: true } },
                 customer: PERSON,
                 provider: { select: { businessName: true } },
@@ -143,7 +144,8 @@ export class DatasetService {
           ).map((r) => ({
             ref: r.booking.ref,
             field: 'review',
-            text: r.comment,
+            // Audit #19: a removed review counts as cleared text, so its stored copies are deleted.
+            text: r.status === 'ACTIVE' ? r.comment : null,
             names: [r.provider?.businessName ?? null, ...person(r.customer)],
             data: { rating: r.rating },
           })),

@@ -31,9 +31,10 @@ describe('NotificationsService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn(),
       },
-      user: { findFirst: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+      user: { findFirst: jest.fn().mockResolvedValue({ id: 'user-1' }), findMany: jest.fn().mockResolvedValue([]) },
       notification: {
         create: jest.fn(),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
         upsert: jest.fn(),
         findMany: jest.fn(),
         updateMany: jest.fn(),
@@ -63,15 +64,6 @@ describe('NotificationsService', () => {
       expect(mockPrisma.notification.create).not.toHaveBeenCalled();
       expect(mockPrisma.user.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'gone', deletedAt: null, isActive: true } }),
-      );
-    });
-
-    it('an outbox retry reuses the same notification row (id = outbox event id)', async () => {
-      mockPrisma.notification.upsert.mockResolvedValue({ id: 'evt-1' });
-      await service.deliverOutboxRow({ id: 'evt-1', type: 'push.user', channel: 'expo-push', payload: { userId: 'user-1', title: 'T', body: 'B' } });
-      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
-      expect(mockPrisma.notification.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'evt-1' }, update: {} }),
       );
     });
 
@@ -152,6 +144,69 @@ describe('NotificationsService', () => {
       expect(mockPrisma.pushToken.deleteMany).toHaveBeenCalledWith({
         where: { token: validToken },
       });
+    });
+  });
+
+  describe('deliverOutboxBatch (outbox drain)', () => {
+    const valid = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaaaa]';
+    const ev = (id: string, payload: unknown) => ({ id, type: 'push.user', channel: 'expo-push', payload });
+    const batch = [
+      ev('e1', { userId: 'user-1', title: 'Quote received', body: 'Open Weyro', data: { requestId: 'r1' } }),
+      ev('e2', { userId: 'user-2', title: 'T2', body: 'B2' }), // deactivated account
+      ev('e3', { userId: 'user-1', title: 'Job started', body: 'B3' }),
+      ev('e4', { title: 'no user' }),
+    ];
+
+    it('does the whole batch in one query per step and pushes only to active accounts', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([{ id: 'user-1' }]);
+      mockPrisma.pushToken.findMany.mockResolvedValue([
+        { userId: 'user-1', token: valid },
+        { userId: 'user-1', token: 'not-an-expo-token' },
+      ]);
+      mockSendPushNotificationsAsync.mockResolvedValue([{ status: 'ok' }, { status: 'ok' }]);
+
+      await service.deliverOutboxBatch(batch);
+
+      expect(mockPrisma.user.findMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: ['user-1', 'user-2'] }, deletedAt: null, isActive: true } }),
+      );
+      // The outbox id doubles as the notification id: a retried batch never shows a row twice.
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
+        data: [
+          { id: 'e1', userId: 'user-1', title: 'Quote received', body: 'Open Weyro', data: { requestId: 'r1' } },
+          { id: 'e3', userId: 'user-1', title: 'Job started', body: 'B3', data: {} },
+        ],
+        skipDuplicates: true,
+      });
+      expect(mockPrisma.pushToken.findMany).toHaveBeenCalledTimes(1);
+      expect(mockSendPushNotificationsAsync).toHaveBeenCalledTimes(1);
+      expect(mockSendPushNotificationsAsync.mock.calls[0][0]).toEqual([
+        expect.objectContaining({ to: valid, title: 'Quote received', data: { requestId: 'r1' } }),
+        expect.objectContaining({ to: valid, title: 'Job started' }),
+      ]);
+    });
+
+    it('one malformed payload cannot break the batch: odd title/body/data fall back to safe values', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([{ id: 'user-1' }]);
+      await service.deliverOutboxBatch([
+        ev('bad', { userId: 'user-1', title: 42, body: { x: 1 }, data: 'not-an-object' }),
+        ev('ok', { userId: 'user-1', title: 'T', body: 'B', data: ['list'] }),
+      ]);
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
+        data: [
+          { id: 'bad', userId: 'user-1', title: 'Weyro', body: '', data: {} },
+          { id: 'ok', userId: 'user-1', title: 'T', body: 'B', data: {} },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('sends nothing when a database step fails, so retrying the batch cannot double-push', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([{ id: 'user-1' }]);
+      mockPrisma.notification.createMany.mockRejectedValue(new Error('db down'));
+      await expect(service.deliverOutboxBatch(batch)).rejects.toThrow('db down');
+      expect(mockSendPushNotificationsAsync).not.toHaveBeenCalled();
     });
   });
 

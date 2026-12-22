@@ -22,17 +22,17 @@ export type OutboxPayload = {
   [key: string]: unknown;
 };
 
-export type OutboxDeliverer = (
-  event: { id: string; type: string; channel: string; payload: unknown },
-) => Promise<void>;
-
-export const OUTBOX_DELIVERER = 'OUTBOX_DELIVERER';
+export type OutboxEvent = { id: string; type: string; channel: string; payload: unknown };
 
 /**
- * Deliveries in flight per drain. Keeps most of the per-task pool (DATABASE_POOL_MAX=8) for user
- * requests. Pushes are HTTP-bound, so 5 at ~200 ms each is still ~25/s per replica.
+ * Delivers one claimed batch. Throwing retries the WHOLE batch, so do every fallible write before
+ * sending anything (a push can't be unsent). One batch costs a few queries and one push request per
+ * 100 messages, instead of 4 queries and a push request per event (load test 21 Dec: alerts were
+ * minutes late at 400 active customers).
  */
-export const DRAIN_CONCURRENCY = 5;
+export type OutboxDeliverer = (events: OutboxEvent[]) => Promise<void>;
+
+export const OUTBOX_DELIVERER = 'OUTBOX_DELIVERER';
 
 /** How long a claimed event stays invisible to other drains while it is delivered. */
 const CLAIM_LEASE = '5 minutes';
@@ -114,7 +114,7 @@ export class OutboxService {
    * due or `budgetMs` has passed, so a backlog clears in one run instead of
    * one batch per minute. Safe to run on every replica at once (see `claim`).
    */
-  async drain(batchSize = 50, budgetMs = 8_000): Promise<number> {
+  async drain(batchSize = 100, budgetMs = 8_000): Promise<number> {
     if (!this.deliverer) {
       this.logger.warn('Outbox drain skipped — no deliverer registered yet.');
       return 0;
@@ -124,26 +124,9 @@ export class OutboxService {
     let delivered = 0;
     while (Date.now() < deadline) {
       const batch = await this.claim(batchSize);
-      delivered += await this.deliverAll(batch);
+      if (batch.length) delivered += await this.deliverBatch(batch);
       if (batch.length < batchSize) break;
     }
-    return delivered;
-  }
-
-  /**
-   * Deliver a claimed batch, at most DRAIN_CONCURRENCY at a time. Each delivery runs a few
-   * queries; starting all 50 at once took every pooled connection and stalled user requests
-   * for the length of the drain (load test: ~10x p99 every 10 s).
-   */
-  private async deliverAll(batch: ClaimedEvent[]): Promise<number> {
-    let next = 0;
-    let delivered = 0;
-    const worker = async () => {
-      while (next < batch.length) {
-        if (await this.deliverOne(batch[next++])) delivered += 1;
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(DRAIN_CONCURRENCY, batch.length) }, worker));
     return delivered;
   }
 
@@ -175,32 +158,37 @@ export class OutboxService {
     `.then((rows) => rows.filter((row) => !row.failedAt));
   }
 
-  /** Deliver one claimed event; on failure schedule a retry with backoff. Returns true if sent. */
-  private async deliverOne(event: ClaimedEvent): Promise<boolean> {
+  /**
+   * Deliver one claimed batch and mark it sent in one write. On failure nothing is marked sent and
+   * each event is rescheduled with its own backoff (or given up after its last attempt).
+   * One batch in flight per drain: one pooled connection at a time, the rest stay for user requests.
+   */
+  private async deliverBatch(batch: ClaimedEvent[]): Promise<number> {
     try {
-      await this.deliverer!(event);
-      await this.prisma.outboxEvent.update({
-        where: { id: event.id },
-        data: { sentAt: new Date() },
-      });
-      return true;
+      await this.deliverer!(batch.map(({ id, type, channel, payload }) => ({ id, type, channel, payload })));
     } catch (err: any) {
-      const attempts = event.attempts; // counted when claimed
-      const terminal = attempts >= event.maxAttempts;
-      const backoffMs = 30_000 * 2 ** Math.min(5, attempts - 1); // 30s…480s
-      await this.prisma.outboxEvent.update({
-        where: { id: event.id },
-        data: {
-          lastError: String(err?.message ?? err),
-          ...(terminal
-            ? { failedAt: new Date() }
-            : { nextAttemptAt: new Date(Date.now() + backoffMs) }),
-        },
-      });
-      this.logger.warn(
-        `Outbox ${event.id} (${event.type}) attempt ${attempts}/${event.maxAttempts} failed: ${err?.message ?? err}`,
-      );
-      return false;
+      // One write per retry time (attempts are counted at claim), not one per event.
+      const groups = new Map<number, string[]>(); // backoff ms (-1 = give up) -> ids
+      for (const event of batch) {
+        const key = event.attempts >= event.maxAttempts ? -1 : 30_000 * 2 ** Math.min(5, event.attempts - 1); // 30s…480s
+        groups.set(key, [...(groups.get(key) ?? []), event.id]);
+      }
+      for (const [backoffMs, ids] of groups) {
+        await this.prisma.outboxEvent.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            lastError: String(err?.message ?? err),
+            ...(backoffMs < 0 ? { failedAt: new Date() } : { nextAttemptAt: new Date(Date.now() + backoffMs) }),
+          },
+        });
+      }
+      this.logger.warn(`Outbox batch of ${batch.length} failed: ${err?.message ?? err}`);
+      return 0;
     }
+    await this.prisma.outboxEvent.updateMany({
+      where: { id: { in: batch.map((e) => e.id) } },
+      data: { sentAt: new Date() },
+    });
+    return batch.length;
   }
 }

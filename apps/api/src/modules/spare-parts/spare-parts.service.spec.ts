@@ -103,6 +103,7 @@ describe('SparePartsService order flow', () => {
       providerProfile: {
         findUnique: jest.fn().mockResolvedValue({ userId: 'user-prov' }),
       },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn(),
     };
     service = new SparePartsService(mockPrisma, mockGateway, mockNotifications as any, { enqueue: jest.fn().mockResolvedValue('obx') } as any);
@@ -1032,5 +1033,82 @@ describe('SparePartsService.updateFulfillment – suspended dealer (BUG-16)', ()
       service.updateFulfillment('o1', { role: 'PROVIDER', providerProfileId: 'prov-1' }, { fulfillmentStatus: 'SHIPPED' } as any),
     ).rejects.toThrow('suspended');
     expect(prisma.sparePartOrder.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('SparePartsService Batch E (audit #16, #26)', () => {
+  const order = {
+    id: 'o1', providerId: 'prov-1', customerId: 'cust-1', sparePartId: 'part-1', quantity: 1, totalAmount: 1500,
+    status: 'PAID', fulfillmentStatus: 'PROCESSING', gatewayPaymentId: 'pay_1', deletedAt: null,
+    customer: { userId: 'user-cust' }, sparePart: { name: 'Clutch plate' },
+  };
+  let prisma: any;
+  let gateway: any;
+  let notifications: any;
+  let service: SparePartsService;
+
+  beforeEach(() => {
+    prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
+      sparePart: { findUnique: jest.fn().mockResolvedValue({ kind: 'PART', name: 'Clutch plate' }), update: jest.fn() },
+      sparePartOrder: {
+        findUnique: jest.fn().mockResolvedValue(order),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ ...order, fulfillmentStatus: 'SHIPPED' }),
+        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      customerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'user-cust' }) },
+      providerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'user-prov', verificationStatus: 'VERIFIED' }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    gateway = { refundPayment: jest.fn().mockResolvedValue({ refundId: 'rfnd_9', status: 'processed' }) };
+    notifications = { sendPushNotification: jest.fn().mockResolvedValue(undefined) };
+    service = new SparePartsService(prisma, gateway, notifications, {} as any);
+  });
+
+  it('#16: a fulfilment update only lands on the order state it was checked against', async () => {
+    await service.updateFulfillment('o1', { role: 'PROVIDER', providerProfileId: 'prov-1' }, { status: 'SHIPPED' } as any);
+    expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'o1', status: 'PAID', fulfillmentStatus: 'PROCESSING' } }),
+    );
+    expect(prisma.sparePartOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('#16: a concurrent change (refund or another update) makes the update a 409, with no customer alert', async () => {
+    prisma.sparePartOrder.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.updateFulfillment('o1', { role: 'PROVIDER', providerProfileId: 'prov-1' }, { status: 'SHIPPED' } as any),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(notifications.sendPushNotification).not.toHaveBeenCalled();
+  });
+
+  it('#16: the refund claim includes the fulfilment state the restock decision was made on', async () => {
+    await service.refundOrder('o1', 'admin-1');
+    expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o1', status: 'PAID', fulfillmentStatus: 'PROCESSING' },
+      data: expect.objectContaining({ status: 'REFUNDED' }),
+    });
+  });
+
+  it('#16: if the dealer moved the order at the same moment, the admin is told to retry, not that it cannot be refunded', async () => {
+    prisma.sparePartOrder.updateMany.mockResolvedValue({ count: 0 });
+    prisma.sparePartOrder.findUnique
+      .mockResolvedValueOnce(order)
+      .mockResolvedValueOnce({ status: 'PAID' });
+    await expect(service.refundOrder('o1', 'admin-1')).rejects.toMatchObject({
+      status: 409,
+      message: 'This order just changed. Refresh and try again.',
+    });
+    expect(gateway.refundPayment).not.toHaveBeenCalled();
+  });
+
+  it('#26: an admin parts refund writes an audit row with the admin, refund id and amount', async () => {
+    await service.refundOrder('o1', 'admin-1');
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        actorId: 'admin-1', actorRole: 'ADMIN', action: 'payment.spare_order_refund',
+        entityType: 'SparePartOrder', entityId: 'o1', newValues: { refundId: 'rfnd_9', amount: 1500 },
+      },
+    });
   });
 });

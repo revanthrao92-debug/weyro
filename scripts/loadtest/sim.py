@@ -3,6 +3,7 @@
 Customers browse, post requests, wait for quotes, accept, pay (mock), track the job.
 Garages poll their feed, quote, start and complete paid jobs.
 Usage: sim.py BASE[,BASE2] stage_secs customers_per_stage(comma list) garages   (THINK=0.33 for 3x faster users)
+  BASE includes the API prefix, e.g. http://127.0.0.1:4200/api/v1
 LOCAL weyro_perf database only. Accounts simc<N>@load.test / simg<N>@load.test (password WeyroDev@2026)
 must exist first: clone rows from the seeded customer and garage (see docs/LOAD_TEST.md).
 """

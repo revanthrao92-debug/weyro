@@ -116,3 +116,15 @@ What it says:
   accepted quotes, no booking with two payments, no job started before capture.
 - **Notification outbox is the first bottleneck** (SYSTEM_MAP §7 item 7b).
 - **SIGTERM hang reproduced** after every loaded run (SYSTEM_MAP §7 item 7b).
+
+## Re-check on 22 Dec 2026 (Mac, local Docker Postgres, committed Prisma engine)
+
+- **SIGTERM:** exit in 0.1 s every time: idle; with 10 idle keep-alive connections; mid-drain with
+  50,000 queued alerts; right after `sim.py http://127.0.0.1:4200/api/v1 120 200 40` (THINK=0.33:
+  17,289 requests, 144 req/s, p99 21 ms). The 21 Dec hang came with the engine-free Prisma mode used
+  there (not committed). Re-test shutdown on the Prisma 7 upgrade.
+- **Outbox after batching:** 50,000 queued alerts for one user (no push tokens, so database work only):
+  before, 11,110 sent in the first 14 s (~1,600/s while draining); after, all 50,000 within 14 s, and
+  200,000 drained at ~12,500/s. Production also saves one Expo request per alert (now one per 100).
+- Sim accounts for a local `weyro_perf`: clone the seeded customer and garage into
+  `simc<N>@load.test` / `simg<N>@load.test` (same password). The BASE argument must include `/api/v1`.

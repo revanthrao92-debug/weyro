@@ -4,6 +4,8 @@ describe('admin activity wording', () => {
   it('known codes read as plain sentences', () => {
     expect(actionLabel('payment.reconcile')).toBe('Payment checked with the bank');
     expect(actionLabel('provider.verify')).toBe('Provider review decision');
+    expect(actionLabel('payment.spare_order_refund')).toBe('Parts order refunded');
+    expect(actionLabel('booking.admin_status')).toBe('Job status changed by admin');
   });
 
   it('unknown codes still become words, never raw codes', () => {

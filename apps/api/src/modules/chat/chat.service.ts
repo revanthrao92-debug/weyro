@@ -1,5 +1,5 @@
 import { assertSameWorld } from '../../common/safety/demo';
-import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
+import { assertNotBlockedInTx } from '../../common/safety/blocks';
 import {
   ForbiddenException,
   Injectable,
@@ -48,9 +48,6 @@ export class ChatService {
     if (provider.userId === user.sub) {
       throw new ForbiddenException('You cannot start a chat with yourself');
     }
-    if (await isBlockedEitherWay(this.prisma, user.sub, provider.userId)) {
-      throw new ForbiddenException(BLOCKED_MESSAGE);
-    }
     // Audit #21: demo and real accounts never chat.
     await assertSameWorld(this.prisma, user.sub, provider.userId, 'This business');
 
@@ -74,6 +71,8 @@ export class ChatService {
     const include = { customer: true, provider: true, request: true } as const;
     const requestId = dto.requestId || null;
     const thread = await this.prisma.$transaction(async (tx) => {
+      // Apple 1.2: no chat with someone blocked either way (checked here so a block being saved is seen).
+      await assertNotBlockedInTx(tx, user.sub, provider.userId);
       // The unique index can't stop duplicates when requestId is empty (Postgres treats NULLs as
       // all different), so two quick taps could open two chats. A per-pair lock makes the second
       // caller wait and then find the first one's thread.
@@ -303,10 +302,6 @@ export class ChatService {
     mediaUrls: string[] = [],
   ) {
     const thread = await this.verifyParticipant(threadId, user);
-    // Apple 1.2: a block stops all messages, both ways.
-    if (await isBlockedEitherWay(this.prisma, thread.customer.userId, thread.provider.userId)) {
-      throw new ForbiddenException(BLOCKED_MESSAGE);
-    }
     // H4: attachments must be finalized uploads owned by the sender.
     const attachmentKeys = await assertOwnedMediaKeys(
       this.prisma,
@@ -326,6 +321,8 @@ export class ChatService {
     }
 
     const message = await this.prisma.$transaction(async (tx) => {
+      // Apple 1.2: a block stops all messages, both ways (audit #21: inside the write, see blocks.ts).
+      await assertNotBlockedInTx(tx, thread.customer.userId, thread.provider.userId);
       const msg = await tx.message.create({
         data: {
           threadId,
@@ -350,9 +347,12 @@ export class ChatService {
         ? thread.provider.userId
         : thread.customer.userId;
 
+    // Audit #23: a suspended business sees no customer details, lock-screen alerts included.
     const senderName =
       user.sub === thread.customer.userId
-        ? `${thread.customer.firstName} ${thread.customer.lastName}`
+        ? (await isProviderSuspended(this.prisma, thread.providerId))
+          ? 'a customer'
+          : `${thread.customer.firstName} ${thread.customer.lastName}`
         : thread.provider.businessName;
 
     this.notifications

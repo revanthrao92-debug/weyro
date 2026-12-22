@@ -685,7 +685,7 @@ export class SparePartsService {
     return { orderId: order.id, status: 'CANCELLED' };
   }
 
-  async refundOrder(orderId: string) {
+  async refundOrder(orderId: string, adminId?: string) {
     const order = await this.prisma.sparePartOrder.findUnique({
       where: { id: orderId },
     });
@@ -710,13 +710,19 @@ export class SparePartsService {
 
     // Claim the transition first so concurrent admin actions cannot issue two
     // gateway refunds. Reverted below if the gateway call fails.
+    // Audit #16: the claim also pins the fulfilment state read above, so the restock decision
+    // below matches the row refunded (a part shipped in between makes this a 409, not an oversell).
     const claimed = await this.prisma.sparePartOrder.updateMany({
-      where: { id: order.id, status: 'PAID' },
+      where: { id: order.id, status: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
       data: { status: 'REFUNDED', refundedAt: new Date() },
     });
 
     if (claimed.count === 0) {
-      throw new ConflictException('Order is no longer refundable');
+      const now = await this.prisma.sparePartOrder.findUnique({ where: { id: order.id }, select: { status: true } });
+      // Still PAID: the dealer moved it at the same moment. Worth a retry, unlike a refunded/cancelled order.
+      throw new ConflictException(
+        now?.status === 'PAID' ? 'This order just changed. Refresh and try again.' : 'Order is no longer refundable',
+      );
     }
 
     const amountInPaise = Math.round(Number(order.totalAmount) * 100);
@@ -739,6 +745,23 @@ export class SparePartsService {
       });
       throw error;
     }
+
+    // Audit #26: the refund is attributable in /admin/activity-logs. The money has moved, so a failed
+    // write is logged (with the refund id) instead of failing the request.
+    await this.prisma.auditLog
+      .create({
+        data: {
+          actorId: adminId,
+          actorRole: 'ADMIN',
+          action: 'payment.spare_order_refund',
+          entityType: 'SparePartOrder',
+          entityId: order.id,
+          newValues: { refundId: refund.refundId, amount: amountInPaise / 100 },
+        },
+      })
+      .catch((error: Error) =>
+        this.logger.error(`Refund ${refund.refundId} for order ${order.id} done but its audit row failed: ${error.message}`),
+      );
 
     try {
       // Return reserved stock for physical parts; packages never held stock.
@@ -824,10 +847,16 @@ export class SparePartsService {
     if (dto.status === 'SHIPPED') data.shippedAt = now;
     if (dto.status === 'DELIVERED') data.deliveredAt = now;
 
-    const updated = await this.prisma.sparePartOrder.update({
-      where: { id: order.id },
+    // Audit #16: compare-and-set on the state checked above, so two quick updates (or an update
+    // racing a refund) can't move SHIPPED back to READY or ship a refunded order.
+    const saved = await this.prisma.sparePartOrder.updateMany({
+      where: { id: order.id, status: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
       data,
     });
+    if (saved.count === 0) {
+      throw new ConflictException('This order just changed. Refresh and try again.');
+    }
+    const updated = await this.prisma.sparePartOrder.findUniqueOrThrow({ where: { id: order.id } });
 
     this.notifications
       .sendPushNotification({

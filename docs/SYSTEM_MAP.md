@@ -104,7 +104,8 @@ Status rules (`common/state-machines/state-machines.ts`, BOOKING_TRANSITIONS):
 CONFIRMED → PROVIDER_EN_ROUTE / IN_PROGRESS / CANCELLED; EN_ROUTE → IN_PROGRESS / CANCELLED (customer
 or admin); IN_PROGRESS → COMPLETED (business) or DISPUTED (customer); DISPUTED is settled only by
 admin. **Payment gate: `PAYMENT_REQUIRED_BEFORE = 'IN_PROGRESS'`**: work can't start until the
-payment is CAPTURED (admin may override with an audited reason). Cancelling a paid booking starts a
+payment is CAPTURED (admin may override with an audited reason). Every admin status change is
+audit-logged too (`booking.admin_status`, old/new status; lifecycle #29). Cancelling a paid booking starts a
 refund. **Cancelling a booking also cancels its request** (otherwise it stays "Accepted" forever); a
 request with a booking can't be cancelled directly (409 "Cancel the booking instead"). Every write is
 compare-and-set on the status it read. Completing increments the business's
@@ -143,7 +144,9 @@ compare-and-set on the status it read. Completing increments the business's
   address changed). **Stock is taken only when the payment settles** (conditional decrement, no
   oversell) and returned on refund. Customer can cancel only while PENDING. FAILED orders stay payable.
 - **Fulfilment** (dealer, `fulfillment-state.ts`): PENDING → PROCESSING → (READY →) SHIPPED → DELIVERED;
-  only on PAID orders. Refund is admin only.
+  only on PAID orders, compare-and-set on the state checked (409 "This order just changed", audit #16).
+  Refund is admin only: its claim also pins the fulfilment state (restock only if the part is still at
+  the shop), and it writes an AuditLog `payment.spare_order_refund` (admin, refund id, amount; #26).
 - Order detail returns `viewer: 'seller' | 'buyer'` and the app picks the screen from that.
 
 ### 4.5 Driver Go
@@ -167,9 +170,12 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   index alone lets NULL requestIds repeat). REST plus the
   `/chat` socket; rooms `thread_<id>`; participants only. Contact details are never shown in chat.
 - **Notifications:** business code writes outbox rows in the same transaction as the change; the
-  outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) turns each into an
-  in-app row (id = outbox id, so retries don't duplicate) plus Expo push. Deleted/inactive users are
-  skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
+  outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) delivers each
+  claimed batch of 100 at once (`deliverOutboxBatch`): one query each for active recipients, in-app rows
+  (id = outbox id, `skipDuplicates`, so retries don't duplicate) and push tokens, then one Expo request
+  per 100 pushes. Odd payload fields fall back to safe values, so one bad event can't fail a batch. All
+  writes come before any push; a failed batch is retried whole, each event with its own backoff
+  (at-least-once: if marking a batch sent fails after its pushes, they go again). Deleted/inactive users are skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
 - **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
   strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
   presigned key is recorded in `pending_uploads`; the cleanup (every 10 min, 500 at a time) deletes the raw object a day
@@ -241,8 +247,11 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
   delivered/cancelled, or a Driver Go trip is open. Otherwise, in one transaction: personal data is
   erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
-  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications), open
-  requests are cancelled, pending quotes withdrawn, parts listings hidden. Bookings, payments,
+  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications; on every
+  request the title and description too, coordinates set to 0,0 and drop-off point cleared; booking
+  `completionNotes` cleared, lifecycle #9), open requests are cancelled, unpaid (PENDING/FAILED) parts
+  orders cancelled so an old payment link can't settle them (#15), pending quotes withdrawn, parts
+  listings hidden. Bookings, payments,
   orders and reviews stay for tax records with no person attached; delivered parts orders also lose
   the shipping name, phone and address (city/pincode kept). Then sessions are revoked and the user's
   files deleted, finalized and unfinalized (`<folder>/<userId>/` prefix). A file whose delete fails
@@ -260,13 +269,18 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   it on). A suspended driver sees no customer details: trip lists/pages are refused, decline and
   earnings answer with the details hidden (lifecycle #2). Admin dashboard counts include demo activity (small; filter `isDemo` if it matters).
 - **Report and block (store rule, Apple 1.2):** `POST /reports` (MESSAGE, REVIEW or USER + reason;
-  one per person per item; logs `CONTENT_REPORT`, which emails via CloudWatch). `POST /blocks`
+  one per person per item; at most 10 open per person, then 429, counted under a per-person lock, audit #22; logs `CONTENT_REPORT`,
+  which emails via CloudWatch). `POST /blocks`
   (by chat threadId or userId; by userId only with a shared chat or booking, audit #34), `GET /blocks`
   (names only), `DELETE /blocks/:id`. A block, either way,
-  stops chat messages and new chats, stops quotes from that business to that customer, and hides the
-  conversation from the blocker. Admin: `GET /admin/reports`, `POST /admin/reports/:id/resolve`
-  (REMOVE_CONTENT: message text replaced with "Removed by Weyro", review set REMOVED and rating
-  recomputed; DISMISS). Settles every open report of the item; audit-logged. People: suspend instead.
+  stops chat messages and new chats, stops quotes (and edits of a pending quote, #20) from that
+  business to that customer, and hides the conversation from the blocker. Every such write checks the
+  block inside its own transaction after taking the pair's lock, which `block()` also holds, so nothing
+  lands just after a block (`assertNotBlockedInTx`, #21). Admin: `GET /admin/reports` (oldest 100 +
+  `total`; the screen says when more wait), `POST /admin/reports/:id/resolve`
+  (REMOVE_CONTENT: message text replaced with "Removed by Weyro"; review set REMOVED with its comment
+  blanked, rating recomputed, gone from bookings for both sides and from the dataset, #18/#19;
+  DISMISS). Settles every open report of the item; audit-logged. People: suspend instead.
 
 ### 4.7 Suspension (decided 2026-11-29)
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
@@ -279,7 +293,8 @@ compare-and-set (409 if it was just accepted, audit #33).
 While suspended the business also **sees no customer details** (H2, 2026-12-10): its bookings and parts
 orders stay listed (to cancel) but customer name, job address/description/location/photos and buyer
 shipping details read "Hidden while your business is suspended", and its chats are hidden/refused
-(`isProviderSuspended`, `redactForSuspendedProvider`). Same on the dashboard, `/quotations/my` and
+(`isProviderSuspended`, `redactForSuspendedProvider`); a customer's chat alert to it says "New message
+from a customer" (lifecycle #23). Same on the dashboard, `/quotations/my` and
 booking `completionNotes` (the delivery address typed at accept). It can't edit its profile, go
 available or share live location, and a KYC resubmission can't overwrite a suspension made meanwhile
 (compare-and-set). A BOTH account's customer side is unchanged.
@@ -301,9 +316,9 @@ people and business names, landlines, and unlabelled address shapes: door/flat/p
 ("H.No 8-2-293/82/A", "Flat 302"), "Road No. 36", "12th Main Road", "3rd floor", "<Name> Apartments"
 (cleaner v4, audit #45). Bare locality names and other people's names are not detected. Text a user
 cleared loses its stored copies too (audit #36). All are safe on several servers (locks or
-compare-and-set). The outbox drain starts at a random point in its first 2 s and delivers at most 5
-at a time (it used to take the whole connection pool); a new request's fan-out is one INSERT for all
-recipients. The expiry job also deletes idempotency keys past their 24 h life (≤ 10k per minute).
+compare-and-set). The outbox drain starts at a random point in its first 2 s and delivers one batch
+at a time, so it uses one pooled connection (50 deliveries at once used to take the whole pool); a new
+request's fan-out is one INSERT for all recipients. The expiry job also deletes idempotency keys past their 24 h life (≤ 10k per minute).
 The provider feed reads the partial index `service_requests_feed_order_idx` in order and runs with
 `plan_cache_mode = force_custom_plan` (a generic plan made it ~40x slower; `docs/LOAD_TEST.md`).
 
@@ -390,16 +405,22 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 6. **Data exposure: fixed 2026-12-01.** `providers.getMyProfile` no longer returns `verifiedBy`,
    `auditorNotes` or raw KYC keys; it returns `submittedDocuments` (names only). KYC files are opened
    only by admins via signed links (`admin.getProviderDetail`).
-7. **Smaller (from the user's P2/P3 list):** `updateFulfillment` has no compare-and-set (SHIPPED can go
-   back to READY); `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
+7. **Smaller (from the user's P2/P3 list):** `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
    Mapbox token missing from EAS profiles; notification deep links pick the wrong route for BOTH;
    forged cursor or duplicate review gives 500 instead of 400/409.
-7b. **From the load test of 2026-12-21 (`docs/LOAD_TEST.md`):** (a) the notification outbox falls
-   behind under heavy request creation (each new request alerts every nearby business): alerts were
-   ~5 s late at 200 active customers, 2–5 min at 400, 6–10 min at 2,000. Fix: run the drain in its
-   own worker and/or larger batches. (b) The API ignored SIGTERM for 30 s+ after load, every time
-   (seen once before); ECS kills it after 30 s, cutting in-flight requests on each deploy.
-8. **Flaky test:** the e2e "schedules a failed event for retry" failed 1 in 4 full runs; cause unknown.
+7b. **From the load test of 2026-12-21 (`docs/LOAD_TEST.md`):** (a) the outbox fell behind under heavy
+   request creation (alerts 2–5 min late at 400 active customers): it cost 4 queries and one Expo
+   request per alert. **Fixed 2026-12-22**: batches (see Notifications); local re-test ~1,600 → ~12,500
+   alerts/s while draining, and one Expo request per 100 pushes. Not re-measured on AWS. (b) SIGTERM
+   hang: **not reproduced with the committed Prisma engine** (22 Dec: 0.1 s idle, with keep-alive
+   connections, mid-drain with 50k queued, and right after a 2-minute 144 req/s simulation). The
+   21 Dec runs used the uncommitted engine-free mode (`queryCompiler` + `@prisma/adapter-pg`), whose
+   pool waits for checked-out connections on disconnect. **Re-test shutdown when upgrading to Prisma 7**
+   (engine-free is its default).
+8. **Flaky test: fixed 2026-12-22.** Prisma stamps `@default(now())` with the API's clock and the
+   drain compares with the database clock; a new event could be ~1 ms "in the future", so an
+   immediate drain skipped it. Tests now create events already due. (In production this only delays
+   an alert to the next tick.)
 9. **Old docs are unreliable:** `docs/archive/*` and anything older than this map. Trust code + map.
 
 ## 8. Running it locally

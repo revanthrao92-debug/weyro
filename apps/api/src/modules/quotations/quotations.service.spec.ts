@@ -526,12 +526,17 @@ describe('QuotationsService.updateQuotation (BUG-13)', () => {
     partsCost: 0,
     labourCost: 1000,
     shippingCost: 0,
-    request: { status: 'QUOTES_RECEIVED', category: 'REPAIR', quotesUntil: new Date(Date.now() + 3_600_000), expiresAt: new Date(Date.now() + 86_400_000) },
+    request: { status: 'QUOTES_RECEIVED', category: 'REPAIR', quotesUntil: new Date(Date.now() + 3_600_000), expiresAt: new Date(Date.now() + 86_400_000), customer: { userId: 'usr-c' } },
+    provider: { userId: 'usr-p' },
   };
   const build = (updateCount: number) => {
     const prisma: any = {
       // Audit #21: every account here is a real (non-demo) one.
       user: { findUnique: jest.fn().mockResolvedValue({ isDemo: false }) },
+      // Audit #20: the edit runs in a transaction with the pair's block check (no block here).
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       quotation: {
         findUnique: jest.fn().mockResolvedValue(pendingQuote),
         updateMany: jest.fn().mockResolvedValue({ count: updateCount }),

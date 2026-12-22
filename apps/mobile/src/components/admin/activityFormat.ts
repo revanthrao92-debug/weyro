@@ -7,7 +7,9 @@ const ACTIONS: Record<string, string> = {
   'payment.refund_requested': 'Refund requested',
   'payment.refund_failed': 'Refund failed',
   'payment.auto_refund': 'Automatic refund',
+  'payment.spare_order_refund': 'Parts order refunded',
   'booking.payment_override': 'Payment rule overridden for a job',
+  'booking.admin_status': 'Job status changed by admin',
   'provider.verify': 'Provider review decision',
   'provider.documents.submit': 'Provider sent documents',
 };

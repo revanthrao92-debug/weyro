@@ -1,4 +1,4 @@
-import { BLOCKED_MESSAGE, isBlockedEitherWay } from '../../common/safety/blocks';
+import { assertNotBlockedInTx } from '../../common/safety/blocks';
 import { assertSameWorld } from '../../common/safety/demo';
 import { serializeBooking } from './booking-serializer';
 import { HIDDEN_WHILE_SUSPENDED, isProviderSuspended } from '../../common/guards/verified-provider.guard';
@@ -79,14 +79,6 @@ export class QuotationsService {
     ) {
       throw new ForbiddenException('You cannot quote on your own request');
     }
-    // Apple 1.2: a customer who blocked this business (or was blocked by it) gets no quotes from it.
-    if (
-      providerProfile?.userId &&
-      request.customer?.userId &&
-      (await isBlockedEitherWay(this.prisma, providerProfile.userId, request.customer.userId))
-    ) {
-      throw new ForbiddenException(BLOCKED_MESSAGE);
-    }
     // Audit #21: demo businesses quote only demo customers, real ones only real customers.
     if (providerProfile && request.customer?.userId) {
       await assertSameWorld(this.prisma, providerProfile.userId, request.customer.userId, 'This request');
@@ -164,6 +156,9 @@ export class QuotationsService {
     // accepted concurrently cannot receive a late quote or be downgraded.
     const quote = await this.prisma
       .$transaction(async (tx) => {
+        // Apple 1.2: a customer who blocked this business (or was blocked by it) gets no quotes from it.
+        // Checked inside the write so a block being saved is seen (audit #21).
+        await assertNotBlockedInTx(tx, providerProfile?.userId ?? '', request.customer?.userId ?? '');
         const current = await tx.serviceRequest.findUnique({
           where: { id: requestId },
           select: { status: true, expiresAt: true, quotesUntil: true },
@@ -614,7 +609,10 @@ export class QuotationsService {
   ) {
     const quote = await this.prisma.quotation.findUnique({
       where: { id },
-      include: { request: true },
+      include: {
+        request: { include: { customer: { select: { userId: true } } } },
+        provider: { select: { userId: true } },
+      },
     });
 
     if (!quote) {
@@ -696,31 +694,37 @@ export class QuotationsService {
     // Compare-and-set: only a quote that is STILL pending may change. Checking first and then
     // updating unconditionally let an edit racing an accept rewrite the price after the booking
     // and payment amount were fixed.
-    const saved = await this.prisma.quotation.updateMany({
-      where: { id, status: 'PENDING' },
-      data: {
-        ...(dto.partsCost !== undefined ? { partsCost: parts } : {}),
-        ...(dto.labourCost !== undefined ? { labourCost: labour } : {}),
-        ...(dto.shippingCost !== undefined
-          ? { shippingCost: shipping }
-          : {}),
-        totalCost,
-        ...(dto.partCondition !== undefined
-          ? { partCondition: dto.partCondition }
-          : {}),
-        ...(dto.warrantyDays !== undefined
-          ? { warrantyDays: dto.warrantyDays }
-          : {}),
-        ...(timing
-          ? timing
-          : dto.etaDescription !== undefined
-            ? { etaDescription: dto.etaDescription }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      // Audit #20: a blocked business can't keep editing its quote (the text reaches the customer).
+      if (user.role !== 'ADMIN') {
+        await assertNotBlockedInTx(tx, quote.provider.userId, quote.request.customer?.userId ?? '');
+      }
+      return tx.quotation.updateMany({
+        where: { id, status: 'PENDING' },
+        data: {
+          ...(dto.partsCost !== undefined ? { partsCost: parts } : {}),
+          ...(dto.labourCost !== undefined ? { labourCost: labour } : {}),
+          ...(dto.shippingCost !== undefined
+            ? { shippingCost: shipping }
             : {}),
-        ...(dto.deliveryMethod !== undefined
-          ? { deliveryMethod: dto.deliveryMethod }
-          : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-      },
+          totalCost,
+          ...(dto.partCondition !== undefined
+            ? { partCondition: dto.partCondition }
+            : {}),
+          ...(dto.warrantyDays !== undefined
+            ? { warrantyDays: dto.warrantyDays }
+            : {}),
+          ...(timing
+            ? timing
+            : dto.etaDescription !== undefined
+              ? { etaDescription: dto.etaDescription }
+              : {}),
+          ...(dto.deliveryMethod !== undefined
+            ? { deliveryMethod: dto.deliveryMethod }
+            : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+        },
+      });
     });
     if (saved.count === 0) {
       throw new ConflictException('This quote was just accepted or withdrawn, so it can no longer be edited. Refresh to see it.');

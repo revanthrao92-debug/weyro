@@ -1,11 +1,23 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUserPayload } from '../../common/types/auth-user-payload.type';
+import { blockPairKey } from '../../common/safety/blocks';
 import type { CreateBlockDto, CreateReportDto, ResolveReportDto } from './safety.dto';
 
 /** Log marker a CloudWatch alarm can email on, so reports are seen within the 24 h Apple expects. */
 export const CONTENT_REPORT_MARKER = 'CONTENT_REPORT';
 export const REMOVED_MESSAGE = 'Removed by Weyro';
+/** Open reports one person may have waiting at once (audit #22). */
+export const MAX_OPEN_REPORTS_PER_PERSON = 10;
 
 /**
  * Store rules (Apple guideline 1.2, Google UGC policy): users can report chat messages, reviews
@@ -25,11 +37,18 @@ export class SafetyService {
         ? { ...input, targetType: 'USER' as const, targetId: await this.otherParty(user, input.targetId) }
         : input;
     await this.assertReportable(user, dto.targetType, dto.targetId);
-    // One report per person per item; a repeat just returns the existing one.
-    const report = await this.prisma.contentReport.upsert({
-      where: { reporterId_targetType_targetId: { reporterId: user.sub, targetType: dto.targetType, targetId: dto.targetId } },
-      update: {},
-      create: { reporterId: user.sub, targetType: dto.targetType, targetId: dto.targetId, reason: dto.reason, details: dto.details },
+    const key = { reporterId: user.sub, targetType: dto.targetType, targetId: dto.targetId };
+    const report = await this.prisma.$transaction(async (tx) => {
+      // Audit #22: a few people can't bury everyone else's reports under a flood of their own. The
+      // per-person lock makes reports sent all at once count one after another.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reports:${user.sub}`}))`;
+      const existing = await tx.contentReport.findUnique({ where: { reporterId_targetType_targetId: key } });
+      // One report per person per item; a repeat just returns the existing one.
+      if (existing) return existing;
+      if ((await tx.contentReport.count({ where: { reporterId: user.sub, status: 'OPEN' } })) >= MAX_OPEN_REPORTS_PER_PERSON) {
+        throw new HttpException('You have many reports waiting. We will look at those first.', HttpStatus.TOO_MANY_REQUESTS);
+      }
+      return tx.contentReport.create({ data: { ...key, reason: dto.reason, details: dto.details } });
     });
     this.logger.warn(`${CONTENT_REPORT_MARKER}: ${dto.targetType} ${dto.targetId} reported for ${dto.reason} (report ${report.id})`);
     return { id: report.id, status: report.status };
@@ -70,10 +89,14 @@ export class SafetyService {
     const exists = await this.prisma.user.findUnique({ where: { id: blockedId }, select: { role: true } });
     if (!exists) throw new NotFoundException('User not found');
     if (exists.role === 'ADMIN') throw new ConflictException('Weyro support cannot be blocked');
-    await this.prisma.userBlock.upsert({
-      where: { blockerId_blockedId: { blockerId: user.sub, blockedId } },
-      update: {},
-      create: { blockerId: user.sub, blockedId },
+    await this.prisma.$transaction(async (tx) => {
+      // Audit #21: a message/quote/thread of this pair being written waits for this block (assertNotBlockedInTx).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${blockPairKey(user.sub, blockedId)}))`;
+      await tx.userBlock.upsert({
+        where: { blockerId_blockedId: { blockerId: user.sub, blockedId } },
+        update: {},
+        create: { blockerId: user.sub, blockedId },
+      });
     });
     return { blocked: true };
   }
@@ -124,11 +147,15 @@ export class SafetyService {
   // ── Admin ────────────────────────────────────────────────────────────────
 
   async listOpenReports() {
-    const reports = await this.prisma.contentReport.findMany({ where: { status: 'OPEN' }, orderBy: { createdAt: 'asc' }, take: 100 });
+    const [reports, total] = await Promise.all([
+      this.prisma.contentReport.findMany({ where: { status: 'OPEN' }, orderBy: { createdAt: 'asc' }, take: 100 }),
+      // Audit #22: the screen says when more are waiting behind the oldest 100.
+      this.prisma.contentReport.count({ where: { status: 'OPEN' } }),
+    ]);
     const items = await Promise.all(
       reports.map(async (r) => ({ ...r, preview: await this.preview(r.targetType, r.targetId) })),
     );
-    return { items };
+    return { items, total };
   }
 
   private async preview(type: string, id: string): Promise<string> {
@@ -154,7 +181,7 @@ export class SafetyService {
         if (report.targetType === 'MESSAGE') {
           await tx.message.update({ where: { id: report.targetId }, data: { content: REMOVED_MESSAGE, mediaUrls: [] } });
         } else if (report.targetType === 'REVIEW') {
-          const review = await tx.review.update({ where: { id: report.targetId }, data: { status: 'REMOVED' }, select: { providerId: true } });
+          const review = await tx.review.update({ where: { id: report.targetId }, data: { status: 'REMOVED', comment: null }, select: { providerId: true } });
           const active = await tx.review.findMany({ where: { providerId: review.providerId, status: 'ACTIVE' }, select: { rating: true } });
           const avg = active.length ? Number((active.reduce((a, r) => a + r.rating, 0) / active.length).toFixed(1)) : 0;
           await tx.providerProfile.update({ where: { id: review.providerId }, data: { avgRating: avg, totalReviews: active.length } });

@@ -318,16 +318,17 @@ export class BookingsService {
         },
       });
 
-      if (paymentGate.overridden) {
+      // Audit #29: every admin decision on a job is in /admin/activity-logs, not only payment overrides.
+      if (paymentGate.overridden || actorRole === 'ADMIN') {
         await tx.auditLog.create({
           data: {
             actorId: user.sub,
             actorRole: user.role,
-            action: 'booking.payment_override',
+            action: paymentGate.overridden ? 'booking.payment_override' : 'booking.admin_status',
             entityType: 'Booking',
             entityId: id,
             oldValues: { status: booking.status, paymentStatus: latestPayment?.status ?? null },
-            newValues: { status: newStatus, reason: paymentGate.reason },
+            newValues: { status: newStatus, reason: paymentGate.reason ?? metadata?.overrideReason ?? null },
           },
         });
       }

@@ -14,6 +14,8 @@ describe('SafetyService.block relationship check (audit #34)', () => {
       thread: { findFirst: jest.fn().mockResolvedValue(null) },
       booking: { findFirst: jest.fn().mockResolvedValue(null) },
       userBlock: { upsert: jest.fn().mockResolvedValue({}) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
     };
     service = new SafetyService(mockPrisma);
   });

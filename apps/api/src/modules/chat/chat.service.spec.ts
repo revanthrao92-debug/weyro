@@ -241,6 +241,13 @@ describe('ChatService', () => {
     it('still lets the customer write (e.g. to ask about a refund)', async () => {
       await expect(service.sendMessage('t-1', customerUser, 'hi')).resolves.toBeDefined();
     });
+
+    it("the alert to a suspended business doesn't name the customer (audit #23)", async () => {
+      await service.sendMessage('t-1', customerUser, 'hi');
+      expect(mockNotifications.sendPushNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-p', title: 'New message from a customer' }),
+      );
+    });
   });
 
   describe('markMessagesRead', () => {

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { OutboxDeliverer } from './outbox.service';
@@ -17,28 +18,53 @@ export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * STEP 5 outbox deliverer: an outbox row becomes an in-app notification
-   * + push fan-out through the standard (validation-safe) pipeline.
+   * STEP 5 outbox deliverer: a claimed batch becomes in-app notifications + pushes, in one query per
+   * step (active recipients, rows, tokens) and one push request per 100 messages. Every write comes
+   * before any push, so a failure here (the outbox retries the batch) sends nothing twice. Delivery
+   * stays at-least-once: if marking the batch sent fails after the pushes, they go again later.
    */
-  public deliverOutboxRow: OutboxDeliverer = (event) => {
-    const payload = event.payload as {
-      userId?: string;
-      title?: string;
-      body?: string;
-      data?: Record<string, unknown>;
-    };
-    if (!payload?.userId) {
-      // In-app rows require a user; nothing plausible to deliver
-      return Promise.resolve();
+  public deliverOutboxBatch: OutboxDeliverer = async (events) => {
+    // In-app rows require a user; an event without one has nothing to deliver.
+    // Fields are checked one by one: a single malformed payload must not fail (or drop) the batch.
+    const rows = events.flatMap((event) => {
+      const p = (event.payload ?? {}) as Record<string, unknown>;
+      if (typeof p.userId !== 'string' || !p.userId) return [];
+      const isObject = typeof p.data === 'object' && p.data !== null && !Array.isArray(p.data);
+      return [{
+        id: event.id,
+        userId: p.userId,
+        title: typeof p.title === 'string' ? p.title : 'Weyro',
+        body: typeof p.body === 'string' ? p.body : '',
+        data: (isObject ? p.data : {}) as Prisma.InputJsonObject,
+      }];
+    });
+    if (rows.length === 0) return;
+    // Deleted or deactivated accounts get nothing (and a removed user would fail the insert forever).
+    const active = new Set(
+      (
+        await this.prisma.user.findMany({
+          where: { id: { in: [...new Set(rows.map((r) => r.userId))] }, deletedAt: null, isActive: true },
+          select: { id: true },
+        })
+      ).map((u) => u.id),
+    );
+    const live = rows.filter((r) => active.has(r.userId));
+    if (live.length === 0) return;
+    // The outbox id doubles as the notification id, so a retried event never shows twice.
+    await this.prisma.notification.createMany({ data: live, skipDuplicates: true });
+    const tokens = await this.prisma.pushToken.findMany({
+      where: { userId: { in: [...active] } },
+      select: { userId: true, token: true },
+    });
+    const byUser = new Map<string, string[]>();
+    for (const t of tokens) {
+      if (Expo.isExpoPushToken(t.token)) byUser.set(t.userId, [...(byUser.get(t.userId) ?? []), t.token]);
     }
-    return this.sendPushNotification({
-      // The outbox id doubles as the notification id, so a retried event never shows twice.
-      id: event.id,
-      userId: payload.userId,
-      title: payload.title ?? 'Weyro',
-      body: payload.body ?? '',
-      data: payload.data,
-    }) as unknown as Promise<void>;
+    await this.dispatch(
+      live.flatMap((r) =>
+        (byUser.get(r.userId) ?? []).map((to) => ({ to, sound: 'default' as const, title: r.title, body: r.body, data: r.data })),
+      ),
+    );
   };
 
   async registerPushToken(userId: string, dto: RegisterPushTokenDto, familyId?: string) {
@@ -81,14 +107,12 @@ export class NotificationsService {
   }
 
   async sendPushNotification(params: {
-    /** Set by the outbox: a retry of the same event reuses the row instead of adding a copy. */
-    id?: string;
     userId: string;
     title: string;
     body: string;
     data?: any;
   }) {
-    const { id, userId, title, body, data } = params;
+    const { userId, title, body, data } = params;
 
     // Deleted or deactivated accounts get nothing (and a removed user would fail the insert forever).
     const recipient = await this.prisma.user.findFirst({
@@ -100,10 +124,9 @@ export class NotificationsService {
     }
 
     // 1. Save in-app notification in database
-    const row = { userId, title, body, data: data || {} };
-    const notification = id
-      ? await this.prisma.notification.upsert({ where: { id }, create: { id, ...row }, update: {} })
-      : await this.prisma.notification.create({ data: row });
+    const notification = await this.prisma.notification.create({
+      data: { userId, title, body, data: data || {} },
+    });
 
     // 2. Fetch user's registered push tokens
     const tokens = await this.prisma.pushToken.findMany({
@@ -127,6 +150,13 @@ export class NotificationsService {
       data: data || {},
     }));
 
+    await this.dispatch(messages);
+
+    return { notification, sentPushCount: validTokens.length };
+  }
+
+  /** Sends pushes in Expo's chunks (100 a request); drops tokens Expo says are no longer registered. */
+  private async dispatch(messages: ExpoPushMessage[]): Promise<void> {
     const chunks = this.expo.chunkPushNotifications(messages);
     for (const chunk of chunks) {
       try {
@@ -155,8 +185,6 @@ export class NotificationsService {
         this.logger.error(`Push dispatch error: ${err.message}`);
       }
     }
-
-    return { notification, sentPushCount: validTokens.length };
   }
 
   async getUserNotifications(

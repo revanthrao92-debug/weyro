@@ -85,7 +85,24 @@ export class AccountDeletionService {
         });
         await tx.serviceRequest.updateMany({
           where: { customerId },
-          data: { address: 'Deleted', dropoffAddress: null },
+          // 0,0 rather than null: the columns are required; `location` is generated from them.
+          data: {
+            title: 'Deleted', // towing titles name the drop-off place; part names are typed
+            address: 'Deleted',
+            description: 'Deleted',
+            latitude: 0,
+            longitude: 0,
+            dropoffAddress: null,
+            dropoffLatitude: null,
+            dropoffLongitude: null,
+          },
+        });
+        // The delivery address typed at accept and the provider's notes can name or locate the person.
+        await tx.booking.updateMany({ where: { customerId }, data: { completionNotes: null } });
+        // An old signed checkout link must not settle an order for an erased account (audit #15).
+        await tx.sparePartOrder.updateMany({
+          where: { customerId, status: { in: ['PENDING', 'FAILED'] } },
+          data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED' },
         });
         await tx.requestMedia.deleteMany({ where: { request: { customerId } } });
         // Retained (delivered) parts orders are tax records, but they must stop

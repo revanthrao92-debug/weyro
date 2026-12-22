@@ -22,9 +22,9 @@ export class OutboxCronService {
     if (this.outbox && this.notifications) {
       // Register the notifications module's deliverer so the outbox can hop
       // straight to a validated pipeline (in-app copy + push fan-out).
-      const deliverer = this.notifications.deliverOutboxRow;
-      this.outbox.registerDeliverer((event) =>
-        deliverer.call(this.notifications, event),
+      const deliverer = this.notifications.deliverOutboxBatch;
+      this.outbox.registerDeliverer((events) =>
+        deliverer.call(this.notifications, events),
       );
     }
   }
@@ -40,7 +40,7 @@ export class OutboxCronService {
       // Start at a random point in the first 2 s, so replicas (all on the same 10 s schedule)
       // don't drain at the same instant. Jitter + budget stay under the 10 s tick.
       await new Promise((resolve) => setTimeout(resolve, Math.random() * DRAIN_JITTER_MS));
-      const delivered = await this.outbox.drain(50, 7_000);
+      const delivered = await this.outbox.drain(100, 7_000);
       if (delivered > 0) {
         this.logger.log(`Outbox drained: ${delivered} event(s) delivered`);
       }

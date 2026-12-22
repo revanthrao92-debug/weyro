@@ -65,8 +65,15 @@ export type OpenReport = {
 export function useAdminReports() {
   return useQuery({
     queryKey: ['adminReports'],
-    queryFn: () => apiClient<{ items: OpenReport[] }>('/admin/reports'),
+    queryFn: () => apiClient<{ items: OpenReport[]; total?: number }>('/admin/reports'),
   });
+}
+
+/** The list holds the oldest 100; say so when more are waiting (audit #22). */
+export function reportQueueNote(shown: number, total: number | undefined): string | null {
+  return total !== undefined && total > shown
+    ? `Showing the oldest ${shown} of ${total}. Handle these to see the rest.`
+    : null;
 }
 
 export function useResolveReport() {
