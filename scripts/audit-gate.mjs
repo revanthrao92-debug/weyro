@@ -49,42 +49,7 @@ function isCovered(vulns, known, name, path = []) {
   );
 }
 
-// Self-check of the rule on a small tree, every run, so a wrong edit fails CI instead of passing.
-{
-  const adv = (id, severity = 'high') => ({ url: `https://github.com/advisories/${id}`, severity });
-  const H = 'high';
-  const known = {
-    'GHSA-k': { in: 'leaf', via: ['mid', 'mid2'] },
-    'GHSA-k2': { in: 'leaf2', via: ['p2'] },
-  };
-  const t = {
-    leaf: { severity: H, via: [adv('GHSA-k')] },
-    mid: { severity: H, via: ['leaf'] },
-    mid2: { severity: H, via: ['leaf'] },
-    diamond: { severity: H, via: ['mid', 'mid2'] },
-    stranger: { severity: H, via: ['leaf'] }, // pulls the known package in, but isn't a listed dependent
-    leaf2: { severity: H, via: [adv('GHSA-k2'), adv('GHSA-new')] }, // known package, new advisory
-    p2: { severity: H, via: ['leaf2'] },
-    other: { severity: H, via: [adv('GHSA-other')] },
-    mixed: { severity: H, via: ['mid', 'other'] },
-    own: { severity: H, via: ['mid', adv('GHSA-own', 'critical')] },
-    mod: { severity: 'moderate', via: [adv('GHSA-mod', 'moderate')] },
-    withModerate: { severity: H, via: ['mid', 'mod'] },
-    missing: { severity: H, via: ['mid', 'ghost'] },
-    loopA: { severity: H, via: ['loopB', 'mid'] },
-    loopB: { severity: H, via: ['loopA'] },
-  };
-  const expected = {
-    leaf: true, mid: true, diamond: true, withModerate: true,
-    stranger: false, leaf2: false, p2: false, other: false, mixed: false, own: false, missing: false, loopA: false,
-  };
-  for (const [n, want] of Object.entries(expected)) {
-    if (isCovered(t, known, n) !== want) {
-      console.error(`Audit gate script bug (self-check): "${n}" should be ${want ? 'allowed' : 'blocked'}.`);
-      process.exit(1);
-    }
-  }
-}
+// Tested end to end with fake audit reports: apps/api/src/test/batch-c-audit-gate.spec.ts.
 
 let report;
 try {

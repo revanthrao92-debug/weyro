@@ -5,7 +5,8 @@ import * as path from 'node:path';
 
 /**
  * Audits #46/#47: the dependency audit gate must fail closed when npm audit cannot run,
- * and its allow-list must not match inherited Object.prototype properties.
+ * and its allow-list must not match inherited Object.prototype properties. Since 2026-12-22 the
+ * allow-list is keyed by advisory ID and only through listed dependents.
  */
 const SCRIPT = path.resolve(__dirname, '../../../..', 'scripts/audit-gate.mjs');
 
@@ -46,10 +47,53 @@ describe('scripts/audit-gate.mjs (audit #46, #47)', () => {
     expect(run.output).toMatch(/BLOCKED/);
   });
 
-  it('allows a tracked KNOWN entry', () => {
-    const run = runGate(report({ prisma: { severity: 'high' } }), 1);
+  // KNOWN is keyed by advisory ID; plist's GHSA-rwwr-mcmf-whxp may reach us only through simple-plist.
+  const adv = (id: string, severity = 'high') => ({ url: `https://github.com/advisories/${id}`, severity });
+  const plistChain = {
+    plist: { severity: 'high', via: [adv('GHSA-rwwr-mcmf-whxp')] },
+    'simple-plist': { severity: 'high', via: ['plist'] },
+    xcode: { severity: 'high', via: ['simple-plist'] },
+  };
+  const blocked = (vulns: unknown, name: string) => {
+    const run = runGate(report(vulns), 1);
+    expect(run.status).toBe(1);
+    expect(run.output).toMatch(new RegExp(`BLOCKED high: ${name}\\b`));
+  };
+
+  it('allows a tracked advisory and the packages that reach it only through its listed dependents', () => {
+    const run = runGate(report(plistChain), 1);
     expect(run.status).toBe(0);
-    expect(run.output).toMatch(/Allowed \(tracked\)/);
+    expect(run.output).toMatch(/Allowed \(tracked\): plist, simple-plist, xcode/);
+  });
+
+  it('blocks a new advisory on a tracked package', () => {
+    blocked({ ...plistChain, plist: { severity: 'high', via: [adv('GHSA-rwwr-mcmf-whxp'), adv('GHSA-zzzz-zzzz-zzzz')] } }, 'plist');
+  });
+
+  it('blocks a package that pulls a tracked one in without being a listed dependent', () => {
+    blocked({ parse5: { severity: 'high', via: [adv('GHSA-wp8c-jm64-5g84')] }, cheerio: { severity: 'high', via: ['parse5'] } }, 'cheerio');
+  });
+
+  it('blocks a dependent that has an advisory of its own', () => {
+    blocked({ ...plistChain, xcode: { severity: 'high', via: ['simple-plist', adv('GHSA-own0-own0-own0', 'critical')] } }, 'xcode');
+  });
+
+  it('ignores causes below high, as the rest of the gate does', () => {
+    const run = runGate(report({
+      ...plistChain,
+      expo: { severity: 'high', via: ['xcode', 'fingerprint'] },
+      fingerprint: { severity: 'moderate', via: [adv('GHSA-mod0-mod0-mod0', 'moderate')] },
+    }), 1);
+    expect(run.status).toBe(0);
+  });
+
+  it('fails closed on a reference with no entry, and on a dependency cycle', () => {
+    blocked({ ...plistChain, expo: { severity: 'high', via: ['xcode', 'ghost'] } }, 'expo');
+    blocked({ ...plistChain, a: { severity: 'high', via: ['b', 'xcode'] }, b: { severity: 'high', via: ['a'] } }, 'a');
+  });
+
+  it('#47 an advisory ID named after an Object.prototype property is not on the allow-list', () => {
+    blocked({ plist: { severity: 'high', via: [adv('constructor')] } }, 'plist');
   });
 
   it('#47 blocks a high advisory for a package named after an Object.prototype property', () => {
