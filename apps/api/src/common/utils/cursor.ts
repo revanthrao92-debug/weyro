@@ -1,5 +1,6 @@
 /**
- * Opaque cursor pagination using (createdAt, id) tuples.
+ * Opaque cursor pagination using (date, id) tuples. The date is usually createdAt; a list sorted by
+ * another date stores that one in the tuple's `createdAt` field (chat threads: lastMessageAt).
  *
  * Instead of exposing raw database IDs as cursors (which can skip rows on
  * concurrent inserts), we encode a { createdAt, id } tuple. Queries then use
@@ -28,12 +29,17 @@ export function encodeCursor({ createdAt, id }: CursorTuple): string {
 
 /**
  * The link to the next page of a (date desc, id desc) list: built from the page's last row when the page
- * is full, null otherwise. `at` picks the date the list is sorted by (createdAt unless told otherwise).
+ * is full, null otherwise. Rows must carry `createdAt`, or pass `at` for the date the list is sorted by
+ * (two signatures, so a query that forgets the date fails the typecheck instead of crashing on a full page).
+ * shortcut: an exactly full last page still gets a link (fetches `limit`, not limit+1), so the next fetch
+ * is empty; fix here once (limit+1) if that extra round trip matters.
  */
-export function nextPageCursor<T extends { id: string; createdAt?: Date }>(
+export function nextPageCursor<T extends { id: string; createdAt: Date }>(rows: T[], limit: number): string | null;
+export function nextPageCursor<T extends { id: string }>(rows: T[], limit: number, at: (row: T) => Date): string | null;
+export function nextPageCursor<T extends { id: string }>(
   rows: T[],
   limit: number,
-  at: (row: T) => Date = (row) => row.createdAt as Date,
+  at: (row: T) => Date = (row) => (row as T & { createdAt: Date }).createdAt,
 ): string | null {
   const last = rows[rows.length - 1];
   return rows.length === limit && last ? encodeCursor({ createdAt: at(last).toISOString(), id: last.id }) : null;
