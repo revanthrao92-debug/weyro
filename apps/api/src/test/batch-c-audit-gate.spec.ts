@@ -92,6 +92,21 @@ describe('scripts/audit-gate.mjs (audit #46, #47)', () => {
     blocked({ ...plistChain, a: { severity: 'high', via: ['b', 'xcode'] }, b: { severity: 'high', via: ['a'] } }, 'a');
   });
 
+  // domutils (GHSA-42h4-gpjh-8xhf) is allowed only on the whole path react-native-svg -> css-select -> domutils.
+  const svgChain = {
+    domutils: { severity: 'high', via: [adv('GHSA-42h4-gpjh-8xhf')] },
+    'css-select': { severity: 'high', via: ['domutils'] },
+    'react-native-svg': { severity: 'moderate', via: ['css-select'] },
+  };
+
+  it('allows the tracked domutils advisory on its known path (react-native-svg)', () => {
+    expect(runGate(report(svgChain), 1).status).toBe(0);
+  });
+
+  it('blocks any other package that reaches css-select (the parent is common, so the whole path is pinned)', () => {
+    blocked({ ...svgChain, cheerio: { severity: 'high', via: ['css-select'] } }, 'cheerio');
+  });
+
   it('#47 an advisory ID named after an Object.prototype property is not on the allow-list', () => {
     blocked({ plist: { severity: 'high', via: [adv('constructor')] } }, 'plist');
   });

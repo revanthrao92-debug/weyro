@@ -3,31 +3,48 @@
 // tracked, and only fixable by a major upgrade. Each entry must say why and when it goes away.
 import { execSync } from 'node:child_process';
 
-// Known advisories, by ID. Each is allowed only in the package that has it (`in`), and only when that
-// package is reached directly through the listed dependents (`via`). A new advisory (even on the same
-// package), or a new package pulling the vulnerable one in (say, into the API), still blocks.
+// Known advisories, by ID. Each is allowed only in the package that has it (`in`) and only along the
+// path in `allow`: package -> the only packages allowed to depend on it directly. Pin the path as far as
+// the parents are common (css-select is used widely, so domutils pins its grandparent too). A new
+// advisory (even on the same package), or any other package on the path (say, in the API), still blocks.
 // Each entry says when it goes away.
 const KNOWN = {
-  'GHSA-ggr8-5vv4-36mx': { in: 'deepmerge-ts', via: ['@prisma/config'], until: 'Prisma 7 upgrade (docs/LAUNCH_TODO.md)' },
-  'GHSA-7589-6fvf-x4pw': { in: 'effect', via: ['@prisma/config'], until: 'Prisma 7 upgrade (docs/LAUNCH_TODO.md)' },
+  'GHSA-ggr8-5vv4-36mx': {
+    in: 'deepmerge-ts',
+    allow: { 'deepmerge-ts': ['@prisma/config'] },
+    until: 'Prisma 7 upgrade (docs/LAUNCH_TODO.md)',
+  },
+  'GHSA-7589-6fvf-x4pw': {
+    in: 'effect',
+    allow: { effect: ['@prisma/config'] },
+    until: 'Prisma 7 upgrade (docs/LAUNCH_TODO.md)',
+  },
   // 2026-12-22: Expo's build tools (xcode -> simple-plist) parse our own iOS plist files; not in the
   // app bundle or the API. The fixed plist 5 is ESM-only, so it can't be forced under simple-plist.
-  'GHSA-rwwr-mcmf-whxp': { in: 'plist', via: ['simple-plist'], until: 'next Expo SDK upgrade' },
+  'GHSA-rwwr-mcmf-whxp': { in: 'plist', allow: { plist: ['simple-plist'] }, until: 'next Expo SDK upgrade' },
   // 2026-12-22: jsdom 26 under jest-expo, the app's unit-test environment only. Fixed in parse5 8.1.1,
   // which needs jsdom 27+.
-  'GHSA-wp8c-jm64-5g84': { in: 'parse5', via: ['jsdom', '@types/jsdom'], until: 'jest-expo on jsdom 27+' },
+  'GHSA-wp8c-jm64-5g84': {
+    in: 'parse5',
+    allow: { parse5: ['jsdom', '@types/jsdom'] },
+    until: 'jest-expo on jsdom 27+',
+  },
   // 2026-12-23: react-native-svg -> css-select 5 -> domutils 3 (CPU on huge nested documents). Only
-  // reached when the app parses SVG/CSS text (SvgXml/SvgCss/SvgUri), which Weyro never does: icons are
-  // components. No fixed version fits css-select 5. Goes when react-native-svg moves to css-select 6+.
-  'GHSA-42h4-gpjh-8xhf': { in: 'domutils', via: ['css-select'], until: 'react-native-svg on css-select 6+' },
+  // reached when the app parses SVG/CSS text (SvgXml, SvgCss, SvgUri...), which Weyro never does and the
+  // mobile lint forbids. No fixed version fits css-select 5. Goes when react-native-svg moves to 6+.
+  'GHSA-42h4-gpjh-8xhf': {
+    in: 'domutils',
+    allow: { domutils: ['css-select'], 'css-select': ['react-native-svg'] },
+    until: 'react-native-svg on css-select 6+',
+  },
 };
 
 const SERIOUS = ['high', 'critical'];
 const advisoryId = (advisory) => String(advisory.url ?? '').split('/').pop();
 
 /**
- * True when every high/critical cause behind `name` is a KNOWN advisory, reached only through its
- * listed dependents. Causes below high are ignored, as everywhere in this gate. A reference with no
+ * True when every high/critical cause behind `name` is a KNOWN advisory, reached only along its
+ * `allow` path. Causes below high are ignored, as everywhere in this gate. A reference with no
  * entry, or a dependency cycle, blocks (fail closed).
  */
 function isCovered(vulns, known, name, path = []) {
@@ -46,8 +63,9 @@ function isCovered(vulns, known, name, path = []) {
         return Object.hasOwn(known, id) && known[id].in === name;
       }
       if (!vulns[cause]) return false;
-      const entries = Object.values(known).filter((k) => k.in === cause);
-      if (!entries.every((k) => k.via.includes(name))) return false;
+      // Every known advisory that pins who may depend on `cause` must list `name`.
+      const rules = Object.values(known).filter((k) => Object.hasOwn(k.allow, cause));
+      if (!rules.every((k) => k.allow[cause].includes(name))) return false;
       return isCovered(vulns, known, cause, [...path, name]);
     })
   );
