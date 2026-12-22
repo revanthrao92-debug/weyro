@@ -38,6 +38,9 @@ accounts), **Together** (submission). Background on why each item matters is at 
 
 ## 4. Website pages (Claude writes, You approve)
 - [ ] Privacy Policy page (public link, not a PDF, no login)
+      (23 Dec: privacy + delete-account pages matched to the code in ~/work/weyro-web, NOT yet published;
+      backup of the old pages: ~/work/weyro-audit/backup-weyro-web-2026-12-23. Still needs company name,
+      address, Grievance Officer and the publish date.)
 - [ ] Terms of Service page
 - [ ] Refund / cancellation policy page
 - [ ] Delete-account page (`weyro.in/delete-account`, required by Google)

@@ -394,9 +394,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
    (`apiRunning=false`) until keys are filled. BUG-27: Prisma already locks migrations; tasks now retry
    while locked and get 10 min to start. BUG-28: `docker-compose.prod.yml` removed (AWS only).
    Not yet proven on real AWS (account still locked to Sydney).
-2. **AWS account:** locked to Sydney (`ap-southeast-2`); Mumbai is blocked by the account's rules
-   until the user upgrades the plan / turns on advanced features. The GitHub OIDC provider is also
-   blocked on the Free plan.
+2. **AWS account: fixed 2026-11-30.** Mumbai (`ap-south-1`) is unlocked and every stack deploys there
+   (`infra/lib/config.ts`); GitHub deploys use the OIDC role (staging deploys on 22–23 Dec used it).
 3. **Lists: fixed 2026-12-01.** The paging rule is wrapped in `AND` (`common/utils/cursor.ts`), so a BOTH
    account's own `OR` no longer overwrites it (page 2 repeated page 1). The app's Bookings, My requests,
    Shop, Alerts and Messages screens load every page (`hooks/usePagedList.ts`: scroll lists load on scroll,

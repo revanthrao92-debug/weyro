@@ -111,12 +111,16 @@ Data is encrypted in transit: **Yes**. Users can request deletion: **Yes** (in a
 | Approximate location | Yes | No | Optional | App functionality |
 | Purchase history | Yes | No | Required | App functionality (bookings, orders, refunds) |
 | Other in-app messages (chat) | Yes | No | Optional | App functionality |
+| Other user-generated content (request descriptions, reviews) | Yes | No | Required for requests; reviews optional | App functionality |
+| Other info (vehicle: make, model, registration number, optional VIN) | Yes | No | Required for requests | App functionality |
 | Photos | Yes | No | Optional | App functionality (damage photos, listings) |
 | Files and docs (partner KYC) | Yes | No | Required for partners | Fraud prevention, security |
 | Crash logs / diagnostics | Yes (when Sentry is on) | No | Required | Analytics (app stability) |
 | Device or other IDs (push token) | Yes | No | Optional | App functionality (notifications) |
 
-*Shared: transfers to service providers that process data for Weyro (AWS, Razorpay, MSG91, Expo push, Sentry) and data shown to the other party of a job at the user's request are not "sharing" under Google's definitions.
+*Shared: transfers to service providers that process data for Weyro (AWS, Razorpay, MSG91, Expo push, Mapbox address search, Sentry) and data shown to the other party of a job at the user's request are not "sharing" under Google's definitions. Card and UPI details are entered on Razorpay's own checkout page, not in the app.
+
+Checked against the code on 23 Dec 2026 (privacy page updated the same night). Crash logs: the current builds have no Sentry key, so none are collected until Sentry is switched on.
 
 ## 7. Apple: App Privacy ("nutrition label")
 
@@ -125,6 +129,7 @@ Data used to track you: **None**. Data linked to you (all for App Functionality 
 - Location: Precise Location, Coarse Location
 - User Content: Photos, Other User Content (chat messages, reviews, partner documents)
 - Identifiers: User ID, Device ID (push token)
+- Other Data: vehicle details (make, model, registration number, optional VIN)
 - Purchases: Purchase History
 - Diagnostics: Crash Data (App Functionality / analytics of stability), only once Sentry is turned on
 
