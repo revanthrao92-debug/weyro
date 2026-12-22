@@ -30,6 +30,8 @@ import { confirmAction, notice } from '@/lib/confirm';
 import { formatDate, labelize, plural, formatPhone } from '@/utils/format';
 import { palette, spacing, typography, type StatusTone } from '@/theme';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
+import { GaragePrices } from '@/components/admin/GaragePrices';
+import type { ProviderType } from '@weyro/api-contracts';
 
 const FILTERS = ['ALL', 'PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'] as const;
 const FILTER_LABEL: Record<(typeof FILTERS)[number], string> = {
@@ -257,6 +259,8 @@ function ProviderRow({
               ) : (
                 <Text style={styles.meta}>No documents uploaded.</Text>
               )}
+
+              <GaragePrices providerId={item.id} providerType={item.providerType as ProviderType} />
 
               <Input
                 label="Note for the record (optional)"

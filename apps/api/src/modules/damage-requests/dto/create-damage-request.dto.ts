@@ -40,4 +40,6 @@ export class CreateDamageRequestDto implements CreateServiceRequestInput {
   roadsideKind?: 'BATTERY' | 'TYRE' | 'FUEL';
   vehicleWeightKg?: number;
   expiresInDays?: number;
+  jobType?: CreateServiceRequestInput['jobType'];
+  carSize?: CreateServiceRequestInput['carSize'];
 }

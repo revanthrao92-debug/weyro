@@ -1,3 +1,4 @@
+import { CAR_SIZE_LABELS, jobTypeForFormValue, type CarSize, type JobTypeId } from '@weyro/api-contracts';
 import type { CreateServiceRequest } from '@/hooks/useRequests';
 import type { PickedLocation } from '@/maps/types';
 import { haversineMeters } from '@/maps/geo';
@@ -1014,5 +1015,44 @@ export function buildPayload(
       ctx.values.serviceMode === 'ON_SITE' ? 'ON_SITE' : 'WORKSHOP_VISIT';
   }
 
+  const { jobType, carSize } = priceKeysFor(config.category, ctx.values);
+  if (jobType) payload.jobType = jobType;
+  if (carSize) payload.carSize = carSize;
+
   return payload;
+}
+
+const BODY_PANELS = ['Front bumper', 'Rear bumper', 'Bonnet', 'Door', 'Fender', 'Roof'];
+/** The detailing form's size answers are the shared size labels ("Hatchback", "SUV", ...). */
+const CAR_SIZE_BY_ANSWER = Object.fromEntries(
+  Object.entries(CAR_SIZE_LABELS).map(([size, label]) => [label, size as CarSize]),
+) as Record<string, CarSize>;
+
+/**
+ * Price guide keys from answers the form already asks, so customers get no new question
+ * (docs/PRICE_SUGGESTIONS_PLAN.md). Null when the answers aren't one standard job ("Other",
+ * several detailing services, damage that isn't one body panel or the windscreen).
+ */
+export function priceKeysFor(
+  category: ServiceCategory,
+  values: DraftValues,
+): { jobType: JobTypeId | null; carSize: CarSize | null } {
+  if (category === 'MAINTENANCE') return { jobType: jobTypeForFormValue(category, values.serviceType), carSize: null };
+  if (category === 'INSPECTION') return { jobType: jobTypeForFormValue(category, values.inspectionType), carSize: null };
+  if (category === 'DETAILING') {
+    const picked = chipValues(values.detailingServices);
+    return {
+      jobType: picked.length === 1 ? jobTypeForFormValue(category, picked[0]) : null,
+      carSize: CAR_SIZE_BY_ANSWER[values.carSize] ?? null,
+    };
+  }
+  if (category === 'REPAIR') {
+    if (['Dent', 'Scratch', 'Paint damage'].includes(values.damageType) && BODY_PANELS.includes(values.affectedArea)) {
+      return { jobType: 'BODY_PANEL_REPAIR', carSize: null };
+    }
+    if (values.affectedArea === 'Windscreen' && ['Crack', 'Broken part'].includes(values.damageType)) {
+      return { jobType: 'WINDSCREEN_REPLACEMENT', carSize: null };
+    }
+  }
+  return { jobType: null, carSize: null };
 }

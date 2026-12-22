@@ -1,3 +1,4 @@
+import type { CarSize, JobTypeId, PriceGuide } from '@weyro/api-contracts';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api-client';
 import {
@@ -51,6 +52,8 @@ export type ServiceRequest = {
   expiresAt: string;
   /** New quotes stop here (accepting still works until expiresAt). Missing on older requests. */
   quotesUntil?: string | null;
+  /** Customer only: what garages usually charge for this job (real data, or null). */
+  priceGuide?: PriceGuide | null;
   createdAt: string;
   quotationsCount?: number;
   quotations?: Quotation[];
@@ -102,6 +105,9 @@ export type CreateServiceRequest = {
   vehicleWeightKg?: number;
   roadsideKind?: string;
   expiresInDays?: number;
+  /** Price guide: the specific job the answers stand for, and the car size (detailing). */
+  jobType?: JobTypeId;
+  carSize?: CarSize;
 };
 
 export type CreateQuotation = {

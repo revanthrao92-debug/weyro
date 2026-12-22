@@ -72,7 +72,16 @@ studio lists (price per car size) and books instantly.
    customer; a `vehicleId` must be the customer's own. `expiresAt` = now + 7 days (default),
    `quotesUntil` = now + 24 h. In the same transaction, an outbox ping goes to up to 50 matching
    businesses: VERIFIED, `isAvailable`, not deleted, right type, and the request inside **the
-   business's own `serviceRadiusKm`** (`getBroadcastRecipientsQuery`, geo.ts).
+   business's own `serviceRadiusKm`** (`getBroadcastRecipientsQuery`, geo.ts). The request stores
+   `jobType` (from the form's existing answers, validated against the category) and `carSize`
+   (detailing form, else from the car model) for the price guide.
+   **Price guide (2026-12-22, owner rule: never fake data):** the customer's request page (and only
+   the customer's/admin's; businesses would quote to it) carries `priceGuide`: real quotes on Weyro
+   for that job + size (20 quotes from 5 garages, last 180 days, withdrawn/demo excluded, 25th–75th
+   percentile) first; else an estimate from at least 3 verified, non-demo garages' own price lists
+   (`garage_prices`, admin-entered, audit-logged, median low–median high); else null. Always worded
+   with its source and "Garages set their own prices". Plan and rules: docs/PRICE_SUGGESTIONS_PLAN.md;
+   onboarding sheet: docs/GARAGE_PRICE_SHEET.md.
 2. **Feed** (garage "Requests"): the business's registered location (never caller-supplied), radius
    25 km by default, its categories only, towing capacity respected. The customer's exact address and
    drop-off are masked until the business wins the job; the app never copies them into the description
@@ -302,7 +311,7 @@ The provider feed reads the partial index `service_requests_feed_order_idx` in o
 User → CustomerProfile (vehicles, saved addresses, requests, bookings, orders, driver bookings) and/or
 ProviderProfile (location, radius, verification, rating, `completedJobs`, `isAvailable`,
 DriverProfile + availability). ServiceRequest → RequestMedia, Quotation → Booking → Payment → Refund,
-Review. SparePart → SparePartOrder. DriverBooking. Thread → Message. Notification, PushToken,
+Review. ProviderProfile → GaragePrice (its usual prices per job + car size). SparePart → SparePartOrder. DriverBooking. Thread → Message. Notification, PushToken,
 OutboxEvent, AuditLog, Event (activity history; never stores the free-text `carrierName` or
 `shippingCity`, audit #38; day files exported to S3 before 2026-12-13 may still hold them: delete
 `datasets/events/` day files up to 2026-12-13 so they re-export clean), UploadedObject, PendingUpload, OTP/OtpSend, IdempotencyKey,

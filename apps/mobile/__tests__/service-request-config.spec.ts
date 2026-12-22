@@ -8,6 +8,7 @@ import {
   addDaysISO,
   buildPayload,
   composeDescription,
+  priceKeysFor,
   composeTitle,
   displayFieldValue,
   initialValues,
@@ -281,6 +282,26 @@ describe('submission mapping', () => {
     },
   );
 
+  it('price guide: sends the job type the answers stand for, with no new question', () => {
+    const maintenance = buildPayload(SERVICE_CONFIGS.MAINTENANCE, context(validValues.MAINTENANCE), { photos: [] });
+    expect(maintenance.jobType).toBe('GENERAL_SERVICE'); // validValues: serviceType 'Full service'
+    const towing = buildPayload(SERVICE_CONFIGS.TOWING, context(validValues.TOWING, explicitLocation.TOWING), { photos: [] });
+    expect(towing.jobType).toBeUndefined();
+  });
+
+  it('price guide keys per service', () => {
+    expect(priceKeysFor('MAINTENANCE', { serviceType: 'Oil & filter' })).toEqual({ jobType: 'OIL_CHANGE', carSize: null });
+    expect(priceKeysFor('MAINTENANCE', { serviceType: 'Other' })).toEqual({ jobType: null, carSize: null });
+    expect(priceKeysFor('INSPECTION', { inspectionType: 'Pre-purchase' }).jobType).toBe('PRE_PURCHASE_INSPECTION');
+    // Detailing: one service is a job type; several are not one job. The size question is used.
+    expect(priceKeysFor('DETAILING', { detailingServices: 'Ceramic coating', carSize: 'SUV' })).toEqual({ jobType: 'CERAMIC_COATING', carSize: 'SUV' });
+    expect(priceKeysFor('DETAILING', { detailingServices: 'Foam wash, Ceramic coating', carSize: 'Sedan' })).toEqual({ jobType: null, carSize: 'SEDAN' });
+    // Repair: a dent or scratch on one body panel, or a broken windscreen; anything else isn't a standard job.
+    expect(priceKeysFor('REPAIR', { damageType: 'Dent', affectedArea: 'Door' }).jobType).toBe('BODY_PANEL_REPAIR');
+    expect(priceKeysFor('REPAIR', { damageType: 'Crack', affectedArea: 'Windscreen' }).jobType).toBe('WINDSCREEN_REPLACEMENT');
+    expect(priceKeysFor('REPAIR', { damageType: 'Broken part', affectedArea: 'Underside' }).jobType).toBeNull();
+  });
+
   it('sends towing dropoff, equipment and garage fulfilment', () => {
     const ctx = context(validValues.TOWING, {
       location: HOME,
@@ -429,6 +450,9 @@ describe('submission mapping', () => {
       'roadsideKind',
       'vehicleWeightKg',
       'expiresInDays',
+      // Price guide keys (packages/validation CreateServiceRequestSchema accepts them).
+      'jobType',
+      'carSize',
     ]);
     Object.keys(payload).forEach((key) => expect(allowed.has(key)).toBe(true));
   });

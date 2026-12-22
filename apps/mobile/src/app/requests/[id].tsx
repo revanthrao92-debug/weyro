@@ -40,6 +40,7 @@ import {
 import { palette, spacing, radii, typography } from '@/theme';
 import { titleize as labelize, requestStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
 import { isNotFound } from '@/services/api-client';
+import { priceGuideText } from '@/utils/priceGuide';
 import { confirmAction, notice } from '@/lib/confirm';
 
 type RequestParams = { id: string };
@@ -95,6 +96,7 @@ export default function RequestDetailScreen() {
 
   const [sortBy, setSortBy] = useState<QuoteSort>('cheapest');
   const quotes = sortQuotes(quotesData?.items ?? [], sortBy);
+  const guideText = request?.priceGuide ? priceGuideText(request.priceGuide) : null;
   const quoteMarkers = quoteMarkersFor(quotes);
   const quotesLeft = timeLeft(request?.quotesUntil, now);
   const quoteCardW = Math.min(windowWidth - 64, 400);
@@ -198,6 +200,13 @@ export default function RequestDetailScreen() {
                 ? `No new quotes now. Pick one of the ${quotes.length} you have.`
                 : 'No quotes came in. Cancel this request and post it again to try once more.'}
           </Text>
+        ) : null}
+
+        {isOwner && guideText ? (
+          <View style={styles.priceGuide}>
+            <Text style={styles.priceGuideRange}>{guideText.headline}</Text>
+            <Text style={styles.priceGuideSource}>{guideText.source}</Text>
+          </View>
         ) : null}
 
         {quotesLoading ? (
@@ -438,6 +447,10 @@ function QuoteCard({
 const styles = StyleSheet.create({
   body: { padding: spacing.lg, paddingBottom: spacing.xxl },
   windowNote: { ...typography.caption, color: palette.textSecondary, marginBottom: spacing.sm },
+  // Price guide: coloured text, no box (house style).
+  priceGuide: { marginBottom: spacing.sm },
+  priceGuideRange: { ...typography.bodyMedium, color: palette.accent },
+  priceGuideSource: { ...typography.caption, color: palette.textSecondary },
   markerRow: { flexDirection: 'row', marginTop: spacing.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm },
   topBar: {

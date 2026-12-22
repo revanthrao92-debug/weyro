@@ -1,3 +1,4 @@
+import type { CarSize, JobTypeId } from '@weyro/api-contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../services/api-client';
 
@@ -313,5 +314,45 @@ export function useAdminRecord(ref: string | undefined) {
     enabled: Boolean(ref),
     queryFn: async () => apiClient<AdminRecord>(`/admin/records/${encodeURIComponent(ref!)}`),
     refetchInterval: (query) => (query.state.data?.location ? 20_000 : false),
+  });
+}
+
+/** Price guide: one garage's usual price for a job and car size (admin-entered, from the garage). */
+export type GaragePrice = {
+  id: string;
+  providerId: string;
+  jobType: JobTypeId;
+  carSize: CarSize;
+  lowPrice: number;
+  highPrice: number;
+  updatedAt: string;
+};
+
+export function useGaragePrices(providerId?: string) {
+  return useQuery({
+    queryKey: ['garagePrices', providerId],
+    queryFn: async () => apiClient<GaragePrice[]>(`/admin/providers/${providerId}/prices`),
+    enabled: !!providerId,
+  });
+}
+
+export function useSaveGaragePrice(providerId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { jobType: JobTypeId; carSize: CarSize; lowPrice: number; highPrice: number }) =>
+      apiClient<GaragePrice>(`/admin/providers/${providerId}/prices`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['garagePrices', providerId] }),
+  });
+}
+
+export function useDeleteGaragePrice(providerId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (priceId: string) =>
+      apiClient(`/admin/providers/${providerId}/prices/${priceId}`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['garagePrices', providerId] }),
   });
 }

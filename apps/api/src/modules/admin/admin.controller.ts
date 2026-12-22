@@ -1,15 +1,18 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { VerifyProviderDto } from './dto/verify-provider.dto';
+import { GaragePriceDto } from './dto/garage-price.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { AdminAuthGuard } from '../auth/guards/admin.guard';
@@ -97,6 +100,30 @@ export class AdminController {
     @Body() dto: VerifyProviderDto,
   ) {
     return this.service.verifyProvider(id, dto, user.sub);
+  }
+
+  /** Price guide: a garage's usual prices, which back the customer estimate (3+ garages needed). */
+  @Get('providers/:id/prices')
+  async listGaragePrices(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
+    return this.service.listGaragePrices(id);
+  }
+
+  @Put('providers/:id/prices')
+  async saveGaragePrice(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Body() dto: GaragePriceDto,
+  ) {
+    return this.service.saveGaragePrice(id, dto, user.sub);
+  }
+
+  @Delete('providers/:id/prices/:priceId')
+  async deleteGaragePrice(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Param('priceId', new ZodValidationPipe(idParamSchema)) priceId: string,
+    @CurrentUser() user: AuthUserPayload,
+  ) {
+    return this.service.deleteGaragePrice(id, priceId, user.sub);
   }
 
   @Get('escrow-ledger')

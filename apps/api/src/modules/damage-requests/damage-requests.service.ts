@@ -6,6 +6,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import {
+  carSizeFor,
   estimateTowingFare,
   haversineDistanceKm,
   PROVIDER_TYPE_CATEGORIES,
@@ -15,6 +16,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { CreateDamageRequestDto } from "./dto/create-damage-request.dto";
 import { AuthUserPayload } from "../../common/types/auth-user-payload.type";
 import { isDemoUser } from "../../common/safety/demo";
+import { loadPriceGuide } from "./price-guide";
 import {
   decodeFeedCursor,
   encodeFeedCursor,
@@ -114,6 +116,15 @@ export class DamageRequestsService {
           vehicleYear: dto.vehicleYear || undefined,
         };
 
+    // Price guide: the job type the form's answers stand for (validated against the category), and
+    // the car size — picked on the detailing form, else from the car model (null when unknown).
+    // A luxury make always counts as LUXURY (the detailing form only offers the four body sizes).
+    const derivedSize = carSizeFor(vehicle?.make ?? dto.vehicleMake, vehicle?.model ?? dto.vehicleModel);
+    const priceKeys = {
+      jobType: dto.jobType ?? null,
+      carSize: derivedSize === 'LUXURY' ? derivedSize : (dto.carSize ?? derivedSize),
+    };
+
     const rawCategory = (dto.category as any) || "REPAIR";
     const category =
       rawCategory === "MECHANICAL" || rawCategory === "BODYWORK"
@@ -157,6 +168,7 @@ export class DamageRequestsService {
           vehicleId,
           ...freeForm,
           category,
+          ...priceKeys,
           title: dto.title,
           description: dto.description,
           address: dto.address,
@@ -759,7 +771,9 @@ export class DamageRequestsService {
       };
     }
 
-    return { ...found, vehicle: resolvedVehicle, quotations, damagePhotos };
+    // Price guide: the customer (and admin) only — never businesses, who would quote to it.
+    const priceGuide = await loadPriceGuide(this.prisma, found.jobType, found.carSize);
+    return { ...found, vehicle: resolvedVehicle, quotations, damagePhotos, priceGuide };
   }
 
   /**

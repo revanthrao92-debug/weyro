@@ -17,9 +17,13 @@ import { recordDetail } from './record-detail';
 import {
   AdminOverviewMetrics,
   EscrowLedgerEntry,
+  jobTypeById,
   parseRef,
+  PROVIDER_TYPE_CATEGORIES,
   ProviderVerificationRecord,
 } from '@weyro/api-contracts';
+import type { GaragePriceInput } from '@weyro/validation';
+import { clearPriceGuideCache } from '../damage-requests/price-guide';
 import {
   buildCursorWhere,
   decodeCursor,
@@ -371,6 +375,82 @@ export class AdminService {
         },
       })),
     });
+  }
+
+  /** Price guide: one garage's usual prices (admin-entered, from the garage itself). */
+  async listGaragePrices(providerId: string) {
+    const rows = await this.prisma.garagePrice.findMany({
+      where: { providerId },
+      orderBy: [{ jobType: 'asc' }, { carSize: 'asc' }],
+    });
+    return rows.map((r) => ({ ...r, lowPrice: Number(r.lowPrice), highPrice: Number(r.highPrice) }));
+  }
+
+  /**
+   * Add or change a garage's usual price for a job and car size. Only for jobs that kind of business
+   * actually does (a towing company can't price a ceramic coating). Audit-logged.
+   */
+  async saveGaragePrice(providerId: string, dto: GaragePriceInput, adminUserId: string) {
+    const provider = await this.prisma.providerProfile.findFirst({
+      where: { id: providerId, deletedAt: null },
+      select: { id: true, providerType: true },
+    });
+    if (!provider) throw new NotFoundException(`Provider with ID ${providerId} not found`);
+    const job = jobTypeById(dto.jobType);
+    const categories: readonly string[] = PROVIDER_TYPE_CATEGORIES[provider.providerType] ?? [];
+    if (!job || !categories.includes(job.category)) {
+      throw new BadRequestException('This business does not do that kind of job.');
+    }
+    const data = { lowPrice: dto.lowPrice, highPrice: dto.highPrice, enteredById: adminUserId };
+    const where = { providerId_jobType_carSize: { providerId, jobType: dto.jobType, carSize: dto.carSize } };
+    // The change and its audit row (with the old range, so it can be traced or restored) land together.
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const before = await tx.garagePrice.findUnique({ where });
+      const row = await tx.garagePrice.upsert({
+        where,
+        update: data,
+        create: { providerId, jobType: dto.jobType, carSize: dto.carSize, ...data },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminUserId,
+          actorRole: 'ADMIN',
+          action: 'garage_price.save',
+          entityType: 'ProviderProfile',
+          entityId: providerId,
+          oldValues: before ? { lowPrice: Number(before.lowPrice), highPrice: Number(before.highPrice) } : undefined,
+          newValues: { jobType: dto.jobType, carSize: dto.carSize, lowPrice: dto.lowPrice, highPrice: dto.highPrice },
+        },
+      });
+      return row;
+    });
+    clearPriceGuideCache(); // this server shows the change at once (others within their 5-min cache)
+    return { ...saved, lowPrice: Number(saved.lowPrice), highPrice: Number(saved.highPrice) };
+  }
+
+  async deleteGaragePrice(providerId: string, priceId: string, adminUserId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.garagePrice.findFirst({ where: { id: priceId, providerId } });
+      if (!before) throw new NotFoundException('Price not found');
+      await tx.garagePrice.delete({ where: { id: priceId } });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminUserId,
+          actorRole: 'ADMIN',
+          action: 'garage_price.delete',
+          entityType: 'ProviderProfile',
+          entityId: providerId,
+          oldValues: {
+            jobType: before.jobType,
+            carSize: before.carSize,
+            lowPrice: Number(before.lowPrice),
+            highPrice: Number(before.highPrice),
+          },
+        },
+      });
+    });
+    clearPriceGuideCache();
+    return { deleted: true };
   }
 
   async getEscrowLedger(): Promise<EscrowLedgerEntry[]> {

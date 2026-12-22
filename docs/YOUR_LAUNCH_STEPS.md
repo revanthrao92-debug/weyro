@@ -77,6 +77,11 @@ Fill these into the policies (they are marked in orange on the pages):
 - Grievance Officer name (required by Indian rules)
 - **Send Claude:** the answers. I update the pages. Have a lawyer or CA read the final policies once.
 
+## Step 11b: Garages' usual prices (while onboarding garages)
+- With each partner garage, fill in its own usual prices on `docs/GARAGE_PRICE_SHEET.md` (only the
+  jobs it does). Enter them in the app: admin → Providers → the business → "Usual prices".
+- Customers see an estimate for a job once 3 garages have a price for it. Never enter a guess.
+
 ## Step 12: Reviewer demo accounts (when the server is live)
 - Pick three Indian mobile numbers you own (they are stored, not used to log in) and a strong password.
 - **Send Claude:** the numbers. I run `seed:review` on production and put the logins into the store review notes.

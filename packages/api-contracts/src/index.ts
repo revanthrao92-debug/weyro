@@ -395,3 +395,4 @@ export interface AdminProviderDetail extends ProviderVerificationRecord {
 export * from './sentry-scrub';
 export * from './ref';
 export * from './training-scrub';
+export * from './price-guide';

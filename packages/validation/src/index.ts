@@ -1,3 +1,4 @@
+import { CAR_SIZES, JOB_TYPE_IDS, jobTypeById } from '@weyro/api-contracts';
 import { z } from 'zod';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
@@ -200,9 +201,18 @@ export const CreateServiceRequestSchema = z
     roadsideKind: z.enum(['BATTERY', 'TYRE', 'FUEL']).optional(),
     vehicleWeightKg: z.number().int().min(50).max(50000).optional(),
     expiresInDays: z.number().int().min(1).max(30).optional(),
+    // Price guide: the specific job (from the form's answers) and, for detailing, the car size the
+    // customer picked. Other jobs get their size from the car model on the server.
+    jobType: z.enum(JOB_TYPE_IDS).optional(),
+    carSize: z.enum(CAR_SIZES).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
+    // MECHANICAL / BODYWORK are stored as REPAIR (damage-requests create), so compare the same way.
+    const category = data.category === 'MECHANICAL' || data.category === 'BODYWORK' ? 'REPAIR' : data.category;
+    if (data.jobType && jobTypeById(data.jobType)?.category !== category) {
+      ctx.addIssue({ code: 'custom', path: ['jobType'], message: 'This job type does not belong to the chosen service' });
+    }
     if (data.category !== 'TOWING') return;
 
     if (data.dropoffAddress === undefined) {
@@ -317,6 +327,18 @@ export const VerifyProviderSchema = z
     documentsVersion: z.string().max(64).optional(),
   })
   .strict();
+
+// Price guide: one partner garage's usual price for a job and car size (admin enters it).
+export const GaragePriceSchema = z
+  .object({
+    jobType: z.enum(JOB_TYPE_IDS),
+    carSize: z.enum(CAR_SIZES),
+    lowPrice: z.number().positive().max(10_000_000),
+    highPrice: z.number().positive().max(10_000_000),
+  })
+  .strict()
+  .refine((d) => d.highPrice >= d.lowPrice, { path: ['highPrice'], message: 'The high price cannot be below the low price' });
+export type GaragePriceInput = z.infer<typeof GaragePriceSchema>;
 
 // Review validation
 export const CreateReviewSchema = z

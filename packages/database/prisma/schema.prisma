@@ -305,6 +305,7 @@ model ProviderProfile {
   driverBookings        DriverBooking[]
   reviews               Review[]
   spareParts            SparePart[]
+  garagePrices          GaragePrice[]
   sparePartOrders       SparePartOrder[]
   threads               Thread[]
   createdAt             DateTime                               @default(now())
@@ -415,6 +416,11 @@ model ServiceRequest {
   vehicleModel        String?
   vehicleYear         Int?
   category            ServiceCategory
+  /// Specific job (JOB_TYPES in @weyro/api-contracts), so prices compare like with like. Optional:
+  /// "Other" and older requests have none. Set from the form's existing answers.
+  jobType             String?
+  /// HATCHBACK / SEDAN / SUV / MUV / LUXURY: from the detailing form, or derived from the car model.
+  carSize             String?
   title               String
   description         String
   address             String
@@ -453,6 +459,7 @@ model ServiceRequest {
   @@index([status, createdAt])
   @@index([status, urgency])
   @@index([category, status])
+  @@index([jobType, carSize])
   @@index([expiresAt])
   @@index([deletedAt])
   @@index([location], map: "service_requests_location_gix", type: Gist)
@@ -990,4 +997,26 @@ model ContentReport {
   @@unique([reporterId, targetType, targetId])
   @@index([status, createdAt])
   @@map("content_reports")
+}
+
+/// A partner garage's own usual price for a job and car size, given to Weyro during onboarding and
+/// entered by an admin. With at least 3 garages for a job + size, customers see an estimate
+/// ("based on price lists from 4 Hyderabad garages") until real quotes take over
+/// (docs/PRICE_SUGGESTIONS_PLAN.md). Real numbers only: never invented.
+model GaragePrice {
+  id          String          @id @default(uuid())
+  providerId  String
+  provider    ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  jobType     String
+  carSize     String
+  lowPrice    Decimal         @db.Decimal(10, 2)
+  highPrice   Decimal         @db.Decimal(10, 2)
+  /// The admin who entered it (audit).
+  enteredById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([providerId, jobType, carSize])
+  @@index([jobType, carSize])
+  @@map("garage_prices")
 }
