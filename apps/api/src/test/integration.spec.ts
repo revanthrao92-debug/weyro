@@ -176,6 +176,8 @@ describe('End-to-End Core Integration Suite', () => {
             requestId: 'req_1',
             providerId: 'prov_1',
             totalCost: 5000,
+            // The real query includes the business (include: { provider: true }).
+            provider: { id: 'prov_1', userId: 'usr_prov_1' },
             request: {
               id: 'req_1',
               customerId: 'cust_1',

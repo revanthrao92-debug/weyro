@@ -394,7 +394,7 @@ export class DamageRequestsService {
           userId: r.userId,
           title: `New ${word} request near you`,
           body: `${request.title}, ${km < 1 ? "under 1" : km.toFixed(1)} km away. Send your price and time.`,
-          data: { type: "new_request", requestId: request.id },
+          data: { type: "new_request", requestId: request.id, audience: "provider" },
         };
       });
     // One INSERT for all recipients (keeps the request transaction short).

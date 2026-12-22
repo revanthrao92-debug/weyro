@@ -431,6 +431,7 @@ export class BookingsService {
               type: 'BOOKING_STATUS_CHANGED',
               bookingId: booking.id,
               status: newStatus,
+              audience: target.audience,
             },
           })
           .catch(() => {});

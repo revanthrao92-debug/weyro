@@ -36,7 +36,9 @@ export function decodeCursor(cursor: string): CursorTuple | null {
     const parsed = JSON.parse(payload);
     if (
       typeof parsed.createdAt !== 'string' ||
-      typeof parsed.id !== 'string'
+      typeof parsed.id !== 'string' ||
+      // A forged date would reach Prisma as an Invalid Date (500); treat it like any bad link.
+      Number.isNaN(Date.parse(parsed.createdAt))
     ) {
       return null;
     }

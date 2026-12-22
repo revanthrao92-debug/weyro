@@ -343,7 +343,7 @@ export class DriverGoCustomerService {
           userId: provider.user.id,
           title: 'New Driver Go request',
           body: `${dto.pickupAddress}, ${dto.engagement === 'HOURLY' ? `${dto.durationHours} hours` : `${dto.durationDays} day${dto.durationDays === 1 ? '' : 's'}`}. Ref ${booking.ref}.`,
-          data: { type: 'DRIVER_JOB_REQUESTED', driverBookingId: booking.id },
+          data: { type: 'DRIVER_JOB_REQUESTED', driverBookingId: booking.id, audience: 'provider' },
         })
         .catch(() => {});
     }
@@ -409,7 +409,8 @@ export class DriverGoCustomerService {
           userId: booking.driver.user.id,
           title: 'Booking cancelled',
           body: `The customer cancelled this trip. Ref ${booking.ref}.`,
-          data: { type: 'DRIVER_JOB_CANCELLED', driverBookingId: id },
+          // audience: trip cancellations reach either side; a BOTH account's app needs to know which.
+          data: { type: 'DRIVER_JOB_CANCELLED', driverBookingId: id, audience: 'provider' },
         })
         .catch(() => {});
     }

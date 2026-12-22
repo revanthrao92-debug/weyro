@@ -7,6 +7,12 @@ export const cursorPaginationSchema = z
   })
   .strict();
 
+/** Customer order list: `limit` stays optional, because app builds from before 23 Dec 2026 send none. */
+export const myOrdersQuerySchema = cursorPaginationSchema.extend({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});
+export type MyOrdersQuery = z.infer<typeof myOrdersQuerySchema>;
+
 export const feedQuerySchema = cursorPaginationSchema.extend({
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),

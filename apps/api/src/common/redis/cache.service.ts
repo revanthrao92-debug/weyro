@@ -59,10 +59,13 @@ export class CacheService {
   async delPattern(pattern: string): Promise<void> {
     if (this.redis?.status !== 'ready') return;
     try {
-      const keys = await this.redis.keys(CACHE_PREFIX + pattern);
-      if (keys.length > 0) {
-        await this.redis.del(...keys);
-      }
+      // SCAN in steps, never KEYS: KEYS walks the whole keyspace in one go and blocks Redis for everyone.
+      let cursor = '0';
+      do {
+        const [next, keys] = await this.redis.scan(cursor, 'MATCH', CACHE_PREFIX + pattern, 'COUNT', 500);
+        cursor = next;
+        if (keys.length > 0) await this.redis.del(...keys);
+      } while (cursor !== '0');
     } catch (err: any) {
       this.logger.warn(`Cache DEL_PATTERN failed for "${pattern}": ${err?.message}`);
     }

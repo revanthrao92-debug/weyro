@@ -26,9 +26,11 @@ export class HealthController {
   @Public()
   @Get('health/redis')
   async getRedisHealth() {
-    if (!this.cache) return { status: 'no-redis', ok: false };
-    const ok = await this.cache.ping();
-    return { status: ok ? 'ok' : 'down', ok };
+    // 503 when down: monitors read the status code. ECS health uses /ready only, so a Redis
+    // outage never takes a task out of service (the API runs without Redis).
+    if (!this.cache) throw new ServiceUnavailableException({ status: 'no-redis', ok: false });
+    if (!(await this.cache.ping())) throw new ServiceUnavailableException({ status: 'down', ok: false });
+    return { status: 'ok', ok: true };
   }
 
   @Public()

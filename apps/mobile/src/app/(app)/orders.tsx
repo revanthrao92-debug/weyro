@@ -35,6 +35,7 @@ import {
 } from '@/theme';
 import { formatDate, titleize, formatRupees, formatRupees as money, dayHeading, partOrderStatusTone } from '@/utils/format';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
+import { partOrdersSummary } from '@/utils/partOrders';
 import { notice } from '@/lib/confirm';
 
 function OrderRow({
@@ -136,9 +137,8 @@ function OrdersHeader({
 
 export function CustomerOrders({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
-  const { data, isLoading, isError, refetch } = useMyOrders();
+  const { items: orders, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } = useMyOrders();
   const refreshControl = useRefreshControl(refetch);
-  const orders = data ?? [];
   const open = orders.filter((o) => o.status === 'PENDING').length;
 
   return (
@@ -158,11 +158,7 @@ export function CustomerOrders({ pushed = false }: { pushed?: boolean } = {}) {
             <OrdersHeader
               eyebrow="Purchases"
               title="Part orders"
-              summary={
-                orders.length === 0
-                  ? 'No orders yet'
-                  : `${open} awaiting payment · ${orders.length} total`
-              }
+              summary={partOrdersSummary(open, orders.length, hasMore)}
             />
             {isLoading
               ? [0, 1, 2].map((i) => (
@@ -175,6 +171,11 @@ export function CustomerOrders({ pushed = false }: { pushed?: boolean } = {}) {
                 ))
               : null}
           </View>
+        }
+        ListFooterComponent={
+          hasMore ? (
+            <Button title="Show older orders" variant="secondary" onPress={loadMore} loading={isLoadingMore} style={styles.more} />
+          ) : undefined
         }
         ListEmptyComponent={
           isLoading ? undefined : isError ? (
@@ -472,6 +473,7 @@ export default function OrdersScreen() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: 104 },
+  more: { marginTop: spacing.lg },
   backRow: { marginBottom: spacing.sm },
   filters: {
     flexDirection: 'row',

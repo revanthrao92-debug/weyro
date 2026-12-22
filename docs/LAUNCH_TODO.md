@@ -63,10 +63,10 @@ accounts), **Together** (submission). Background on why each item matters is at 
 - [ ] Next Expo SDK upgrade + jest-expo on jsdom 27+ (clears `plist` and `parse5`, both build/test-only, added 22 Dec; then remove them from scripts/audit-gate.mjs)
 - [ ] Encrypt driver licence numbers and provider documents
 - [ ] Backup restore test
-- [ ] Small bugs: parts order status can go backwards; health check says OK when Redis is down;
-      notification links open the wrong screen for "both" accounts; some errors show as 500 instead of a clear message
+- [x] Small bugs (23 Dec): parts order status going backwards (22 Dec), health check on Redis, alert links
+      for "both" accounts, forged page links giving 500; duplicate review was already a clear 409
 - [ ] Mapbox -> Google Maps (earlier decision)
-- [ ] Customer part orders capped at 50
+- [x] Customer part orders page through every order (23 Dec)
 
 ## Why these matter (from the store rules research, 2026-12-10)
 - Reviewer can't log in (SMS code) is the most common rejection on both stores.

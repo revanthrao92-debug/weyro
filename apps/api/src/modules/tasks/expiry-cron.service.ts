@@ -80,7 +80,7 @@ export class ExpiryCronService {
                   userId: trip.customer.userId,
                   title: 'No driver accepted your trip',
                   body: `The driver didn't respond before the start time. Please book another driver. Ref ${trip.ref}.`,
-                  data: { type: 'DRIVER_JOB_EXPIRED', driverBookingId: trip.id },
+                  data: { type: 'DRIVER_JOB_EXPIRED', driverBookingId: trip.id, audience: 'customer' },
                 },
               },
             });

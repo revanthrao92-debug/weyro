@@ -148,6 +148,9 @@ compare-and-set on the status it read. Completing increments the business's
   Refund is admin only: its claim also pins the fulfilment state (restock only if the part is still at
   the shop), and it writes an AuditLog `payment.spare_order_refund` (admin, refund id, amount; #26).
 - Order detail returns `viewer: 'seller' | 'buyer'` and the app picks the screen from that.
+- Order lists page (newest first, `{ items, nextCursor }`): the dealer's, and the customer's
+  `GET /spare-parts/orders/my` (50 a page in the app, "Show older orders"; it used to stop at 50).
+  App builds from before 23 Dec send no paging params and still get the plain array (newest 50).
 
 ### 4.5 Driver Go
 **Hidden at launch (feature flag, Dec 2026).** API `FEATURE_DRIVER_GO` and app
@@ -274,7 +277,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   (by chat threadId or userId; by userId only with a shared chat or booking, audit #34), `GET /blocks`
   (names only), `DELETE /blocks/:id`. A block, either way,
   stops chat messages and new chats, stops quotes (and edits of a pending quote, #20) from that
-  business to that customer, and hides the conversation from the blocker. Every such write checks the
+  business to that customer, and accepting one; saving a block withdraws the pair's pending quotes
+  (bookings already made are left to finish or cancel); and hides the conversation from the blocker. Every such write checks the
   block inside its own transaction after taking the pair's lock, which `block()` also holds, so nothing
   lands just after a block (`assertNotBlockedInTx`, #21). Admin: `GET /admin/reports` (oldest 100 +
   `total`; the screen says when more wait), `POST /admin/reports/:id/resolve`
@@ -405,9 +409,12 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 6. **Data exposure: fixed 2026-12-01.** `providers.getMyProfile` no longer returns `verifiedBy`,
    `auditorNotes` or raw KYC keys; it returns `submittedDocuments` (names only). KYC files are opened
    only by admins via signed links (`admin.getProviderDetail`).
-7. **Smaller (from the user's P2/P3 list):** `/health/redis` answers 200 when Redis is down; `delPattern` uses Redis KEYS;
-   Mapbox token missing from EAS profiles; notification deep links pick the wrong route for BOTH;
-   forged cursor or duplicate review gives 500 instead of 400/409.
+7. **Smaller (from the user's P2/P3 list): fixed 2026-12-23.** `/health/redis` answers 503 when Redis is
+   down or not configured (ECS health uses `/ready` only); `delPattern` walks keys with SCAN (it has no
+   production caller); a page link whose date isn't a date is treated as no link (it was a 500 on every
+   list); request, quote, job and Driver Go alerts carry `audience` (customer | provider) and the app
+   routes a BOTH account by it (type lists only for alerts saved before 23 Dec). Already fine when re-checked: Mapbox token is in the EAS preview and production
+   envs; a duplicate review answers 409.
 7b. **From the load test of 2026-12-21 (`docs/LOAD_TEST.md`):** (a) the outbox fell behind under heavy
    request creation (alerts 2–5 min late at 400 active customers): it cost 4 queries and one Expo
    request per alert. **Fixed 2026-12-22**: batches (see Notifications); local re-test ~1,600 → ~12,500

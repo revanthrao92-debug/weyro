@@ -38,6 +38,7 @@ describe('DriverGoService.decline (BUG-23)', () => {
     await service.decline(user, 'job-1', {});
     expect(job).toMatchObject({ status: 'CANCELLED', cancellationReason: 'Cancelled by driver' });
     expect(notify.mock.calls[0][1]).toBe('Driver cancelled');
+    expect(notify.mock.calls[0][3]).toEqual({ type: 'DRIVER_JOB_CANCELLED', driverBookingId: 'job-1' }); // notify() adds audience
   });
 
   it('a suspended driver can still cancel (frees the customer), but cannot move the trip on', async () => {

@@ -883,11 +883,14 @@ export class SparePartsService {
     };
   }
 
-  async findMyOrders(customerId: string) {
-    return this.prisma.sparePartOrder.findMany({
-      where: { customerId, deletedAt: null },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+  /** The customer's orders, newest first, a page at a time (same paging as the dealer list). */
+  async findMyOrders(customerId: string, params: { cursor?: string; limit?: number } = {}) {
+    const boundedLimit = Math.min(50, Math.max(1, params.limit || 20));
+    const cursorTuple = params.cursor ? decodeCursor(params.cursor) : null;
+    const items = await this.prisma.sparePartOrder.findMany({
+      where: { customerId, deletedAt: null, ...buildCursorWhere(cursorTuple) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: boundedLimit,
       select: {
         ref: true,
         id: true,
@@ -908,6 +911,13 @@ export class SparePartsService {
         },
       },
     });
+    return {
+      items,
+      nextCursor:
+        items.length === boundedLimit
+          ? encodeCursor({ createdAt: items[items.length - 1].createdAt.toISOString(), id: items[items.length - 1].id })
+          : null,
+    };
   }
 
   async findDealerOrders(

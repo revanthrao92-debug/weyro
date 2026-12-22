@@ -238,7 +238,7 @@ export class QuotationsService {
           userId: request.customer.userId,
           title: 'New quote received',
           body: `${providerLabel} sent a quote of ₹${Number(totalCost).toLocaleString('en-IN')} for "${request.title}".`,
-          data: { requestId, quotationId: quote.id, type: 'new_quote' },
+          data: { requestId, quotationId: quote.id, type: 'new_quote', audience: 'customer' },
         })
         .catch(() => {});
     }
@@ -332,7 +332,7 @@ export class QuotationsService {
     const quote = await this.prisma.quotation.findUnique({
       where: { id: quotationId },
       include: {
-        request: true,
+        request: { include: { customer: { select: { userId: true } } } },
         provider: true,
       },
     });
@@ -384,6 +384,8 @@ export class QuotationsService {
 
     // Atomic acceptance transaction with guarded update
     const result = await this.prisma.$transaction(async (tx) => {
+      // Apple 1.2: no booking across a block, either way (under the pair's lock, like every write).
+      await assertNotBlockedInTx(tx, quote.provider.userId, quote.request.customer?.userId ?? '');
       // Suspension after quoting must prevent new work allocation.
       const provider = await tx.providerProfile.findUnique({
         where: { id: quote.providerId },
@@ -506,6 +508,7 @@ export class QuotationsService {
               type: 'QUOTATION_ACCEPTED',
               bookingId: result.id,
               quotationId: quote.id,
+              audience: 'provider',
             },
           })
           .catch(() => {});

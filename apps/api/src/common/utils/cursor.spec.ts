@@ -63,3 +63,17 @@ describe('buildCursorWhere', () => {
     }
   });
 });
+
+describe('decodeCursor', () => {
+  const link = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
+
+  it('round-trips a real link', () => {
+    const tuple = { createdAt: '2026-12-01T10:00:00.000Z', id: 'abc' };
+    expect(decodeCursor(encodeCursor(tuple))).toEqual(tuple);
+  });
+
+  it('treats a link whose date is not a date as no link (it used to reach the database as a 500)', () => {
+    expect(decodeCursor(link({ createdAt: 'not-a-date', id: 'x' }))).toBeNull();
+    expect(decodeCursor(link({ createdAt: '', id: 'x' }))).toBeNull();
+  });
+});

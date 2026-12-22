@@ -97,6 +97,18 @@ export class SafetyService {
         update: {},
         create: { blockerId: user.sub, blockedId },
       });
+      // A block ends contact: the pair's pending quotes (either direction) are withdrawn, so none
+      // lingers on the customer's request. Bookings already made are left to finish or cancel.
+      await tx.quotation.updateMany({
+        where: {
+          status: 'PENDING',
+          OR: [
+            { provider: { userId: blockedId }, request: { customer: { userId: user.sub } } },
+            { provider: { userId: user.sub }, request: { customer: { userId: blockedId } } },
+          ],
+        },
+        data: { status: 'WITHDRAWN' },
+      });
     });
     return { blocked: true };
   }

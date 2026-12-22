@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { usePagedList } from './usePagedList';
 import { apiClient } from '@/services/api-client';
 
 export type SparePart = {
@@ -227,12 +228,9 @@ export function useMySparePart(id: string) {
   });
 }
 
-/** Customer orders */
+/** Customer orders, 50 a page (the API pages them; `loadMore` fetches older ones). */
 export function useMyOrders() {
-  return useQuery({
-    queryKey: ['myOrders'],
-    queryFn: async () => apiClient<SparePartOrder[]>('/spare-parts/orders/my'),
-  });
+  return usePagedList<SparePartOrder>(['myOrders'], '/spare-parts/orders/my', { limit: 50 });
 }
 
 /** Dealer orders */

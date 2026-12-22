@@ -122,7 +122,7 @@ describe('DamageRequestsService', () => {
             userId: 'usr-garage',
             title: 'New repair request near you',
             body: 'Front bumper dent, 3.2 km away. Send your price and time.',
-            data: { type: 'new_request', requestId: 'req-1' },
+            data: { type: 'new_request', requestId: 'req-1', audience: 'provider' },
           },
         },
         expect.objectContaining({

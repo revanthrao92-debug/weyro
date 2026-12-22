@@ -29,6 +29,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   CursorPaginationQuery,
   cursorPaginationSchema,
+  MyOrdersQuery,
+  myOrdersQuerySchema,
   SparePartsQuery,
   sparePartsQuerySchema,
   SparePartOrderQuery,
@@ -86,11 +88,18 @@ export class SparePartsController {
 
   @Get('orders/my')
   @Roles('CUSTOMER', 'BOTH', 'ADMIN')
-  async findMyOrders(@CurrentUser() user: AuthUserPayload) {
+  async findMyOrders(
+    @CurrentUser() user: AuthUserPayload,
+    @Query(new ZodValidationPipe(myOrdersQuerySchema))
+    query: MyOrdersQuery,
+  ) {
     if (!user.customerProfileId) {
       throw new ForbiddenException('Customer profile required');
     }
-    return this.service.findMyOrders(user.customerProfileId);
+    const page = await this.service.findMyOrders(user.customerProfileId, { cursor: query.cursor, limit: query.limit ?? 50 });
+    // shortcut: app builds from before 23 Dec 2026 read a plain array (the newest 50) and send no paging
+    // params; new builds always send `limit`. Drop the array once every installed build pages (after launch).
+    return query.limit === undefined && !query.cursor ? page.items : page;
   }
 
   @Get('orders/dealer')

@@ -326,7 +326,8 @@ export class DriverGoService {
         userId,
         title,
         body: ref ? `${body} Ref ${ref}.` : body,
-        data,
+        // Every alert from here goes to the trip's customer; the app routes BOTH accounts by audience.
+        data: { ...data, audience: 'customer' },
       });
     } catch {
       // Notifications must never block a booking transition.
