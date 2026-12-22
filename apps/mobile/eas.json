@@ -37,6 +37,16 @@
       "channel": "preview",
       "environment": "preview"
     },
+    "beta": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api-staging.weyro.in/api/v1",
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "beta",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
+      "channel": "staging",
+      "environment": "preview"
+    },
     "production": {
       "autoIncrement": true,
       "env": {
@@ -49,6 +59,7 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "beta": {}
   }
 }

@@ -74,7 +74,10 @@ open, with no store review. Native changes still need a store build.
 
 **Channels.** Each build profile in `eas.json` listens to one channel:
 `preview` (internal builds on the team's and a few trusted partners' phones, the
-**test group**), `production` (store builds, everyone) and `staging`.
+**test group**), `production` (store builds, everyone) and `staging`. The `beta` profile
+(23 Dec 2026) makes store-type builds for TestFlight and Play internal testing that talk to
+staging and listen to `staging`, so one staging update reaches the APK testers and the store
+testers. Steps: `docs/TESTING_LAUNCH_CHECKLIST.md`.
 `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds with
 the same native code. An update that needs a native change can't reach an old build.
 Builds made before `expo-updates` was added never receive updates. Make a new
