@@ -174,7 +174,9 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
 - **Chat:** a customer opens a thread with a business (optionally tied to a request). One thread
   per customer + business + request, even for quick double taps (per-pair advisory lock; the unique
   index alone lets NULL requestIds repeat). REST plus the
-  `/chat` socket; rooms `thread_<id>`; participants only. Contact details are never shown in chat.
+  `/chat` socket; rooms `thread_<id>`; participants only. Unread chats show as a dot on the Messages tab
+  and as "2 unread" on the garage and dealer dashboards (`GET /chat/unread-count`, polled every 30 s;
+  the count and the list share `visibleThreads`, so blocked people's messages aren't counted). Contact details are never shown in chat.
 - **Notifications:** business code writes outbox rows in the same transaction as the change; the
   outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) delivers each
   claimed batch of 100 at once (`deliverOutboxBatch`): one query each for active recipients, in-app rows
@@ -201,6 +203,12 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   (Prisma P2024) or a transaction can't start or runs out of time (P2028), `PrismaExceptionFilter`
   answers 503 `SERVER_BUSY` with `Retry-After: 2`. Before, these read as 400 "bad request". The app
   retries failed reads on 5xx (`shouldRetryQuery`); writes show the message and the person taps again.
+- **Sign-up codes on staging (2026-12-23):** staging can't send SMS, so `send-otp` returns the code in
+  its reply (`showsSignupCode`) and the app fills it in. Only with `APP_ENV=staging` **and**
+  `SMS_PROVIDER=console` **and** purpose `register` **and** no account on that number: staging is public,
+  and the code would otherwise open that account. So "Forgot password" gives no code on staging, and a
+  missing code there tells you the number is registered (accepted: test server only, no real customers).
+  `register` deletes the number's code once the account exists, so one asked for meanwhile can't open it.
 - **Login:** phone numbers must be Indian mobiles (+91, 10 digits starting 6-9; `normalizePhone`, H8
   2026-12-10), so no SMS is ever sent abroad or to a landline. Sign-up needs a phone OTP (`register` purpose); only after the code is accepted does it say
   whether an account exists, with one message for email and phone (H9). Password login only works for an
@@ -259,7 +267,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   orders cancelled so an old payment link can't settle them (#15), pending quotes withdrawn, parts
   listings hidden. Bookings, payments,
   orders and reviews stay for tax records with no person attached; delivered parts orders also lose
-  the shipping name, phone and address (city/pincode kept). Then sessions are revoked and the user's
+  the shipping name, phone and address (city/pincode kept), and Driver Go trips their pickup and
+  destination places, notes and cancellation reason. Then sessions are revoked and the user's
   files deleted, finalized and unfinalized (`<folder>/<userId>/` prefix). A file whose delete fails
   keeps its registry row and is retried by the uploads reaper (every 10 min). The 48 h OTP send log is
   kept (it enforces the per-phone limit). Admin accounts can't self-delete.

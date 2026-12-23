@@ -92,6 +92,7 @@ export function useMarkThreadRead(threadId: string) {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['chatThreads'] });
+      queryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
     },
   });
 }

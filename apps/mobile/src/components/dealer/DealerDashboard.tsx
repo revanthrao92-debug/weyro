@@ -24,7 +24,7 @@ import {
 import { TopBar } from '@/components/home/customer/TopBar';
 import { EarningsChart } from './EarningsChart';
 import { useAuth } from '@/hooks/useAuth';
-import { useNotifications } from '@/hooks/useNotifications';
+import { useChatUnreadCount, useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useProviderDashboard } from '@/hooks/useProviderDashboard';
 import { useUpdateProviderProfile } from '@/hooks/useProfile';
@@ -65,7 +65,7 @@ function ActionRow({
     <PressableScale
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={`${label}, ${detail}`}
       scaleTo={0.99}
       style={styles.actionRow}
     >
@@ -85,6 +85,7 @@ export function DealerDashboard() {
   const query = useProviderDashboard();
   const analytics = useProviderAnalytics(30);
   const { unreadCount } = useNotifications();
+  const unreadChats = useChatUnreadCount().data?.unreadCount ?? 0;
   const updateProfile = useUpdateProviderProfile();
   const [toggleError, setToggleError] = useState<string | null>(null);
 
@@ -398,7 +399,7 @@ export function DealerDashboard() {
           <ActionRow
             icon={<MessageCircle size={20} color={palette.textSecondary} strokeWidth={1.8} />}
             label="Messages"
-            detail="Customer conversations"
+            detail={unreadChats > 0 ? `${unreadChats} unread` : 'Customer conversations'}
             onPress={() => router.push('/inbox')}
           />
 

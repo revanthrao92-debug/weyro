@@ -27,6 +27,7 @@ export function useBlockFromThread() {
       apiClient('/blocks', { method: 'POST', body: JSON.stringify({ threadId }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['chatThreads'] });
+      queryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
       queryClient.invalidateQueries({ queryKey: ['blocks'] });
     },
   });
@@ -48,6 +49,7 @@ export function useUnblock() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['blocks'] });
       queryClient.invalidateQueries({ queryKey: ['chatThreads'] });
+      queryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
     },
   });
 }

@@ -157,12 +157,19 @@ export default function RegisterScreen() {
     }
     setSendingOtp(true);
     try {
-      await apiClient('/auth/send-otp', {
+      const phone = form.phone.trim();
+      const { code } = await apiClient<{ code?: string }>('/auth/send-otp', {
         method: 'POST',
-        body: JSON.stringify({ phone: form.phone.trim(), purpose: 'register' }),
+        body: JSON.stringify({ phone, purpose: 'register' }),
       });
       setOtpSent(true);
-      notice('Code sent', 'We sent a 6-digit verification code to your phone.');
+      if (code) {
+        // Only the test server returns the code (it can't send SMS). Skip it if the number changed meanwhile.
+        setForm((current) => (current.phone.trim() === phone ? { ...current, otpCode: code } : current));
+        notice('Test server', `No SMS is sent here. Your code is ${code}; we filled it in for you.`);
+      } else {
+        notice('Code sent', 'We sent a 6-digit verification code to your phone.');
+      }
     } catch (error: any) {
       notice('Could not send code', error.message || 'Please try again');
     } finally {

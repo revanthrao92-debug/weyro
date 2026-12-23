@@ -1,5 +1,5 @@
 import { ReactElement } from 'react';
-import type { ColorValue } from 'react-native';
+import { StyleSheet, View, type ColorValue } from 'react-native';
 import { Tabs } from 'expo-router';
 import {
   Activity,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
+import { useChatUnreadCount } from '@/hooks/useNotifications';
 import { FEATURES } from '@/config/features';
 import { palette, fontFamilyMedium } from '@/theme';
 
@@ -37,6 +38,18 @@ const tabIcon = (IconCmp: LucideIcon) => {
   }
   return TabIcon;
 };
+
+/** Messages tab: an orange dot while a chat is unread (no number: house rule, no badges). */
+function MessagesIcon({ focused, color, size }: { focused: boolean; color: ColorValue; size: number }) {
+  const unread = useChatUnreadCount().data?.unreadCount ?? 0;
+  return (
+    // The tab bar draws this twice (focused and not); only one copy speaks, or it's read out twice.
+    <View accessibilityLabel={unread > 0 && !focused ? `${unread} unread` : undefined}>
+      <MessageCircle color={color as string} size={size} strokeWidth={1.75} />
+      {unread > 0 ? <View style={styles.unreadDot} /> : null}
+    </View>
+  );
+}
 
 /**
  * Every route in the (app) group must be declared: a Tabs.Screen with a title
@@ -115,7 +128,7 @@ export default function AppLayout() {
               <Tabs.Screen key="driver-earnings" name="driver-earnings" options={{ title: 'Earnings', tabBarIcon: tabIcon(Wallet) }} />,
             ]
           : hiddenDriverScreens),
-        <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: tabIcon(MessageCircle) }} />,
+        <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: MessagesIcon }} />,
         <Tabs.Screen key="profile" name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon(User) }} />,
             <Tabs.Screen key="notifications" name="notifications" options={{ href: null }} />,
         <Tabs.Screen key="bookings" name="bookings" options={{ href: null }} />,
@@ -153,7 +166,7 @@ export default function AppLayout() {
             <Tabs.Screen key="index" name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon(LayoutDashboard) }} />,
             <Tabs.Screen key="opportunities" name="opportunities" options={{ title: 'Opportunities', tabBarIcon: tabIcon(Radar) }} />,
             <Tabs.Screen key="orders" name="orders" options={{ title: 'Orders', tabBarIcon: tabIcon(Package) }} />,
-            <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: tabIcon(MessageCircle) }} />,
+            <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: MessagesIcon }} />,
             <Tabs.Screen key="notifications" name="notifications" options={{ title: 'Alerts', tabBarIcon: tabIcon(Bell) }} />,
             <Tabs.Screen key="profile" name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon(User) }} />,
             <Tabs.Screen key="providers" name="providers" options={{ href: null }} />,
@@ -170,7 +183,7 @@ export default function AppLayout() {
         : [
             <Tabs.Screen key="index" name="index" options={{ title: 'Home', tabBarIcon: tabIcon(House) }} />,
             <Tabs.Screen key="bookings" name="bookings" options={{ title: 'Bookings', tabBarIcon: tabIcon(CalendarDays) }} />,
-            <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: tabIcon(MessageCircle) }} />,
+            <Tabs.Screen key="messages" name="messages" options={{ title: 'Messages', tabBarIcon: MessagesIcon }} />,
             <Tabs.Screen key="shop" name="shop" options={{ title: 'Shop', tabBarIcon: tabIcon(ShoppingBag) }} />,
             <Tabs.Screen key="notifications" name="notifications" options={{ href: null }} />,
             <Tabs.Screen key="profile" name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon(User) }} />,
@@ -211,3 +224,15 @@ export default function AppLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  unreadDot: {
+    position: 'absolute',
+    top: -2,
+    right: -3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: palette.accent,
+  },
+});

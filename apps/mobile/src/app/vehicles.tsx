@@ -12,6 +12,7 @@ import {
 import {
   useVehicles,
   useCreateVehicle,
+  useUpdateVehicle,
   useDeleteVehicle,
   type Vehicle,
 } from '@/hooks/useProfile';
@@ -36,7 +37,7 @@ import {
   radii,
   typography,
 } from '@/theme';
-import { ChevronRight, Trash2 } from 'lucide-react-native';
+import { ChevronRight, Pencil, Trash2 } from 'lucide-react-native';
 import { titleize as labelize } from '@/utils/format';
 import { confirmAction, notice } from '@/lib/confirm';
 import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
@@ -50,9 +51,12 @@ export default function VehiclesScreen() {
   const router = useRouter();
   const { data, isLoading, refetch } = useVehicles();
   const createVehicle = useCreateVehicle();
+  const updateVehicle = useUpdateVehicle();
   const deleteVehicle = useDeleteVehicle();
 
-  const [showAdd, setShowAdd] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  /** The vehicle being edited; null while adding a new one. */
+  const [editing, setEditing] = useState<Vehicle | null>(null);
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
@@ -60,39 +64,44 @@ export default function VehiclesScreen() {
   const [vin, setVin] = useState('');
   const [fuel, setFuel] = useState('PETROL');
   const [color, setColor] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const vehicles = data?.items ?? [];
 
-  const handleAddVehicle = async () => {
+  const openForm = (vehicle: Vehicle | null) => {
+    setEditing(vehicle);
+    setMake(vehicle?.make ?? '');
+    setModel(vehicle?.model ?? '');
+    setYear(vehicle ? String(vehicle.year) : '');
+    setReg(vehicle?.registrationNumber ?? '');
+    setVin(vehicle?.vinNumber ?? '');
+    setFuel(vehicle?.fuelType ?? 'PETROL');
+    setColor(vehicle?.color ?? '');
+    setShowForm(true);
+  };
+
+  const handleSaveVehicle = async () => {
     if (!make || !model || !year || !reg) {
       notice('Error', 'Please fill in all required fields');
       return;
     }
-    setAdding(true);
+    setSaving(true);
     try {
-      await createVehicle.mutateAsync({
+      const details = {
         make,
         model,
         year: parseInt(year, 10),
         registrationNumber: reg,
-        vinNumber: vin || undefined,
-        fuelType: fuel as any,
-        color: color || undefined,
-      });
-      setShowAdd(false);
-      setMake('');
-      setModel('');
-      setYear('');
-      setReg('');
-      setVin('');
-      setFuel('PETROL');
-      setColor('');
+        fuelType: fuel,
+      };
+      if (editing) await updateVehicle.mutateAsync({ id: editing.id, ...details, vinNumber: vin.trim() || null, color: color.trim() || null });
+      else await createVehicle.mutateAsync({ ...details, vinNumber: vin.trim() || undefined, color: color.trim() || undefined });
+      setShowForm(false);
       await refetch();
     } catch (e: any) {
-      notice('Failed', e.message || 'Unable to add vehicle');
+      notice('Failed', e.message || 'Unable to save vehicle');
     } finally {
-      setAdding(false);
+      setSaving(false);
     }
   };
 
@@ -129,7 +138,7 @@ export default function VehiclesScreen() {
           back
           title="Vehicles"
           subtitle={vehicles.length === 0 ? 'No vehicles saved' : `${vehicles.length} saved`}
-          action={{ label: 'Add', accessibilityLabel: 'Add vehicle', onPress: () => setShowAdd(true) }}
+          action={{ label: 'Add', accessibilityLabel: 'Add vehicle', onPress: () => openForm(null) }}
         />
 
         {vehicles.length === 0 ? (
@@ -137,7 +146,7 @@ export default function VehiclesScreen() {
             title="No vehicles saved"
             message="Add your first vehicle to get started."
             action={
-              <Button title="Add vehicle" onPress={() => setShowAdd(true)} />
+              <Button title="Add vehicle" onPress={() => openForm(null)} />
             }
           />
         ) : (
@@ -150,13 +159,14 @@ export default function VehiclesScreen() {
                 item={item}
                 divider={index > 0}
                 onOpen={() => router.push(`/vehicles/${item.id}`)}
+                onEdit={openForm}
                 onDelete={handleDeleteVehicle}
               />
             )}
           />
         )}
 
-        {showAdd && (
+        {showForm && (
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.modalKeyboard}
@@ -167,7 +177,7 @@ export default function VehiclesScreen() {
               keyboardShouldPersistTaps="handled"
             >
               <Card style={styles.modalCard}>
-                <Text style={styles.modalTitle}>Add Vehicle</Text>
+                <Text style={styles.modalTitle}>{editing ? 'Edit vehicle' : 'Add vehicle'}</Text>
                 <PickerField
                   label="Make"
                   title="Choose the make"
@@ -234,13 +244,13 @@ export default function VehiclesScreen() {
                   <Button
                     title="Cancel"
                     variant="secondary"
-                    onPress={() => setShowAdd(false)}
+                    onPress={() => setShowForm(false)}
                   />
                   <Button
-                    title="Add Vehicle"
-                    disabled={adding}
-                    loading={adding}
-                    onPress={handleAddVehicle}
+                    title={editing ? 'Save changes' : 'Add vehicle'}
+                    disabled={saving}
+                    loading={saving}
+                    onPress={handleSaveVehicle}
                   />
                 </ButtonRow>
               </Card>
@@ -266,11 +276,13 @@ function VehicleItem({
   item,
   divider,
   onOpen,
+  onEdit,
   onDelete,
 }: {
   item: Vehicle;
   divider: boolean;
   onOpen: () => void;
+  onEdit: (vehicle: Vehicle) => void;
   onDelete: (id: string) => void;
 }) {
   return (
@@ -296,11 +308,20 @@ function VehicleItem({
         <ChevronRight size={16} color={palette.textMuted} strokeWidth={2} />
       </PressableScale>
       <PressableScale
+        onPress={() => onEdit(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${item.make} ${item.model}`}
+        scaleTo={0.9}
+        style={styles.iconButton}
+      >
+        <Pencil size={16} color={palette.textMuted} strokeWidth={1.7} />
+      </PressableScale>
+      <PressableScale
         onPress={() => onDelete(item.id)}
         accessibilityRole="button"
         accessibilityLabel={`Remove ${item.make} ${item.model}`}
         scaleTo={0.9}
-        style={styles.removeButton}
+        style={styles.iconButton}
       >
         <Trash2 size={16} color={palette.textMuted} strokeWidth={1.7} />
       </PressableScale>
@@ -339,7 +360,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   itemMeta: { ...typography.label, color: palette.textMuted, marginTop: 2 },
-  removeButton: {
+  iconButton: {
     width: 44,
     height: 44,
     alignItems: 'center',

@@ -29,9 +29,12 @@ lets GitHub test it, updates staging and sends the app update to the staging cha
    These are demo accounts: they only meet other demo accounts, so testers see each other's requests,
    quotes and chats. Several testers can share one account.
 2. **Read each tester's code from the server log.** AWS console → CloudWatch → Log groups → the
-   staging API log → search for the tester's phone number. Fine for a handful of people.
-3. **Show the code on screen, staging only.** A small change Claude can make after your OK (it touches
-   login, so it gets tests and a review first). Then anyone can sign up on staging.
+   staging API log → search for the last 4 digits of the tester's phone
+   number (the log hides the rest). Fine for a handful of people.
+3. **Sign up in the app (built 23 Dec; works once it is pushed, staging is updated and the app has its
+   update).** Tap "Send code": the app shows the code and fills it in. Only for phone numbers that have no
+   account yet. "Forgot password" still needs option 2. New businesses must be approved by you as usual,
+   and people who sign up this way don't meet the demo accounts in option 1.
 
 ## Android: two ways
 **A. Quickest: the test app you already have.** Share `~/Desktop/Weyro Android test - scan.png`. Testers

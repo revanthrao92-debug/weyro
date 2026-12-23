@@ -104,14 +104,9 @@ export class ChatService {
     };
   }
 
-  async getUserThreads(
-    user: AuthUserPayload,
-    cursor?: string,
-    limit: number = 20,
-  ) {
-    const boundedLimit = Math.min(50, Math.max(1, limit));
+  /** The conversations this person sees: the list and the unread count must always agree. */
+  private async visibleThreads(user: AuthUserPayload): Promise<any> {
     const where: any = { deletedAt: null };
-    const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
     // H2: a suspended business no longer sees its customer conversations.
     const suspended = user.role !== 'ADMIN' && (await isProviderSuspended(this.prisma, user.providerProfileId));
@@ -142,6 +137,17 @@ export class ChatService {
     if (blocked.length) {
       where.NOT = [{ customer: { userId: { in: blocked } } }, { provider: { userId: { in: blocked } } }];
     }
+    return where;
+  }
+
+  async getUserThreads(
+    user: AuthUserPayload,
+    cursor?: string,
+    limit: number = 20,
+  ) {
+    const boundedLimit = Math.min(50, Math.max(1, limit));
+    const where = await this.visibleThreads(user);
+    const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
     // Newest conversation activity first, like any messaging app (paged on lastMessageAt).
     const items = await this.prisma.thread.findMany({
@@ -201,34 +207,9 @@ export class ChatService {
   }
 
   async getUnreadCount(user: AuthUserPayload) {
-    const where: any = {
-      readAt: null,
-      deletedAt: null,
-      senderId: { not: user.sub },
-    };
-
-    if (user.role === 'ADMIN') {
-      // admin sees all
-    } else if (user.role === 'BOTH') {
-      where.thread = {
-        OR: [
-          user.customerProfileId
-            ? { customerId: user.customerProfileId }
-            : undefined,
-          user.providerProfileId
-            ? { providerId: user.providerProfileId }
-            : undefined,
-        ].filter(Boolean),
-      };
-    } else if (user.customerProfileId) {
-      where.thread = { customerId: user.customerProfileId };
-    } else if (user.providerProfileId) {
-      where.thread = { providerId: user.providerProfileId };
-    } else {
-      return { unreadCount: 0 };
-    }
-
-    const unreadCount = await this.prisma.message.count({ where });
+    const unreadCount = await this.prisma.message.count({
+      where: { readAt: null, deletedAt: null, senderId: { not: user.sub }, thread: await this.visibleThreads(user) },
+    });
     return { unreadCount };
   }
 

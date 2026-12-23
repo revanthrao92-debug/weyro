@@ -253,6 +253,14 @@ export class AuthService {
       },
     });
 
+    // A code requested while this account was being created must not open it (verify-otp would sign its
+    // holder in; on staging the reply shows the code). After the insert, so none issued before survives.
+    try {
+      await this.prisma.oTP.deleteMany({ where: { phone } });
+    } catch (error) {
+      this.logger.warn(`Could not clear the sign-up code after registering: ${(error as Error).message}`);
+    }
+
     const tokens = await this.generateTokenPair(user);
 
     return {
@@ -524,8 +532,17 @@ export class AuthService {
       phone,
       expiresInSeconds: 600,
       // Dev-only: return the code so it can be tested without an SMS gateway
-      ...(env.OTP_DEBUG_ECHO === 'true' ? { code } : {}),
+      ...(env.OTP_DEBUG_ECHO === 'true' || (await this.showsSignupCode(phone, dto.purpose)) ? { code } : {}),
     };
+  }
+
+  /**
+   * Staging has no SMS yet, so testers get their sign-up code in the reply. Staging is public: only
+   * for a number with no account, because verify-otp would sign the caller in to an existing one.
+   */
+  private async showsSignupCode(phone: string, purpose?: string): Promise<boolean> {
+    if (env.APP_ENV !== 'staging' || env.SMS_PROVIDER !== 'console' || purpose !== 'register') return false;
+    return !(await this.prisma.user.findUnique({ where: { phone }, select: { id: true } }));
   }
 
   /**

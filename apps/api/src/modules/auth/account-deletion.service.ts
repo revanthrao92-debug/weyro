@@ -111,6 +111,20 @@ export class AccountDeletionService {
           where: { customerId },
           data: { shippingName: null, shippingPhone: null, shippingAddress: null },
         });
+        // Driver Go trips stay as records too, without where the person was picked up or taken.
+        await tx.driverBooking.updateMany({
+          where: { customerId },
+          data: {
+            pickupAddress: 'Deleted',
+            pickupLatitude: 0,
+            pickupLongitude: 0,
+            destinationAddress: null,
+            destinationLatitude: null,
+            destinationLongitude: null,
+            notes: null,
+            cancellationReason: null, // free text
+          },
+        });
       }
 
       if (providerId) {

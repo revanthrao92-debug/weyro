@@ -81,6 +81,45 @@ describe('AuthService – OTP security hardening', () => {
     loggerSpy.mockRestore();
   });
 
+  describe('staging shows the sign-up code on screen', () => {
+    const phone = '+919000000009';
+    const saved = { ...env };
+    const staging = { NODE_ENV: 'production', APP_ENV: 'staging', SMS_PROVIDER: 'console', OTP_DEBUG_ECHO: 'false' };
+    const send = (purpose: string) => service.sendOtp({ phone, purpose } as never) as Promise<{ code?: string }>;
+
+    beforeEach(() => {
+      Object.assign(env, staging);
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      jest.spyOn((service as any).smsGateway, 'sendOtp').mockResolvedValue(undefined);
+    });
+    afterEach(() => {
+      Object.assign(env, saved, { APP_ENV: saved.APP_ENV });
+    });
+
+    it('returns the stored code for a number with no account', async () => {
+      const { code } = await send('register');
+      expect(code).toMatch(/^\d{6}$/);
+      expect(mockPrisma.oTP.upsert.mock.calls[0][0].create.code).toBe(validHash(phone, code!));
+    });
+
+    it('never returns it for a number that has an account (the code would open that account)', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1' });
+      expect(await send('register')).not.toHaveProperty('code');
+    });
+
+    it.each(['login', 'reset_password'])('never returns a %s code', async (purpose) => {
+      expect(await send(purpose)).not.toHaveProperty('code');
+    });
+
+    it.each([
+      ['real production', { APP_ENV: undefined }],
+      ['staging with real SMS', { SMS_PROVIDER: 'msg91' }],
+    ])('never returns it on %s', async (_name, override) => {
+      Object.assign(env, override);
+      expect(await send('register')).not.toHaveProperty('code');
+    });
+  });
+
   describe('C2 – atomic attempt gating', () => {
     it('increments attempts via conditional updateMany (attempts < maxAttempts), never a plain update', async () => {
       const phone = '+919000000001';

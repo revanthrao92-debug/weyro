@@ -75,6 +75,11 @@ export class CreateVehicleDto implements z.infer<typeof createVehicleSchema> {
 }
 
 export const updateVehicleSchema = createVehicleSchema
+  .extend({
+    // null clears an optional detail
+    vinNumber: createVehicleSchema.shape.vinNumber.nullable(),
+    color: createVehicleSchema.shape.color.nullable(),
+  })
   .partial()
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',
@@ -87,7 +92,7 @@ export class UpdateVehicleDto implements z.infer<typeof updateVehicleSchema> {
   model?: string;
   year?: number;
   registrationNumber?: string;
-  vinNumber?: string;
+  vinNumber?: string | null;
   fuelType?: 'PETROL' | 'DIESEL' | 'ELECTRIC' | 'HYBRID' | 'CNG';
-  color?: string;
+  color?: string | null;
 }

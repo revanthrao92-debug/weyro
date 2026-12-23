@@ -32,6 +32,7 @@ describe('AccountDeletionService erasure boundary (audit #24, #25, #26)', () => 
       booking: { updateMany: jest.fn() },
       requestMedia: { deleteMany: jest.fn() },
       sparePartOrder: { updateMany: jest.fn() },
+      driverBooking: { updateMany: jest.fn() },
       providerProfile: { update: jest.fn() },
       quotation: { updateMany: jest.fn() },
       sparePart: { updateMany: jest.fn() },
