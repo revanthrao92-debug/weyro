@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  useCancelSparePartOrder,
   useSparePartOrder,
   useUpdateFulfillment,
   type FulfillmentStatus,
@@ -34,8 +35,9 @@ import {
 } from '@/theme';
 import { formatDate, titleize, formatRupees, refOf, partOrderStatusTone, formatPhone } from '@/utils/format';
 import { Check } from 'lucide-react-native';
-import { notice } from '@/lib/confirm';
+import { confirmAction, notice } from '@/lib/confirm';
 import { usePay } from '@/hooks/usePayment';
+import { canCancelPartOrder } from '@/utils/partOrders';
 
 const STEP_NAMES: Record<FulfillmentStatus, string> = {
   PENDING: 'Paid, to pack',
@@ -338,25 +340,52 @@ function FulfillmentSteps({ current }: { current: FulfillmentStatus }) {
   );
 }
 
-/** Pay for an unpaid parts order (e.g. after backing out of the payment page). */
-function PayOrderButton({ orderId, amount }: { orderId: string; amount: number }) {
+/**
+ * An unpaid order: pay for it, or cancel it (Refund Policy: the buyer can cancel until it is paid).
+ * One busy state, so Cancel waits while the payment page is open or a cancel is on its way.
+ */
+function UnpaidOrderActions({ order }: { order: SparePartOrder }) {
   const pay = usePay();
-  const start = async () => {
+  const cancel = useCancelSparePartOrder();
+  const busy = pay.isPending || cancel.isPending;
+  const startPay = async () => {
     try {
-      const outcome = await pay.mutateAsync({ sparePartOrderId: orderId });
+      const outcome = await pay.mutateAsync({ sparePartOrderId: order.id });
       if (outcome === 'paid') notice('Payment received', 'The dealer has been told to pack your order.');
       else if (outcome === 'failed') notice("Payment didn't go through", 'No money was taken. Please try again.');
     } catch (e: any) {
       notice('Could not start payment', e?.message || 'Please try again.');
     }
   };
+  const startCancel = async () => {
+    const ok = await confirmAction(
+      'Cancel this order?',
+      "You haven't paid for it. If a payment was still going through, it is refunded automatically.",
+      'Cancel order',
+    );
+    if (!ok) return;
+    try {
+      await cancel.mutateAsync(order.id);
+      notice('Order cancelled', 'You can order the part again any time.');
+    } catch (e: any) {
+      notice('Could not cancel the order', e?.message || 'Please try again.');
+    }
+  };
   return (
-    <View style={styles.payButton}>
+    <View style={styles.orderActions}>
       <Button
-        title={pay.isPending ? 'Opening secure payment…' : `Pay ${formatRupees(amount)} securely`}
-        onPress={() => void start()}
-        disabled={pay.isPending}
+        title={pay.isPending ? 'Opening secure payment…' : `Pay ${formatRupees(order.totalAmount)} securely`}
+        onPress={() => void startPay()}
+        disabled={busy}
       />
+      {canCancelPartOrder(order) ? (
+        <Button
+          title={cancel.isPending ? 'Cancelling…' : 'Cancel order'}
+          variant="secondary"
+          onPress={() => void startCancel()}
+          disabled={busy}
+        />
+      ) : null}
     </View>
   );
 }
@@ -403,7 +432,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
           <Text style={styles.meta}>
             {order.paidAt ? `Paid ${formatDate(order.paidAt)}` : 'Payment not completed'}
           </Text>
-          {order.status === 'PENDING' ? <PayOrderButton orderId={order.id} amount={order.totalAmount} /> : null}
+          {order.status === 'PENDING' ? <UnpaidOrderActions order={order} /> : null}
         </Card>
 
         {order.status === 'PAID' ? (
@@ -492,7 +521,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  payButton: { marginTop: spacing.md },
+  orderActions: { marginTop: spacing.md, gap: spacing.sm },
   body: { padding: spacing.lg, paddingBottom: spacing.xxl },
   // Dealer view (new look); the customer view below keeps its styles for now.
   dealerBody: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl },

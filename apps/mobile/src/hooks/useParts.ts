@@ -385,9 +385,11 @@ export function useCancelSparePartOrder() {
         method: 'POST',
       });
     },
-    onSuccess: () => {
+    // Settled, not only success: a refused cancel (say the order was just paid) also shows the latest state.
+    onSettled: (_data, _error, orderId) => {
       queryClient.invalidateQueries({ queryKey: ['myOrders'] });
       queryClient.invalidateQueries({ queryKey: ['dealerOrders'] });
+      queryClient.invalidateQueries({ queryKey: ['sparePartOrder', orderId] });
     },
   });
 }

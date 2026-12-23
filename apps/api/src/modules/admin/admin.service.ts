@@ -290,36 +290,39 @@ export class AdminService {
     }
     // Only an approval is tied to the documents: a suspend or reject must land even if the business
     // is re-uploading at that moment.
-    const { count } = await this.prisma.providerProfile.updateMany({
-      where:
-        dto.status === 'VERIFIED'
-          ? { id, verificationDocuments: { equals: provider.verificationDocuments ?? Prisma.DbNull } }
-          : { id },
-      data: {
-        verificationStatus: dto.status as any,
-        verifiedBy: adminUserId,
-        verifiedAt: dto.status === 'VERIFIED' ? new Date() : null,
-        auditorNotes: dto.auditorNotes,
-      },
-    });
-    if (count !== 1) {
-      throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
-    }
-    const updated = await this.prisma.providerProfile.findUniqueOrThrow({ where: { id } });
-
-    await this.prisma.auditLog.create({
-      data: {
-        actorId: adminUserId ?? null,
-        actorRole: 'ADMIN',
-        action: 'provider.verify',
-        entityType: 'ProviderProfile',
-        entityId: id,
-        oldValues: { status: provider.verificationStatus },
-        newValues: {
-          status: updated.verificationStatus,
-          auditorNotes: dto.auditorNotes ?? null,
+    // The decision and its audit row commit together (audit 23 Dec #12): no decision without a record.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.providerProfile.updateMany({
+        where:
+          dto.status === 'VERIFIED'
+            ? { id, verificationDocuments: { equals: provider.verificationDocuments ?? Prisma.DbNull } }
+            : { id },
+        data: {
+          verificationStatus: dto.status as any,
+          verifiedBy: adminUserId,
+          verifiedAt: dto.status === 'VERIFIED' ? new Date() : null,
+          auditorNotes: dto.auditorNotes,
         },
-      },
+      });
+      if (count !== 1) {
+        throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
+      }
+      const row = await tx.providerProfile.findUniqueOrThrow({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminUserId ?? null,
+          actorRole: 'ADMIN',
+          action: 'provider.verify',
+          entityType: 'ProviderProfile',
+          entityId: id,
+          oldValues: { status: provider.verificationStatus },
+          newValues: {
+            status: row.verificationStatus,
+            auditorNotes: dto.auditorNotes ?? null,
+          },
+        },
+      });
+      return row;
     });
 
     // Customers must see the new status (badge, suspension) now, not after the 5-minute cache.

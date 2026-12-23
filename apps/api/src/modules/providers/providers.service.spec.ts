@@ -29,8 +29,27 @@ describe('ProvidersService.submitVerificationDocuments', () => {
         .fn()
         .mockResolvedValue([{ key: 'verification-documents/user-provider-1/gst.pdf' }]),
     };
+    // Pass-through transaction: the checks below on prisma.* see the transaction's writes.
+    prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
     cache = { del: jest.fn(), getOrSet: jest.fn() };
     service = new ProvidersService(prisma as any, cache as any);
+  });
+
+  it('writes the documents and their audit row in one transaction (audit 23 Dec #12)', async () => {
+    prisma.providerProfile.findUnique.mockResolvedValue({ id: 'provider-1', userId: user.sub, verificationStatus: 'PENDING' });
+    const tx = {
+      providerProfile: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction = jest.fn(async (fn: any) => fn(tx));
+
+    await service.submitVerificationDocuments(user, {
+      documents: [{ label: 'GST certificate', key: 'verification-documents/user-provider-1/gst.pdf' }],
+    } as any);
+
+    expect(tx.providerProfile.updateMany).toHaveBeenCalled();
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'provider.documents.submit' }) }));
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('rejects document keys owned by another account', async () => {

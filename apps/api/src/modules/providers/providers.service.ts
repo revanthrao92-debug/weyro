@@ -545,33 +545,35 @@ export class ProvidersService {
 
     // Compare-and-set on the status read above: a suspension made while this request was checking
     // the documents must not be overwritten with PENDING.
-    const { count } = await this.prisma.providerProfile.updateMany({
-      where: { id, verificationStatus: provider.verificationStatus },
-      data: {
-        verificationDocuments: documents,
-        verificationStatus: 'PENDING',
-        verifiedAt: null,
-        verifiedBy: null,
-        auditorNotes: null,
-      },
-    });
-    if (count !== 1) {
-      throw new ConflictException('Your verification status just changed. Refresh and try again.');
-    }
-
-    await this.prisma.auditLog.create({
-      data: {
-        actorId: user.sub,
-        actorRole: user.role,
-        action: 'provider.documents.submit',
-        entityType: 'ProviderProfile',
-        entityId: id,
-        oldValues: { status: provider.verificationStatus },
-        newValues: {
-          status: 'PENDING',
-          documentCount: dto.documents.length,
+    // The new documents and their audit row commit together (audit 23 Dec #12).
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.providerProfile.updateMany({
+        where: { id, verificationStatus: provider.verificationStatus },
+        data: {
+          verificationDocuments: documents,
+          verificationStatus: 'PENDING',
+          verifiedAt: null,
+          verifiedBy: null,
+          auditorNotes: null,
         },
-      },
+      });
+      if (count !== 1) {
+        throw new ConflictException('Your verification status just changed. Refresh and try again.');
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: user.sub,
+          actorRole: user.role,
+          action: 'provider.documents.submit',
+          entityType: 'ProviderProfile',
+          entityId: id,
+          oldValues: { status: provider.verificationStatus },
+          newValues: {
+            status: 'PENDING',
+            documentCount: dto.documents.length,
+          },
+        },
+      });
     });
 
     await this.cache.del(`provider:public:${id}`);

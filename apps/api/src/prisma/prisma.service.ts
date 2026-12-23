@@ -63,9 +63,9 @@ export function withSoftDelete(where: Record<string, any> = {}): Record<string, 
  * Soft-delete in practice: queries filter with `deletedAt: null` inline, and soft-deleting code sets
  * `deletedAt` itself. `withSoftDelete`, `softDelete` and `softDeleteMany` exist but only a test uses
  * them (audit 23 Dec, kept on purpose; owner decides).
- * Audit rows: services call `auditLog.create(...)` directly, mostly inside the change's transaction. A
- * few write it after the change commits (provider verify, document submit), so a failed insert there
- * loses the row: audit 23 Dec, finding 12.
+ * Audit rows: services call `auditLog.create(...)` directly, inside the change's transaction (provider
+ * verify and document submit too, since 23 Dec). Reads with no change to pair with (an admin viewing
+ * documents) write theirs on their own.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {

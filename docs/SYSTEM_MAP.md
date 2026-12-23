@@ -51,7 +51,9 @@ demoted admin loses every admin path at once (401), not when the 15-min token ex
 review fix 2026-12-14: the check covers @Roles routes such as payout release too; since 2026-12-19
 it also needs a completed authenticator setup, `totpEnabledAt`). Approving a business needs the
 `documentsVersion` fingerprint the admin was shown (GET /admin/providers/:id), and only lands if the
-documents are unchanged (lifecycle #4, Stripe-style "approve what you reviewed").
+documents are unchanged (lifecycle #4, Stripe-style "approve what you reviewed"). A verification
+decision and a document submission commit together with their audit rows (23 Dec), so neither can
+happen without an entry in the activity log.
 
 **Which business sees which request** (`PROVIDER_TYPE_CATEGORIES`, api-contracts):
 mechanic/garage/authorised centre → REPAIR, MAINTENANCE, INSPECTION; garage also → DETAILING;
@@ -142,7 +144,8 @@ compare-and-set on the status it read. Completing increments the business's
   PACKAGE listings are booked once (no stock); PART listings have stock.
 - **Order:** PENDING with a Razorpay order (reused for an identical retry, replaced if quantity or
   address changed). **Stock is taken only when the payment settles** (conditional decrement, no
-  oversell) and returned on refund. Customer can cancel only while PENDING. FAILED orders stay payable.
+  oversell) and returned on refund. Customer can cancel only while PENDING ("Cancel order" on the order page,
+  23 Dec). FAILED orders stay payable.
 - **Fulfilment** (dealer, `fulfillment-state.ts`): PENDING → PROCESSING → (READY →) SHIPPED → DELIVERED;
   only on PAID orders, compare-and-set on the state checked (409 "This order just changed", audit #16).
   Refund is admin only: its claim also pins the fulfilment state (restock only if the part is still at

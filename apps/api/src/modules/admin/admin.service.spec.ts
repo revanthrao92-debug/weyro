@@ -66,10 +66,31 @@ describe('AdminService.verifyProvider', () => {
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
+    // Pass-through transaction: the checks below on prisma.* see the transaction's writes.
+    prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
     service = new AdminService(prisma, {} as PaymentsService);
   });
 
   const docs = { 'GST certificate': 'verification-documents/u1/gst.pdf' };
+
+  it('writes the decision and its audit row in one transaction (audit 23 Dec #12)', async () => {
+    const tx = {
+      providerProfile: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'provider-1', verificationStatus: 'REJECTED', createdAt: new Date() }),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction = jest.fn(async (fn: any) => fn(tx));
+    prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', userId: 'u1', verificationStatus: 'PENDING', verificationDocuments: docs, createdAt: new Date() });
+
+    await service.verifyProvider('provider-1', { status: 'REJECTED' } as any, 'admin-1');
+
+    expect(tx.providerProfile.updateMany).toHaveBeenCalled();
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'provider.verify' }) }));
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    expect(prisma.providerProfile.updateMany).not.toHaveBeenCalled();
+  });
 
   it('records approval with reviewer and audit trail', async () => {
     prisma.providerProfile.findFirst.mockResolvedValue({
