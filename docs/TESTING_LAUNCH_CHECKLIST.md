@@ -14,12 +14,8 @@ Apple privacy label are in `docs/STORE_LISTING.md`.
 - **The production server is not switched on.** `api.weyro.in` does not answer. Never build with the
   `production` profile yet: that app would open to nothing.
 - **Payments are simulated** on staging (no real money moves).
-- **SMS codes are not sent** on staging (MSG91 + DLT not set up). The code is only written in the
-  server log. So a new tester **cannot sign up on their own** yet (see "How testers sign in").
-
-## Step 0: say "go"
-Tonight's work is committed on your Mac but not pushed or deployed. Say **go** and Claude pushes it,
-lets GitHub test it, updates staging and sends the app update to the staging channel.
+- **SMS codes are not sent** on staging (MSG91 + DLT not set up). New testers can still sign up: the app
+  shows them the code (see "How testers sign in"). "Forgot password" codes are only in the server log.
 
 ## How testers sign in (pick one)
 1. **Test accounts (works now, recommended for day one).** Log in with email + password, no SMS:
@@ -31,8 +27,7 @@ lets GitHub test it, updates staging and sends the app update to the staging cha
 2. **Read each tester's code from the server log.** AWS console → CloudWatch → Log groups → the
    staging API log → search for the last 4 digits of the tester's phone
    number (the log hides the rest). Fine for a handful of people.
-3. **Sign up in the app (built 23 Dec; works once it is pushed, staging is updated and the app has its
-   update).** Tap "Send code": the app shows the code and fills it in. Only for phone numbers that have no
+3. **Sign up in the app (live since 23 Dec).** Tap "Send code": the app shows the code and fills it in. Only for phone numbers that have no
    account yet. "Forgot password" still needs option 2. New businesses must be approved by you as usual,
    and people who sign up this way don't meet the demo accounts in option 1.
 
