@@ -43,6 +43,7 @@ export class LoginDto implements LoginInput {
   emailOrPhone!: string;
   password!: string;
   email?: string;
+  totpCode?: string;
 }
 
 export class RefreshTokenDto implements RefreshTokenInput {

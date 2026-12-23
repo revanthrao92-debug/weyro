@@ -48,14 +48,6 @@ const SOFT_DELETE_MODELS: Set<string> = new Set([
 ]);
 
 /**
- * Returns a where clause fragment that filters out soft-deleted records.
- * Use this in all find queries on soft-delete models.
- */
-export function softDeleteFilter(): Record<string, any> {
-  return { deletedAt: null };
-}
-
-/**
  * Merges a soft-delete filter into an existing where clause.
  */
 export function withSoftDelete(where: Record<string, any> = {}): Record<string, any> {
@@ -66,13 +58,14 @@ export function withSoftDelete(where: Record<string, any> = {}): Record<string, 
 }
 
 /**
- * PrismaService with soft-delete helpers and audit logging support.
+ * PrismaService: the one database client (pool settings, connect on boot, disconnect on shutdown).
  *
- * Soft-delete: Use `withSoftDelete(where)` in all find queries to automatically
- * exclude soft-deleted records. Use `softDelete(model, where)` instead of
- * `delete()` to set `deletedAt` instead of hard-removing records.
- *
- * Audit: Use `auditLog(params)` to write audit entries for write operations.
+ * Soft-delete in practice: queries filter with `deletedAt: null` inline, and soft-deleting code sets
+ * `deletedAt` itself. `withSoftDelete`, `softDelete` and `softDeleteMany` exist but only a test uses
+ * them (audit 23 Dec, kept on purpose; owner decides).
+ * Audit rows: services call `auditLog.create(...)` directly, inside the change's transaction (provider
+ * verify and document submit too, since 23 Dec). Reads with no change to pair with (an admin viewing
+ * documents) write theirs on their own.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {

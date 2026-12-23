@@ -1,5 +1,6 @@
 import { Pressable } from 'react-native';
 import { ReactNode } from 'react';
+import { radii } from '@/theme';
 
 export interface IconButtonProps {
   /** Icon element (lucide icons take size/color props). */
@@ -23,7 +24,7 @@ export function IconButton({ icon, onPress, accessibilityLabel, disabled }: Icon
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
       className="items-center justify-center border border-strong bg-card active:bg-accent"
-      style={{ width: 44, height: 44, borderRadius: 6 }}
+      style={{ width: 44, height: 44, borderRadius: radii.sm }}
     >
       {icon}
     </Pressable>

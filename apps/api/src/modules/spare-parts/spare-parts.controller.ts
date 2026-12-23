@@ -19,6 +19,7 @@ import {
   VerifySparePartOrderDto,
 } from './dto/spare-parts.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Viewer } from '../../common/decorators/viewer.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -28,6 +29,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   CursorPaginationQuery,
   cursorPaginationSchema,
+  MyOrdersQuery,
+  myOrdersQuerySchema,
   SparePartsQuery,
   sparePartsQuerySchema,
   SparePartOrderQuery,
@@ -44,8 +47,10 @@ export class SparePartsController {
   async findAll(
     @Query(new ZodValidationPipe(sparePartsQuerySchema))
     query: SparePartsQuery,
+    @Viewer() viewer?: AuthUserPayload,
   ) {
     return this.service.findAll({
+      viewerUserId: viewer?.sub,
       search: query.search,
       make: query.make,
       model: query.model,
@@ -71,13 +76,30 @@ export class SparePartsController {
     );
   }
 
+  /** One of the dealer's own parts for editing: real stock, and hidden listings too. */
+  @Get('mine/:id')
+  @Roles('PROVIDER', 'BOTH', 'ADMIN')
+  async findMineOne(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+  ) {
+    return this.service.findMineOne(user.providerProfileId, user.role, id);
+  }
+
   @Get('orders/my')
   @Roles('CUSTOMER', 'BOTH', 'ADMIN')
-  async findMyOrders(@CurrentUser() user: AuthUserPayload) {
+  async findMyOrders(
+    @CurrentUser() user: AuthUserPayload,
+    @Query(new ZodValidationPipe(myOrdersQuerySchema))
+    query: MyOrdersQuery,
+  ) {
     if (!user.customerProfileId) {
       throw new ForbiddenException('Customer profile required');
     }
-    return this.service.findMyOrders(user.customerProfileId);
+    const page = await this.service.findMyOrders(user.customerProfileId, { cursor: query.cursor, limit: query.limit ?? 50 });
+    // shortcut: app builds from before 23 Dec 2026 read a plain array (the newest 50) and send no paging
+    // params; new builds always send `limit`. Drop the array once every installed build pages (after launch).
+    return query.limit === undefined && !query.cursor ? page.items : page;
   }
 
   @Get('orders/dealer')
@@ -93,20 +115,7 @@ export class SparePartsController {
     return this.service.findDealerOrders(user.providerProfileId || user.sub, {
       status: query.status,
       fulfillmentStatus: query.fulfillmentStatus,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
-  }
-
-  @Get('orders/admin/all')
-  @Roles('ADMIN')
-  async findAdminOrders(
-    @Query(new ZodValidationPipe(sparePartOrderQuerySchema))
-    query: SparePartOrderQuery,
-  ) {
-    return this.service.findAdminOrders({
-      status: query.status,
-      fulfillmentStatus: query.fulfillmentStatus,
+      needsAction: query.needsAction,
       cursor: query.cursor,
       limit: query.limit,
     });
@@ -137,12 +146,13 @@ export class SparePartsController {
   }
 
   @Get(':id')
-  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
-    return this.service.findOne(id);
+  async findOne(@Param('id', new ZodValidationPipe(idParamSchema)) id: string, @Viewer() viewer?: AuthUserPayload) {
+    return this.service.findOne(id, viewer?.sub);
   }
 
   @Post()
-  @Roles('PROVIDER', 'ADMIN')
+  // BOTH too, like edit and delete: a verified dealer who also buys parts must be able to list.
+  @Roles('PROVIDER', 'BOTH', 'ADMIN')
   @UseGuards(VerifiedProviderGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async create(
@@ -222,7 +232,10 @@ export class SparePartsController {
   @Post('orders/:orderId/refund')
   @Roles('ADMIN')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  async refundOrder(@Param('orderId', new ZodValidationPipe(idParamSchema)) orderId: string) {
-    return this.service.refundOrder(orderId);
+  async refundOrder(
+    @CurrentUser('sub') adminId: string,
+    @Param('orderId', new ZodValidationPipe(idParamSchema)) orderId: string,
+  ) {
+    return this.service.refundOrder(orderId, adminId);
   }
 }

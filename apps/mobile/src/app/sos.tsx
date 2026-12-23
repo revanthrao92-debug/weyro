@@ -13,10 +13,9 @@ import {
   BackButton,
   Button,
   PressableScale,
-  Surface,
   Section,
 } from '@/components/ui';
-import { palette, spacing, radii, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
 
 const OPTIONS = [
   {
@@ -134,24 +133,24 @@ export default function SosScreen() {
         />
 
         <Section eyebrow="How it works" title="Three steps">
-          <Surface style={styles.step} radius={radii.md}>
+          <View style={styles.step}>
             <Text style={styles.stepNumber}>01</Text>
             <Text style={styles.stepText}>
               Post the emergency request with your location.
             </Text>
-          </Surface>
-          <Surface style={styles.step} radius={radii.md}>
+          </View>
+          <View style={styles.step}>
             <Text style={styles.stepNumber}>02</Text>
             <Text style={styles.stepText}>
               Nearby providers send a price and ETA.
             </Text>
-          </Surface>
-          <Surface style={styles.step} radius={radii.md}>
+          </View>
+          <View style={styles.step}>
             <Text style={styles.stepNumber}>03</Text>
             <Text style={styles.stepText}>
               Accept the quote and track the provider to you.
             </Text>
-          </Surface>
+          </View>
         </Section>
 
         <Text style={styles.note}>
@@ -188,12 +187,10 @@ const styles = StyleSheet.create({
   tile: {
     flexBasis: '48%',
     flexGrow: 1,
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: palette.surface,
-    borderWidth: 1,
-    borderColor: palette.border,
+    paddingVertical: spacing.md,
     minHeight: 130,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   tileSelected: {
     borderColor: palette.accent,
@@ -215,8 +212,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   stepNumber: { ...typography.label, color: palette.accent, letterSpacing: 1 },
   stepText: { ...typography.caption, color: palette.textSecondary, flex: 1 },

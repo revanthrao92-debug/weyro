@@ -1,9 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Check, Car } from 'lucide-react-native';
-import { Input, PressableScale, Skeleton } from '@/components/ui';
+import { PickerField, PressableScale, Skeleton } from '@/components/ui';
+import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
 import type { Vehicle } from '@/hooks/useProfile';
 import type { ManualVehicle, RequestErrorMap } from './serviceRequestConfig';
-import { fontFamilyMono, palette, spacing, typography } from '@/theme';
+import { palette, spacing, typography } from '@/theme';
+
+const YEARS = carYears();
 
 export type VehicleSelectorProps = {
   vehicles: Vehicle[];
@@ -120,27 +123,32 @@ export function VehicleSelector({
               Saved vehicles could not load. Enter the details manually.
             </Text>
           ) : null}
-          <Input
+          <PickerField
             label="Make"
-            placeholder="e.g. Maruti"
+            title="Choose the make"
+            placeholder="e.g. Maruti Suzuki"
             value={manual.make}
-            onChangeText={(make) => onManualChange({ make })}
+            options={CAR_MAKES}
+            // A new brand clears the model, so it can't end up "Hyundai Swift".
+            onChange={(make) => onManualChange(make !== manual.make ? { make, model: '' } : { make })}
             error={errors.manualMake}
-            autoCapitalize="words"
           />
-          <Input
+          <PickerField
             label="Model"
+            title={manual.make ? `Choose the ${manual.make} model` : 'Choose the model'}
             placeholder="e.g. Swift"
             value={manual.model}
-            onChangeText={(model) => onManualChange({ model })}
+            options={modelsFor(manual.make)}
+            onChange={(model) => onManualChange({ model })}
             error={errors.manualModel}
-            autoCapitalize="words"
           />
-          <Input
+          <PickerField
             label="Year"
+            title="Choose the year"
             placeholder="e.g. 2021"
             value={manual.year}
-            onChangeText={(year) => onManualChange({ year })}
+            options={YEARS}
+            onChange={(year) => onManualChange({ year })}
             error={errors.manualYear}
             keyboardType="number-pad"
             maxLength={4}
@@ -157,7 +165,7 @@ export function VehicleSelector({
             </PressableScale>
           ) : (
             <Text style={styles.note}>
-              We add this vehicle to your garage so the next request is faster.
+              Used for this request only. To reuse it, add it with its number plate in Profile → Garage.
             </Text>
           )}
         </View>
@@ -174,12 +182,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     minHeight: 62,
-    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    borderRadius: 10,
     marginBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
   },
   rowActive: {
     borderColor: palette.accent,
@@ -197,8 +203,7 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowTitle: { ...typography.bodyMedium, color: palette.textPrimary },
   rowMeta: {
-    fontFamily: fontFamilyMono,
-    fontSize: 10,
+    fontSize: 12,
     color: palette.textMuted,
     marginTop: 2,
   },

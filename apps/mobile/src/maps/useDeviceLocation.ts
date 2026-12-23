@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import * as Location from 'expo-location';
+import { LOCATION_PURPOSE, requestForegroundLocation } from '@/lib/location-disclosure';
 import type { LatLng } from './geo';
 
 export type DeviceLocationStatus =
@@ -31,7 +32,7 @@ export function useDeviceLocation() {
     setState((current) => ({ ...current, status: 'requesting', message: undefined }));
 
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
+      const permission = await requestForegroundLocation(LOCATION_PURPOSE.findNearby);
       if (!permission.granted) {
         setState({
           status: 'denied',

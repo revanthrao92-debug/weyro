@@ -1,5 +1,6 @@
 import { Image, ImageSourcePropType, StyleSheet, Text, View } from 'react-native';
-import { ReactNode } from 'react';
+import { ReactNode, useContext } from 'react';
+import { ScreenPaddedContext } from './ScreenContainer';
 import { palette, spacing, typography, displayFamily } from '@/theme';
 
 export interface AppHeaderProps {
@@ -29,9 +30,10 @@ export function AppHeader({
   right,
   variant = 'dark',
 }: AppHeaderProps) {
+  const padded = useContext(ScreenPaddedContext);
   const dark = variant === 'dark';
   return (
-    <View style={[styles.header, dark ? styles.headerDark : styles.headerLight]}>
+    <View style={[styles.header, !padded && styles.headerFlush, dark ? styles.headerDark : styles.headerLight]}>
       {/* Both side slots always render so the centered title stays centered. */}
       {left ? <View style={styles.side}>{left}</View> : <View style={styles.side} />}
       <View style={[styles.center, !!left && styles.centerLeft]}>
@@ -80,6 +82,8 @@ const styles = StyleSheet.create({
     // chrome bar spans edge-to-edge while its content stays aligned at 16.
     marginHorizontal: -spacing.lg,
   },
+  // Page without side padding: the bar is already edge to edge (escaping would overflow the screen).
+  headerFlush: { marginHorizontal: 0 },
   headerDark: {
     backgroundColor: palette.header,
     borderBottomColor: palette.border,

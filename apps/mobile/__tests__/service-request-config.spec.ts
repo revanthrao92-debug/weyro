@@ -8,8 +8,12 @@ import {
   addDaysISO,
   buildPayload,
   composeDescription,
+  priceKeysFor,
   composeTitle,
+  displayFieldValue,
   initialValues,
+  toggleChip,
+  validateField,
   initialUrgency,
   resolveUrgency,
   validateDraft,
@@ -59,7 +63,6 @@ function context(
     manualVehicle: { make: '', model: '', year: '' },
     spareFulfillment: 'PICKUP',
     photoCount: 0,
-    isBroadcast: true,
     ...overrides,
   };
 }
@@ -100,6 +103,12 @@ const validValues: Record<ServiceCategory, DraftValues> = {
     serviceMode: 'WORKSHOP_VISIT',
     preferredDate: addDaysISO(3),
     preferredTime: 'Morning (9–12)',
+  },
+  DETAILING: {
+    detailingServices: 'Foam wash, Ceramic coating',
+    carSize: 'SUV',
+    serviceMode: 'ON_SITE',
+    preferredDate: addDaysISO(1),
   },
 };
 
@@ -256,7 +265,6 @@ describe('submission mapping', () => {
       const ctx = context(validValues[category], explicitLocation[category]);
       const payload = buildPayload(config, ctx, {
         photos: ['https://files.example/photo.jpg'],
-        isBroadcast: true,
       });
 
       expect(payload.category).toBe(category);
@@ -268,12 +276,31 @@ describe('submission mapping', () => {
       expect(payload.latitude).toEqual(expect.any(Number));
       expect(payload.longitude).toEqual(expect.any(Number));
       expect(payload.vehicleId).toBe('vehicle-1');
-      expect(payload.isBroadcast).toBe(true);
       expect(payload.damagePhotos).toEqual([
         'https://files.example/photo.jpg',
       ]);
     },
   );
+
+  it('price guide: sends the job type the answers stand for, with no new question', () => {
+    const maintenance = buildPayload(SERVICE_CONFIGS.MAINTENANCE, context(validValues.MAINTENANCE), { photos: [] });
+    expect(maintenance.jobType).toBe('GENERAL_SERVICE'); // validValues: serviceType 'Full service'
+    const towing = buildPayload(SERVICE_CONFIGS.TOWING, context(validValues.TOWING, explicitLocation.TOWING), { photos: [] });
+    expect(towing.jobType).toBeUndefined();
+  });
+
+  it('price guide keys per service', () => {
+    expect(priceKeysFor('MAINTENANCE', { serviceType: 'Oil & filter' })).toEqual({ jobType: 'OIL_CHANGE', carSize: null });
+    expect(priceKeysFor('MAINTENANCE', { serviceType: 'Other' })).toEqual({ jobType: null, carSize: null });
+    expect(priceKeysFor('INSPECTION', { inspectionType: 'Pre-purchase' }).jobType).toBe('PRE_PURCHASE_INSPECTION');
+    // Detailing: one service is a job type; several are not one job. The size question is used.
+    expect(priceKeysFor('DETAILING', { detailingServices: 'Ceramic coating', carSize: 'SUV' })).toEqual({ jobType: 'CERAMIC_COATING', carSize: 'SUV' });
+    expect(priceKeysFor('DETAILING', { detailingServices: 'Foam wash, Ceramic coating', carSize: 'Sedan' })).toEqual({ jobType: null, carSize: 'SEDAN' });
+    // Repair: a dent or scratch on one body panel, or a broken windscreen; anything else isn't a standard job.
+    expect(priceKeysFor('REPAIR', { damageType: 'Dent', affectedArea: 'Door' }).jobType).toBe('BODY_PANEL_REPAIR');
+    expect(priceKeysFor('REPAIR', { damageType: 'Crack', affectedArea: 'Windscreen' }).jobType).toBe('WINDSCREEN_REPLACEMENT');
+    expect(priceKeysFor('REPAIR', { damageType: 'Broken part', affectedArea: 'Underside' }).jobType).toBeNull();
+  });
 
   it('sends towing dropoff, equipment and garage fulfilment', () => {
     const ctx = context(validValues.TOWING, {
@@ -283,7 +310,6 @@ describe('submission mapping', () => {
     });
     const payload = buildPayload(SERVICE_CONFIGS.TOWING, ctx, {
       photos: [],
-      isBroadcast: false,
     });
     expect(payload.fulfillmentType).toBe('TOW_TO_GARAGE');
     expect(payload.dropoffAddress).toBe(KORAMANGALA.address);
@@ -300,7 +326,7 @@ describe('submission mapping', () => {
         location: KORAMANGALA,
         spareFulfillment: 'DELIVERY',
       }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(delivery.fulfillmentType).toBe('PARTS_SHIPPING');
     expect(delivery.address).toBe(KORAMANGALA.address);
@@ -308,7 +334,7 @@ describe('submission mapping', () => {
     const pickup = buildPayload(
       SERVICE_CONFIGS.SPARE_PART,
       context(validValues.SPARE_PART, { spareFulfillment: 'PICKUP' }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(pickup.fulfillmentType).toBe('WORKSHOP_VISIT');
     expect(pickup.address).toBe(HOME.address);
@@ -318,7 +344,7 @@ describe('submission mapping', () => {
     const battery = buildPayload(
       SERVICE_CONFIGS.ROADSIDE,
       context(validValues.ROADSIDE, { location: HOME, urgency: 'URGENT' }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(battery.roadsideKind).toBe('BATTERY');
     expect(battery.fulfillmentType).toBe('ON_SITE');
@@ -329,7 +355,7 @@ describe('submission mapping', () => {
         { assistanceType: 'Other', issue: 'Keys are locked inside the car.' },
         { location: HOME },
       ),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(other.roadsideKind).toBeUndefined();
     expect(other.description).toContain('Other');
@@ -339,14 +365,14 @@ describe('submission mapping', () => {
     const repair = buildPayload(
       SERVICE_CONFIGS.REPAIR,
       context({ ...validValues.REPAIR, serviceMode: 'ON_SITE' }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(repair.fulfillmentType).toBe('ON_SITE');
 
     const maintenance = buildPayload(
       SERVICE_CONFIGS.MAINTENANCE,
       context(validValues.MAINTENANCE),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(maintenance.fulfillmentType).toBe('WORKSHOP_VISIT');
 
@@ -356,7 +382,7 @@ describe('submission mapping', () => {
         { ...validValues.INSPECTION, serviceMode: 'ON_SITE' },
         { location: HOME },
       ),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(inspection.fulfillmentType).toBe('ON_SITE');
   });
@@ -368,7 +394,7 @@ describe('submission mapping', () => {
         location: HOME,
         dropoff: KORAMANGALA,
       }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(payload.urgency).toBe('EMERGENCY');
     expect(payload.vehicleWeightKg).toBe(2000);
@@ -388,7 +414,7 @@ describe('submission mapping', () => {
         selectedVehicle: null,
         manualVehicle: { make: 'Maruti', model: 'Swift', year: '2021' },
       }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     expect(payload.vehicleId).toBeUndefined();
     expect(payload.vehicleMake).toBe('Maruti');
@@ -400,7 +426,7 @@ describe('submission mapping', () => {
     const payload = buildPayload(
       SERVICE_CONFIGS.INSPECTION,
       context(validValues.INSPECTION, { location: HOME }),
-      { photos: [], isBroadcast: true },
+      { photos: [] },
     );
     const allowed = new Set([
       'vehicleId',
@@ -416,7 +442,6 @@ describe('submission mapping', () => {
       'urgency',
       'mediaUrls',
       'damagePhotos',
-      'isBroadcast',
       'fulfillmentType',
       'dropoffAddress',
       'dropoffLatitude',
@@ -425,6 +450,9 @@ describe('submission mapping', () => {
       'roadsideKind',
       'vehicleWeightKg',
       'expiresInDays',
+      // Price guide keys (packages/validation CreateServiceRequestSchema accepts them).
+      'jobType',
+      'carSize',
     ]);
     Object.keys(payload).forEach((key) => expect(allowed.has(key)).toBe(true));
   });
@@ -461,6 +489,18 @@ describe('composition and prefills', () => {
     );
   });
 
+  it('never puts the exact address in the description every business can read', () => {
+    const tow = composeDescription(SERVICE_CONFIGS.TOWING, context(validValues.TOWING, { location: HOME, dropoff: KORAMANGALA }));
+    const spare = composeDescription(
+      SERVICE_CONFIGS.SPARE_PART,
+      { ...context(validValues.SPARE_PART, { location: HOME }), spareFulfillment: 'DELIVERY' },
+    );
+    for (const text of [tow, spare]) {
+      expect(text).not.toContain('12th Main Road');
+      expect(text).not.toContain('Koramangala 5th Block');
+    }
+  });
+
   it('prefills SOS and package entry points', () => {
     expect(
       initialValues(SERVICE_CONFIGS.ROADSIDE, 'Battery jumpstart', 'EMERGENCY'),
@@ -478,5 +518,38 @@ describe('composition and prefills', () => {
       initialValues(SERVICE_CONFIGS.SPARE_PART, 'Brake pads'),
     ).toMatchObject({ partName: 'Brake pads', quantity: '1' });
     expect(initialUrgency(SERVICE_CONFIGS.ROADSIDE)).toBe('URGENT');
+  });
+});
+
+describe('Detail Studio (car detailing)', () => {
+  const services = SERVICE_CONFIGS.DETAILING.fields.find((f) => f.key === 'detailingServices')!;
+
+  it('lets the customer pick several services, kept in list order', () => {
+    let value = toggleChip(services, '', 'Ceramic coating');
+    value = toggleChip(services, value, 'Foam wash');
+    expect(value).toBe('Foam wash, Ceramic coating');
+    expect(toggleChip(services, value, 'Foam wash')).toBe('Ceramic coating');
+    expect(toggleChip(services, 'Ceramic coating', 'Ceramic coating')).toBe('');
+  });
+
+  it('accepts only listed services and shows them readably', () => {
+    expect(validateField(services, 'Foam wash, PPF')).toBeNull();
+    expect(validateField(services, 'Foam wash, Free car')).toMatch(/Choose/);
+    expect(validateField(services, '')).toMatch(/required/);
+    expect(displayFieldValue(services, 'Foam wash, PPF')).toBe('Foam wash, PPF');
+  });
+
+  it('sends a doorstep or studio request with a short title', () => {
+    const ctx = context(validValues.DETAILING);
+    expect(validateDraft(SERVICE_CONFIGS.DETAILING, ctx).errors).toEqual({});
+    const payload = buildPayload(SERVICE_CONFIGS.DETAILING, ctx, { photos: [] });
+    expect(payload).toMatchObject({ category: 'DETAILING', fulfillmentType: 'ON_SITE' });
+    expect(payload.title).toBe('Foam wash + 1 more');
+    expect(payload.description).toContain('Foam wash, Ceramic coating');
+    expect(payload.description).toContain('SUV');
+    const atStudio = context({ ...validValues.DETAILING, serviceMode: 'WORKSHOP_VISIT' });
+    expect(buildPayload(SERVICE_CONFIGS.DETAILING, atStudio, { photos: [] }).fulfillmentType).toBe(
+      'WORKSHOP_VISIT',
+    );
   });
 });

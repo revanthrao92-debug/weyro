@@ -11,8 +11,14 @@ describe('SessionRevocationService', () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     jest.setSystemTime(NOW);
     prisma = {
-      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
-      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, deletedAt: null }) },
+      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }), count: jest.fn().mockResolvedValue(1) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true, deletedAt: null, tokensValidAfter: null }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      pushToken: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     };
   });
   afterEach(() => jest.useRealTimers());
@@ -130,6 +136,31 @@ describe('SessionRevocationService', () => {
     it('an unknown user id is not treated as revoked', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       expect(await new SessionRevocationService(prisma).isRevoked('ghost', nowSeconds)).toBe(false);
+    });
+  });
+
+  describe('lifecycle audit (2026-12-19)', () => {
+    it('#1 ending all sessions or one login also deletes the device push tokens', async () => {
+      const svc = new SessionRevocationService(prisma);
+      await svc.revokeUser('u1');
+      expect(prisma.pushToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+      await svc.revokeFamily('fam-1');
+      expect(prisma.pushToken.deleteMany).toHaveBeenCalledWith({ where: { familyId: 'fam-1' } });
+    });
+
+    it('#17 without Redis, another replica refuses tokens issued before the database marker', async () => {
+      const marker = new Date('2026-12-19T10:00:00Z');
+      prisma.user.findUnique.mockResolvedValue({ isActive: true, deletedAt: null, tokensValidAfter: marker });
+      const otherReplica = new SessionRevocationService(prisma); // no local revocation, no Redis
+      const at = Math.floor(marker.getTime() / 1000);
+      expect(await otherReplica.isRevoked('u1', at - 5)).toBe(true);
+      expect(await otherReplica.isRevoked('u1', at + 5)).toBe(false);
+    });
+
+    it('#17 without Redis, a login with no live refresh token is treated as ended', async () => {
+      prisma.refreshToken.count.mockResolvedValue(0);
+      const otherReplica = new SessionRevocationService(prisma);
+      expect(await otherReplica.isRevoked('u1', Math.floor(Date.now() / 1000), 'fam-gone')).toBe(true);
     });
   });
 });

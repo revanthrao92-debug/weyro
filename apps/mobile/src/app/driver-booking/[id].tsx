@@ -1,5 +1,5 @@
 import { DriverBookingScreen } from '@/components/driver/DriverBookingScreen';
+import { withDriverGo } from '@/components/DriverGoGate';
 
-export default function DriverBookingRoute() {
-  return <DriverBookingScreen />;
-}
+// Hidden while Driver Go is switched off (config/features.ts): opens Home instead.
+export default withDriverGo(DriverBookingScreen);

@@ -8,4 +8,5 @@ export class VerifyProviderDto implements VerifyProviderInput {
 
   status!: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
   auditorNotes?: string;
+  documentsVersion?: string;
 }

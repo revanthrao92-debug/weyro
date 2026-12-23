@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api-client';
+import { usePagedList } from './usePagedList';
 
 export type AppNotification = {
   id: string;
@@ -14,16 +15,9 @@ export type AppNotification = {
 export function useNotifications() {
   const queryClient = useQueryClient();
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: async () => {
-      const res = await apiClient<{
-        items: AppNotification[];
-        nextCursor?: string | null;
-      }>('/notifications');
-      return res;
-    },
-  });
+  // Every notification, page by page (the API sends 20 at a time).
+  const list = usePagedList<AppNotification>(['notifications'], '/notifications');
+  const { isLoading, refetch } = list;
 
   const unreadCountQuery = useQuery({
     queryKey: ['notifications', 'unreadCount'],
@@ -53,7 +47,7 @@ export function useNotifications() {
         method: 'PATCH',
       });
     },
-    onSuccess: (_, id) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['notifications', 'unreadCount'] });
     },
@@ -77,7 +71,7 @@ export function useNotifications() {
     },
   });
 
-  const notifications = data?.items ?? [];
+  const notifications = list.items;
   const unreadCount = unreadCountQuery.data?.unreadCount ?? 0;
 
   return {
@@ -90,6 +84,9 @@ export function useNotifications() {
     registerPushToken: registerPushToken.mutateAsync,
     deletePushToken: deletePushToken.mutateAsync,
     isMarkingAllAsRead: markAllAsRead.isPending,
+    loadMore: list.loadMore,
+    hasMore: list.hasMore,
+    isLoadingMore: list.isLoadingMore,
   };
 }
 

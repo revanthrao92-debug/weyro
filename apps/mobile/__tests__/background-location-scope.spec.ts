@@ -28,8 +28,18 @@ const filesContaining = (pattern: RegExp) =>
 describe('background location stays provider-only (M8)', () => {
   it('only the background-location service requests background permission or starts updates', () => {
     expect(filesContaining(/requestBackgroundPermissionsAsync|startLocationUpdatesAsync/)).toEqual([
+      'lib/location-disclosure.ts', // the disclosure-then-prompt helper (Google prominent disclosure)
       'services/background-location.ts',
     ]);
+    // ...and only the job tracker uses the background helper.
+    expect(filesContaining(/requestBackgroundLocation\(/)).toEqual([
+      'lib/location-disclosure.ts',
+      'services/background-location.ts',
+    ]);
+  });
+
+  it('every location permission prompt goes through the in-app explanation first', () => {
+    expect(filesContaining(/request(Foreground|Background)PermissionsAsync/)).toEqual(['lib/location-disclosure.ts']);
   });
 
   it('only the provider job screen starts background sharing', () => {

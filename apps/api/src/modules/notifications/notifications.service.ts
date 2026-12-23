@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { OutboxDeliverer } from './outbox.service';
@@ -6,14 +7,8 @@ import { RegisterPushTokenDto } from './dto/notifications.dto';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
-
-/** Mask a push token for safe log lines (Expo tokens are ~40+ chars). */
-function maskToken(token: string): string {
-  if (token.length <= 8) return '****';
-  return `${token.slice(0, 4)}****${token.slice(-4)}`;
-}
 
 @Injectable()
 export class NotificationsService {
@@ -23,29 +18,56 @@ export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * STEP 5 outbox deliverer: an outbox row becomes an in-app notification
-   * + push fan-out through the standard (validation-safe) pipeline.
+   * STEP 5 outbox deliverer: a claimed batch becomes in-app notifications + pushes, in one query per
+   * step (active recipients, rows, tokens) and one push request per 100 messages. Every write comes
+   * before any push, so a failure here (the outbox retries the batch) sends nothing twice. Delivery
+   * stays at-least-once: if marking the batch sent fails after the pushes, they go again later.
    */
-  public deliverOutboxRow: OutboxDeliverer = (event) => {
-    const payload = event.payload as {
-      userId?: string;
-      title?: string;
-      body?: string;
-      data?: Record<string, unknown>;
-    };
-    if (!payload?.userId) {
-      // In-app rows require a user; nothing plausible to deliver
-      return Promise.resolve();
+  public deliverOutboxBatch: OutboxDeliverer = async (events) => {
+    // In-app rows require a user; an event without one has nothing to deliver.
+    // Fields are checked one by one: a single malformed payload must not fail (or drop) the batch.
+    const rows = events.flatMap((event) => {
+      const p = (event.payload ?? {}) as Record<string, unknown>;
+      if (typeof p.userId !== 'string' || !p.userId) return [];
+      const isObject = typeof p.data === 'object' && p.data !== null && !Array.isArray(p.data);
+      return [{
+        id: event.id,
+        userId: p.userId,
+        title: typeof p.title === 'string' ? p.title : 'Weyro',
+        body: typeof p.body === 'string' ? p.body : '',
+        data: (isObject ? p.data : {}) as Prisma.InputJsonObject,
+      }];
+    });
+    if (rows.length === 0) return;
+    // Deleted or deactivated accounts get nothing (and a removed user would fail the insert forever).
+    const active = new Set(
+      (
+        await this.prisma.user.findMany({
+          where: { id: { in: [...new Set(rows.map((r) => r.userId))] }, deletedAt: null, isActive: true },
+          select: { id: true },
+        })
+      ).map((u) => u.id),
+    );
+    const live = rows.filter((r) => active.has(r.userId));
+    if (live.length === 0) return;
+    // The outbox id doubles as the notification id, so a retried event never shows twice.
+    await this.prisma.notification.createMany({ data: live, skipDuplicates: true });
+    const tokens = await this.prisma.pushToken.findMany({
+      where: { userId: { in: [...active] } },
+      select: { userId: true, token: true },
+    });
+    const byUser = new Map<string, string[]>();
+    for (const t of tokens) {
+      if (Expo.isExpoPushToken(t.token)) byUser.set(t.userId, [...(byUser.get(t.userId) ?? []), t.token]);
     }
-    return this.sendPushNotification({
-      userId: payload.userId,
-      title: payload.title ?? 'Weyro',
-      body: payload.body ?? '',
-      data: payload.data,
-    }) as unknown as Promise<void>;
+    await this.dispatch(
+      live.flatMap((r) =>
+        (byUser.get(r.userId) ?? []).map((to) => ({ to, sound: 'default' as const, title: r.title, body: r.body, data: r.data })),
+      ),
+    );
   };
 
-  async registerPushToken(userId: string, dto: RegisterPushTokenDto) {
+  async registerPushToken(userId: string, dto: RegisterPushTokenDto, familyId?: string) {
     if (!Expo.isExpoPushToken(dto.token)) {
       // Never log the raw token (it is a delivery credential).
       const raw = String(dto.token ?? '');
@@ -53,50 +75,33 @@ export class NotificationsService {
       return { status: 'ignored', reason: 'invalid_format' };
     }
 
-    const existing = await this.prisma.pushToken.findUnique({
-      where: { token: dto.token },
-    });
-
-    // H4: a push token is a delivery credential. Do NOT let an arbitrary
-    // authenticated caller silently steal a device binding owned by someone
-    // else. Legitimate re-registration by the same user is the common case;
-    // cross-user claims are ignored (and surfaced in logs, token masked).
-    if (existing && existing.userId !== userId) {
-      this.logger.warn(
-        `Push token ${maskToken(dto.token)} already bound to another user — registration ignored (authUserId=${userId})`,
-      );
-      return { status: 'ignored', reason: 'owned_by_other' };
-    }
-
-    // Cap tokens per user (multi-device support with a sane limit): drop the
-    // oldest beyond MAX_TOKENS_PER_USER, then upsert.
-    const MAX_TOKENS_PER_USER = 5;
-    const userTokens = await this.prisma.pushToken.findMany({
-      where: { userId },
-      orderBy: { updatedAt: 'asc' },
-    });
-    const isUpdate = !!existing;
-    const overflow = userTokens.length + (isUpdate ? 0 : 1) - MAX_TOKENS_PER_USER;
-    if (overflow > 0) {
-      const stale = userTokens.slice(0, overflow);
-      await this.prisma.pushToken.deleteMany({
-        where: { token: { in: stale.map((t) => t.token) } },
-      });
-    }
-
+    // A push token belongs to the DEVICE, not a person (Firebase/Expo guidance): whoever is signed
+    // in on that device owns it now. A shared or resold phone moves to the new account instead of
+    // leaking the old one's notifications (lifecycle audit #8; this replaces the old "first owner
+    // keeps it" rule). Only the device knows its token. Trade-off, chosen on purpose (review
+    // 2026-12-19): someone who obtains a token can move it away from its device, which stops that
+    // device's pushes; the old rule leaked a previous account's pushes on every shared or resold
+    // phone, the common case. One atomic upsert on the unique token.
+    // `familyId` ties it to this login, so ending the login deletes it (audit #1).
     const tokenRecord = await this.prisma.pushToken.upsert({
       where: { token: dto.token },
-      update: {
-        userId,
-        deviceOs: dto.deviceOs,
-        updatedAt: new Date(),
-      },
-      create: {
-        userId,
-        token: dto.token,
-        deviceOs: dto.deviceOs,
-      },
+      update: { userId, familyId: familyId ?? null, deviceOs: dto.deviceOs, deletedAt: null, updatedAt: new Date() },
+      create: { userId, familyId: familyId ?? null, token: dto.token, deviceOs: dto.deviceOs },
     });
+
+    // Multi-device with a sane limit: keep this user's newest MAX_TOKENS_PER_USER tokens.
+    const MAX_TOKENS_PER_USER = 5;
+    const stale = await this.prisma.pushToken.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+      skip: MAX_TOKENS_PER_USER,
+      select: { token: true },
+    });
+    if (stale.length > 0) {
+      await this.prisma.pushToken.deleteMany({
+        where: { userId, token: { in: stale.map((t) => t.token) } },
+      });
+    }
 
     return tokenRecord;
   }
@@ -109,14 +114,18 @@ export class NotificationsService {
   }) {
     const { userId, title, body, data } = params;
 
+    // Deleted or deactivated accounts get nothing (and a removed user would fail the insert forever).
+    const recipient = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null, isActive: true },
+      select: { id: true },
+    });
+    if (!recipient) {
+      return { notification: null, sentPushCount: 0 };
+    }
+
     // 1. Save in-app notification in database
     const notification = await this.prisma.notification.create({
-      data: {
-        userId,
-        title,
-        body,
-        data: data || {},
-      },
+      data: { userId, title, body, data: data || {} },
     });
 
     // 2. Fetch user's registered push tokens
@@ -141,11 +150,19 @@ export class NotificationsService {
       data: data || {},
     }));
 
+    await this.dispatch(messages);
+
+    return { notification, sentPushCount: validTokens.length };
+  }
+
+  /** Sends pushes in Expo's chunks (100 a request); drops tokens Expo says are no longer registered. */
+  private async dispatch(messages: ExpoPushMessage[]): Promise<void> {
     const chunks = this.expo.chunkPushNotifications(messages);
     for (const chunk of chunks) {
       try {
         const ticketChunk = await this.expo.sendPushNotificationsAsync(chunk);
-        ticketChunk.forEach(async (ticket, index) => {
+        // A plain loop: an async forEach would leave the token purge unawaited (unhandled rejection).
+        for (const [index, ticket] of ticketChunk.entries()) {
           if (ticket.status === 'error') {
             this.logger.error(
               `Error sending push notification: ${ticket.message}`,
@@ -163,13 +180,11 @@ export class NotificationsService {
               });
             }
           }
-        });
+        }
       } catch (err: any) {
         this.logger.error(`Push dispatch error: ${err.message}`);
       }
     }
-
-    return { notification, sentPushCount: validTokens.length };
   }
 
   async getUserNotifications(
@@ -192,13 +207,7 @@ export class NotificationsService {
 
     return {
       items,
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit),
     };
   }
 

@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "weyro",
+    "name": "Weyro",
     "slug": "weyro",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "weyro",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.weyro.app",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "infoPlist": {
         "NSCameraUsageDescription": "Weyro requires camera access so you can photograph damaged vehicle parts for quotes.",
         "NSPhotoLibraryUsageDescription": "Weyro requires photo library access to upload images of damaged vehicle parts."
@@ -54,7 +54,7 @@
       ]
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -64,7 +64,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#101214",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }
@@ -86,7 +86,11 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
-      "expo-font"
+      "expo-font",
+      "@sentry/react-native",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "reactCompiler": true
@@ -101,6 +105,14 @@
         "projectId": "e31c0a35-add9-4155-b4d8-63be55f1556e"
       }
     },
-    "owner": "revanthrao22"
+    "owner": "revanthrao22",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e31c0a35-add9-4155-b4d8-63be55f1556e",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

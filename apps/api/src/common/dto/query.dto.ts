@@ -7,6 +7,12 @@ export const cursorPaginationSchema = z
   })
   .strict();
 
+/** Customer order list: `limit` stays optional, because app builds from before 23 Dec 2026 send none. */
+export const myOrdersQuerySchema = cursorPaginationSchema.extend({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});
+export type MyOrdersQuery = z.infer<typeof myOrdersQuerySchema>;
+
 export const feedQuerySchema = cursorPaginationSchema.extend({
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
@@ -19,6 +25,7 @@ export const feedQuerySchema = cursorPaginationSchema.extend({
       'TOWING',
       'ROADSIDE',
       'INSPECTION',
+      'DETAILING',
     ])
     .optional(),
 });
@@ -42,6 +49,11 @@ export const bookingsQuerySchema = cursorPaginationSchema.extend({
       'DISPUTED',
     ])
     .optional(),
+  /** "true": only jobs still in progress (confirmed, on the way, working), however old. */
+  active: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export const sparePartOrderQuerySchema = cursorPaginationSchema.extend({
@@ -51,6 +63,11 @@ export const sparePartOrderQuerySchema = cursorPaginationSchema.extend({
   fulfillmentStatus: z
     .enum(['PENDING', 'PROCESSING', 'READY', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
     .optional(),
+  /** "true": only paid orders the dealer still has to pack, ship or mark delivered. */
+  needsAction: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export const adminActivityQuerySchema = cursorPaginationSchema.extend({
@@ -81,7 +98,7 @@ export const adminBookingsQuerySchema = z
       ])
       .optional(),
     category: z
-      .enum(['REPAIR', 'MAINTENANCE', 'SPARE_PART', 'TOWING', 'ROADSIDE', 'INSPECTION'])
+      .enum(['REPAIR', 'MAINTENANCE', 'SPARE_PART', 'TOWING', 'ROADSIDE', 'INSPECTION', 'DETAILING'])
       .optional(),
   })
   .strict();
@@ -101,3 +118,7 @@ export type ProviderAdminQuery = z.infer<typeof providerAdminQuerySchema>;
 export type AdminActivityQuery = z.infer<typeof adminActivityQuerySchema>;
 export type AdminOrdersQuery = z.infer<typeof adminOrdersQuerySchema>;
 export type AdminBookingsQuery = z.infer<typeof adminBookingsQuerySchema>;
+
+/** A Weyro reference number as typed by an admin; the service checks the format and check digit. */
+export const adminLookupQuerySchema = z.object({ ref: z.string().trim().min(1).max(40) }).strict();
+export type AdminLookupQuery = z.infer<typeof adminLookupQuerySchema>;

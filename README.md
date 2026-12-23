@@ -306,7 +306,6 @@ Highlights: `/auth/*` (login/register/OTP/refresh), `/damage-requests`,
 | Mobile unit tests | `cd apps/mobile && npx jest` |
 | DB migrations | `cd packages/database && npx prisma migrate dev` |
 | Local stack (dev) | `docker compose up -d` |
-| Prod-like stack | `docker compose -f docker-compose.prod.yml up -d` |
 | DB backup | `./scripts/backup-db.sh ./backups` |
 
 CI runs all of the above on push/PR (`.github/workflows/ci.yml`).

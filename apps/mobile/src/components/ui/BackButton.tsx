@@ -36,9 +36,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'flex-start',
   },
-  pressed: {
-    opacity: 0.6,
-  },
 });
 
 export default BackButton;

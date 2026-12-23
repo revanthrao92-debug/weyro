@@ -1,3 +1,4 @@
+import { CAR_SIZE_LABELS, jobTypeForFormValue, type CarSize, type JobTypeId } from '@weyro/api-contracts';
 import type { CreateServiceRequest } from '@/hooks/useRequests';
 import type { PickedLocation } from '@/maps/types';
 import { haversineMeters } from '@/maps/geo';
@@ -9,7 +10,8 @@ export type ServiceCategory =
   | 'SPARE_PART'
   | 'TOWING'
   | 'ROADSIDE'
-  | 'INSPECTION';
+  | 'INSPECTION'
+  | 'DETAILING';
 
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 export type DraftValues = Record<string, string>;
@@ -38,6 +40,8 @@ export type FieldConfig = {
   future?: boolean;
   /** Date must not be after today. */
   past?: boolean;
+  /** Chips: more than one can be picked (stored as "A, B"). */
+  multiple?: boolean;
 };
 
 export type DraftContext = {
@@ -51,7 +55,6 @@ export type DraftContext = {
   manualVehicle: ManualVehicle;
   spareFulfillment: SpareFulfillment;
   photoCount: number;
-  isBroadcast: boolean;
 };
 
 export type PhotoConfig = {
@@ -360,10 +363,8 @@ const SERVICE_LIST: ServiceConfig[] = [
       lines.push(
         `Fulfilment: ${ctx.spareFulfillment === 'DELIVERY' ? 'Delivery' : 'Dealer pickup'}`,
       );
-      if (ctx.spareFulfillment === 'DELIVERY') {
-        const place = effectiveLocationFor(SERVICE_CONFIGS.SPARE_PART, ctx);
-        if (place) lines.push(`Delivery address: ${place.address}`);
-      }
+      // No address here: the description is shown to every business, while the address field is
+      // masked by the server until a business wins the job.
       return lines;
     },
     prefill: (title) => ({ partName: title }),
@@ -437,13 +438,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     defaults: { pickupTime: 'Today' },
     titleFor: (ctx) =>
       ctx.dropoff ? `Tow to ${shortPlace(ctx.dropoff)}` : 'Towing request',
-    extraDescription: (ctx) => {
-      const pickup = effectiveLocationFor(SERVICE_CONFIGS.TOWING, ctx);
-      const lines: string[] = [];
-      if (pickup) lines.push(`Pickup: ${pickup.address}`);
-      if (ctx.dropoff) lines.push(`Destination: ${ctx.dropoff.address}`);
-      return lines;
-    },
     prefill: (title): DraftValues => {
       if (/wheel|hook/i.test(title)) return { towingType: 'HOOK_AND_CHAIN' };
       return {};
@@ -576,6 +570,88 @@ const SERVICE_LIST: ServiceConfig[] = [
       return { notes: title };
     },
   },
+  {
+    category: 'DETAILING',
+    label: 'Detail Studio',
+    detail: 'Wash, polish, ceramic, PPF',
+    title: 'Detail Studio',
+    subtitle: 'Pick what your car needs. Detailing studios and garages send quotes.',
+    detailsTitle: 'Detailing',
+    fields: [
+      {
+        key: 'detailingServices',
+        label: 'What should be done?',
+        descriptionLabel: 'Services',
+        type: 'chips',
+        multiple: true,
+        required: true,
+        help: 'Pick one or more.',
+        options: [
+          'Exterior wash',
+          'Foam wash',
+          'Interior deep clean',
+          'Polishing',
+          'Ceramic coating',
+          'PPF',
+          'Headlight restoration',
+          'Engine bay clean',
+          'Anti-rust coating',
+        ].map((value) => ({ value, label: value })),
+      },
+      {
+        key: 'carSize',
+        label: 'Car size',
+        type: 'chips',
+        required: true,
+        help: 'Prices depend on the size of the car.',
+        options: ['Hatchback', 'Sedan', 'SUV', 'MUV'].map((value) => ({ value, label: value })),
+      },
+      {
+        key: 'serviceMode',
+        label: 'Where should it be done?',
+        descriptionLabel: 'Service mode',
+        type: 'chips',
+        required: true,
+        options: [
+          { value: 'WORKSHOP_VISIT', label: 'At the studio' },
+          { value: 'ON_SITE', label: 'At my home/office' },
+        ],
+      },
+      {
+        key: 'preferredDate',
+        label: 'Preferred date',
+        type: 'date',
+        required: true,
+        future: true,
+        help: 'The studio confirms the exact slot.',
+      },
+      {
+        key: 'notes',
+        label: 'Anything else?',
+        descriptionLabel: 'Notes',
+        type: 'textarea',
+        maxLength: 600,
+        placeholder: 'e.g. pet hair in the back seat, coffee stain on the roof',
+      },
+    ],
+    photos: {
+      label: 'Photos of the car',
+      help: 'Optional. Helps the studio quote a fair price.',
+      max: 4,
+    },
+    locationMode: 'optional',
+    locationLabel: 'Your location',
+    locationHelp: 'Your address for doorstep service, or to find studios near you.',
+    locationError: 'Add your location so studios near you can quote.',
+    urgencyMode: 'none',
+    defaults: { serviceMode: 'WORKSHOP_VISIT' },
+    titleFor: (ctx) => {
+      const picked = chipValues(ctx.values.detailingServices);
+      if (picked.length === 0) return 'Car detailing';
+      return picked.length === 1 ? picked[0] : `${picked[0]} + ${picked.length - 1} more`;
+    },
+    prefill: (title): DraftValues => ({ notes: title }),
+  },
 ];
 
 export const SERVICE_CONFIGS = Object.fromEntries(
@@ -636,6 +712,22 @@ export function prettyDate(value: string): string {
 
 /** ------------------------------------------------------------- display */
 
+/** The picked values of a multi-select chip field ("A, B" → ["A", "B"]). */
+export function chipValues(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+}
+
+/** Tap on a multi-select chip: add or remove it, keeping the options' order. */
+export function toggleChip(field: FieldConfig, value: string | undefined, tapped: string): string {
+  const picked = new Set(chipValues(value));
+  if (picked.has(tapped)) picked.delete(tapped);
+  else picked.add(tapped);
+  return (field.options ?? [])
+    .filter((option) => picked.has(option.value))
+    .map((option) => option.value)
+    .join(', ');
+}
+
 export function displayFieldValue(
   field: FieldConfig,
   value: string | undefined,
@@ -643,7 +735,9 @@ export function displayFieldValue(
   const raw = (value ?? '').trim();
   if (!raw) return '';
   if (field.type === 'chips') {
-    return field.options?.find((option) => option.value === raw)?.label ?? raw;
+    const labelOf = (part: string) =>
+      field.options?.find((option) => option.value === part)?.label ?? part;
+    return field.multiple ? chipValues(raw).map(labelOf).join(', ') : labelOf(raw);
   }
   if (field.type === 'date') return prettyDate(raw);
   if (field.type === 'number') {
@@ -686,8 +780,9 @@ export function validateField(
   }
 
   if (field.type === 'chips') {
-    const valid = field.options?.some((option) => option.value === raw);
-    return valid === false ? `Choose ${field.label.toLowerCase()}.` : null;
+    const parts = field.multiple ? chipValues(raw) : [raw];
+    const valid = parts.every((part) => field.options?.some((option) => option.value === part) ?? true);
+    return valid ? null : `Choose ${field.label.toLowerCase()}.`;
   }
 
   if (field.type === 'number') {
@@ -867,7 +962,6 @@ export function buildPayload(
   ctx: DraftContext,
   extras: {
     photos: string[];
-    isBroadcast: boolean;
   },
 ): CreateServiceRequest {
   const place = effectiveLocationFor(config, ctx);
@@ -883,7 +977,6 @@ export function buildPayload(
     urgency: resolveUrgency(config, ctx.values, ctx.urgency),
     mediaUrls: extras.photos,
     damagePhotos: extras.photos,
-    isBroadcast: extras.isBroadcast,
   };
 
   if (ctx.selectedVehicle) {
@@ -917,10 +1010,49 @@ export function buildPayload(
     payload.roadsideKind =
       ROADSIDE_KIND_MAP[ctx.values.assistanceType] ?? undefined;
   } else {
-    // Repair, maintenance and inspection all collect an explicit service mode.
+    // Repair, maintenance, inspection and detailing all collect an explicit service mode.
     payload.fulfillmentType =
       ctx.values.serviceMode === 'ON_SITE' ? 'ON_SITE' : 'WORKSHOP_VISIT';
   }
 
+  const { jobType, carSize } = priceKeysFor(config.category, ctx.values);
+  if (jobType) payload.jobType = jobType;
+  if (carSize) payload.carSize = carSize;
+
   return payload;
+}
+
+const BODY_PANELS = ['Front bumper', 'Rear bumper', 'Bonnet', 'Door', 'Fender', 'Roof'];
+/** The detailing form's size answers are the shared size labels ("Hatchback", "SUV", ...). */
+const CAR_SIZE_BY_ANSWER = Object.fromEntries(
+  Object.entries(CAR_SIZE_LABELS).map(([size, label]) => [label, size as CarSize]),
+) as Record<string, CarSize>;
+
+/**
+ * Price guide keys from answers the form already asks, so customers get no new question
+ * (docs/PRICE_SUGGESTIONS_PLAN.md). Null when the answers aren't one standard job ("Other",
+ * several detailing services, damage that isn't one body panel or the windscreen).
+ */
+export function priceKeysFor(
+  category: ServiceCategory,
+  values: DraftValues,
+): { jobType: JobTypeId | null; carSize: CarSize | null } {
+  if (category === 'MAINTENANCE') return { jobType: jobTypeForFormValue(category, values.serviceType), carSize: null };
+  if (category === 'INSPECTION') return { jobType: jobTypeForFormValue(category, values.inspectionType), carSize: null };
+  if (category === 'DETAILING') {
+    const picked = chipValues(values.detailingServices);
+    return {
+      jobType: picked.length === 1 ? jobTypeForFormValue(category, picked[0]) : null,
+      carSize: CAR_SIZE_BY_ANSWER[values.carSize] ?? null,
+    };
+  }
+  if (category === 'REPAIR') {
+    if (['Dent', 'Scratch', 'Paint damage'].includes(values.damageType) && BODY_PANELS.includes(values.affectedArea)) {
+      return { jobType: 'BODY_PANEL_REPAIR', carSize: null };
+    }
+    if (values.affectedArea === 'Windscreen' && ['Crack', 'Broken part'].includes(values.damageType)) {
+      return { jobType: 'WINDSCREEN_REPLACEMENT', carSize: null };
+    }
+  }
+  return { jobType: null, carSize: null };
 }

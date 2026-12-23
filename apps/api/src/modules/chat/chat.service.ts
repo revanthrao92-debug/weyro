@@ -1,8 +1,11 @@
+import { assertSameWorld } from '../../common/safety/demo';
+import { assertNotBlockedInTx } from '../../common/safety/blocks';
 import {
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -11,7 +14,7 @@ import { CreateThreadDto } from './dto/chat.dto';
 import {
   buildCursorWhere,
   decodeCursor,
-  encodeCursor,
+  nextPageCursor,
 } from '../../common/utils/cursor';
 import {
   toPublicCustomer,
@@ -45,6 +48,8 @@ export class ChatService {
     if (provider.userId === user.sub) {
       throw new ForbiddenException('You cannot start a chat with yourself');
     }
+    // Audit #21: demo and real accounts never chat.
+    await assertSameWorld(this.prisma, user.sub, provider.userId, 'This business');
 
     if (dto.requestId) {
       const request = await this.prisma.serviceRequest.findUnique({
@@ -63,37 +68,30 @@ export class ChatService {
       }
     }
 
-    const existing = await this.prisma.thread.findFirst({
-      where: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId || null,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
+    const include = { customer: true, provider: true, request: true } as const;
+    const requestId = dto.requestId || null;
+    const thread = await this.prisma.$transaction(async (tx) => {
+      // Apple 1.2: no chat with someone blocked either way (checked here so a block being saved is seen).
+      await assertNotBlockedInTx(tx, user.sub, provider.userId);
+      // The unique index can't stop duplicates when requestId is empty (Postgres treats NULLs as
+      // all different), so two quick taps could open two chats. A per-pair lock makes the second
+      // caller wait and then find the first one's thread.
+      const pair = `thread:${customerId}:${dto.providerId}:${requestId ?? ''}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pair}))`;
+      const existing = await tx.thread.findFirst({
+        where: { customerId, providerId: dto.providerId, requestId },
+        include,
+      });
+      return (
+        existing ??
+        tx.thread.create({
+          data: { customerId, providerId: dto.providerId, requestId },
+          include,
+        })
+      );
     });
 
-    if (existing) {
-      return this.shapeThread(existing);
-    }
-
-    const created = await this.prisma.thread.create({
-      data: {
-        customerId,
-        providerId: dto.providerId,
-        requestId: dto.requestId,
-      },
-      include: {
-        customer: true,
-        provider: true,
-        request: true,
-      },
-    });
-
-    return this.shapeThread(created);
+    return this.shapeThread(thread);
   }
 
   /** Never expose the other party's phone/address/KYC through chat. */
@@ -106,27 +104,25 @@ export class ChatService {
     };
   }
 
-  async getUserThreads(
-    user: AuthUserPayload,
-    cursor?: string,
-    limit: number = 20,
-  ) {
-    const boundedLimit = Math.min(50, Math.max(1, limit));
-    const where: any = {};
-    const cursorTuple = cursor ? decodeCursor(cursor) : null;
+  /** The conversations this person sees: the list and the unread count must always agree. */
+  private async visibleThreads(user: AuthUserPayload): Promise<any> {
+    const where: any = { deletedAt: null };
+
+    // H2: a suspended business no longer sees its customer conversations.
+    const suspended = user.role !== 'ADMIN' && (await isProviderSuspended(this.prisma, user.providerProfileId));
 
     if (user.role === 'ADMIN') {
       // admin sees all
     } else if (user.customerProfileId && user.role === 'CUSTOMER') {
       where.customerId = user.customerProfileId;
     } else if (user.providerProfileId && user.role === 'PROVIDER') {
-      where.providerId = user.providerProfileId;
+      where.providerId = suspended ? 'none' : user.providerProfileId;
     } else if (user.role === 'BOTH') {
       where.OR = [
         user.customerProfileId
           ? { customerId: user.customerProfileId }
           : undefined,
-        user.providerProfileId
+        user.providerProfileId && !suspended
           ? { providerId: user.providerProfileId }
           : undefined,
       ].filter(Boolean);
@@ -134,13 +130,33 @@ export class ChatService {
       where.id = 'none';
     }
 
+    // Apple 1.2: conversations with people this user blocked disappear from their list.
+    const blocked = (
+      await this.prisma.userBlock.findMany({ where: { blockerId: user.sub }, select: { blockedId: true } })
+    ).map((b) => b.blockedId);
+    if (blocked.length) {
+      where.NOT = [{ customer: { userId: { in: blocked } } }, { provider: { userId: { in: blocked } } }];
+    }
+    return where;
+  }
+
+  async getUserThreads(
+    user: AuthUserPayload,
+    cursor?: string,
+    limit: number = 20,
+  ) {
+    const boundedLimit = Math.min(50, Math.max(1, limit));
+    const where = await this.visibleThreads(user);
+    const cursorTuple = cursor ? decodeCursor(cursor) : null;
+
+    // Newest conversation activity first, like any messaging app (paged on lastMessageAt).
     const items = await this.prisma.thread.findMany({
       where: {
-        ...buildCursorWhere(cursorTuple),
+        ...buildCursorWhere<{ lastMessageAt: Date; id: string; createdAt: Date }>(cursorTuple, 'lastMessageAt'),
         ...where,
       },
       take: boundedLimit,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }],
       include: {
         customer: {
           select: {
@@ -176,57 +192,30 @@ export class ChatService {
 
     return {
       items: items.map((item) => {
-        const { _count, ...thread } = item;
+        const { _count, messages, ...thread } = item;
+        const last = messages[0];
         return {
           ...this.shapeThread(thread),
+          // The app shows this as the preview line (it used to get only a messages array).
+          lastMessage: last?.content ?? null,
+          lastMessageAt: (last?.createdAt ?? thread.lastMessageAt).toISOString(),
           unreadCount: _count.messages,
         };
       }),
-      nextCursor:
-        items.length === boundedLimit
-          ? encodeCursor({
-              createdAt: items[items.length - 1].createdAt.toISOString(),
-              id: items[items.length - 1].id,
-            })
-          : null,
+      nextCursor: nextPageCursor(items, boundedLimit, (row) => row.lastMessageAt),
     };
   }
 
   async getUnreadCount(user: AuthUserPayload) {
-    const where: any = {
-      readAt: null,
-      deletedAt: null,
-      senderId: { not: user.sub },
-    };
-
-    if (user.role === 'ADMIN') {
-      // admin sees all
-    } else if (user.role === 'BOTH') {
-      where.thread = {
-        OR: [
-          user.customerProfileId
-            ? { customerId: user.customerProfileId }
-            : undefined,
-          user.providerProfileId
-            ? { providerId: user.providerProfileId }
-            : undefined,
-        ].filter(Boolean),
-      };
-    } else if (user.customerProfileId) {
-      where.thread = { customerId: user.customerProfileId };
-    } else if (user.providerProfileId) {
-      where.thread = { providerId: user.providerProfileId };
-    } else {
-      return { unreadCount: 0 };
-    }
-
-    const unreadCount = await this.prisma.message.count({ where });
+    const unreadCount = await this.prisma.message.count({
+      where: { readAt: null, deletedAt: null, senderId: { not: user.sub }, thread: await this.visibleThreads(user) },
+    });
     return { unreadCount };
   }
 
   async verifyParticipant(threadId: string, user: AuthUserPayload) {
-    const thread = await this.prisma.thread.findUnique({
-      where: { id: threadId },
+    const thread = await this.prisma.thread.findFirst({
+      where: { id: threadId, deletedAt: null },
       include: {
         customer: {
           select: { id: true, userId: true, firstName: true, lastName: true },
@@ -260,11 +249,15 @@ export class ChatService {
     cursor?: string,
     limit: number = 30,
   ) {
-    await this.verifyParticipant(threadId, user);
+    const thread = await this.verifyParticipant(threadId, user);
+    const isCustomerSide = !!user.customerProfileId && thread.customerId === user.customerProfileId;
+    if (user.role !== 'ADMIN' && !isCustomerSide) {
+      await assertProviderNotSuspended(this.prisma, thread.providerId); // H2
+    }
     const boundedLimit = Math.min(50, Math.max(1, limit));
 
     const items = await this.prisma.message.findMany({
-      where: { threadId },
+      where: { threadId, deletedAt: null },
       take: boundedLimit,
       skip: cursor ? 1 : 0,
       cursor: cursor ? { id: cursor } : undefined,
@@ -298,8 +291,13 @@ export class ChatService {
         : user.sub === thread.provider.userId
           ? 'PROVIDER'
           : 'ADMIN';
+    if (senderRole === 'PROVIDER') {
+      await assertProviderNotSuspended(this.prisma, thread.providerId);
+    }
 
     const message = await this.prisma.$transaction(async (tx) => {
+      // Apple 1.2: a block stops all messages, both ways (audit #21: inside the write, see blocks.ts).
+      await assertNotBlockedInTx(tx, thread.customer.userId, thread.provider.userId);
       const msg = await tx.message.create({
         data: {
           threadId,
@@ -324,16 +322,21 @@ export class ChatService {
         ? thread.provider.userId
         : thread.customer.userId;
 
+    // Audit #23: a suspended business sees no customer details, lock-screen alerts included.
     const senderName =
       user.sub === thread.customer.userId
-        ? `${thread.customer.firstName} ${thread.customer.lastName}`
+        ? (await isProviderSuspended(this.prisma, thread.providerId))
+          ? 'a customer'
+          : `${thread.customer.firstName} ${thread.customer.lastName}`
         : thread.provider.businessName;
 
     this.notifications
       .sendPushNotification({
         userId: recipientUserId,
         title: `New message from ${senderName}`,
-        body: content.length > 80 ? `${content.slice(0, 77)}...` : content,
+        // M24: never the message text. Push bodies pass through Expo/FCM/APNs and sit on lock screens;
+        // chats often carry phone numbers and addresses. The app shows the text once opened.
+        body: 'Open Weyro to read it.',
         data: { threadId, messageId: message.id, type: 'chat_message' },
       })
       .catch(() => {});

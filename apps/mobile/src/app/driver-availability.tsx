@@ -1,5 +1,5 @@
 import { DriverAvailabilityScreen } from '@/components/driver/DriverAvailabilityScreen';
+import { withDriverGo } from '@/components/DriverGoGate';
 
-export default function DriverAvailabilityRoute() {
-  return <DriverAvailabilityScreen />;
-}
+// Hidden while Driver Go is switched off (config/features.ts): opens Home instead.
+export default withDriverGo(DriverAvailabilityScreen);

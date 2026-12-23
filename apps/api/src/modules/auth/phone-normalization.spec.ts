@@ -38,6 +38,15 @@ describe('H3 – phone normalization', () => {
     },
   );
 
+  // H8: India-only launch; foreign numbers and landlines are the SMS-pumping cost risk.
+  it.each(['+447911123456', '+14155550123', '+971501234567', '+91 40 2345 6789', '+91 5123456789'])(
+    'rejects non-Indian-mobile number %s',
+    (input) => {
+      expect(normalizePhone(input)).toBeNull();
+      expect(SendOtpSchema.safeParse({ phone: input }).success).toBe(false);
+    },
+  );
+
   it('login identifier stays free-form (email or phone) and is normalized by the service', () => {
     expect(LoginSchema.parse({ emailOrPhone: '09876543210', password: 'x' }).emailOrPhone).toBe(
       '09876543210',

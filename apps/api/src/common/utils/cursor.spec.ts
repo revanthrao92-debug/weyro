@@ -1,9 +1,10 @@
-import { buildCursorWhere, decodeCursor, encodeCursor } from './cursor';
+import { buildCursorWhere, decodeCursor, encodeCursor, nextPageCursor } from './cursor';
 
 /** Tiny evaluator for the exact where-shape buildCursorWhere returns. */
 function matches(row: { createdAt: Date; id: string }, where: Record<string, any>): boolean {
-  if (!where.OR) return true;
-  return where.OR.some((clause: any) => {
+  const or = where.AND?.[0]?.OR;
+  if (!or) return true;
+  return or.some((clause: any) => {
     const created = clause.createdAt;
     const createdOk =
       created instanceof Date ? row.createdAt.getTime() === created.getTime() : row.createdAt < created.lt;
@@ -20,11 +21,22 @@ describe('buildCursorWhere', () => {
   it('is the (createdAt, id) tuple comparison, not createdAt AND id', () => {
     const where = buildCursorWhere({ createdAt: '2026-11-16T10:00:00.000Z', id: 'm' });
     expect(where).toEqual({
-      OR: [
-        { createdAt: { lt: new Date('2026-11-16T10:00:00.000Z') } },
-        { createdAt: new Date('2026-11-16T10:00:00.000Z'), id: { lt: 'm' } },
+      AND: [
+        {
+          OR: [
+            { createdAt: { lt: new Date('2026-11-16T10:00:00.000Z') } },
+            { createdAt: new Date('2026-11-16T10:00:00.000Z'), id: { lt: 'm' } },
+          ],
+        },
       ],
     });
+  });
+
+  it("survives a caller's own top-level OR (BOTH accounts): the page filter is not overwritten", () => {
+    const callerWhere = { OR: [{ customerId: 'c1' }, { providerId: 'p1' }] };
+    const merged = { ...buildCursorWhere({ createdAt: '2026-11-16T10:00:00.000Z', id: 'm' }), ...callerWhere };
+    expect(merged.OR).toBe(callerWhere.OR);
+    expect(merged.AND[0].OR).toHaveLength(2);
   });
 
   it('pages through rows with tied timestamps and non-monotonic ids exactly once', () => {
@@ -49,5 +61,38 @@ describe('buildCursorWhere', () => {
       }
       expect(seen).toEqual(ordered.map((r) => r.id)); // every row, once, in order
     }
+  });
+});
+
+describe('decodeCursor', () => {
+  const link = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
+
+  it('round-trips a real link', () => {
+    const tuple = { createdAt: '2026-12-01T10:00:00.000Z', id: 'abc' };
+    expect(decodeCursor(encodeCursor(tuple))).toEqual(tuple);
+  });
+
+  it('treats a link whose date is not a date as no link (it used to reach the database as a 500)', () => {
+    expect(decodeCursor(link({ createdAt: 'not-a-date', id: 'x' }))).toBeNull();
+    expect(decodeCursor(link({ createdAt: '', id: 'x' }))).toBeNull();
+  });
+});
+
+describe('nextPageCursor', () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 10, n));
+  const rows = [{ id: 'c', createdAt: at(3) }, { id: 'b', createdAt: at(2) }, { id: 'a', createdAt: at(1) }];
+
+  it('links to the next page from the last row of a full page', () => {
+    expect(nextPageCursor(rows, 3)).toBe(encodeCursor({ createdAt: at(1).toISOString(), id: 'a' }));
+  });
+
+  it('has no next page when the page is not full', () => {
+    expect(nextPageCursor(rows, 4)).toBeNull();
+    expect(nextPageCursor([], 20)).toBeNull();
+  });
+
+  it('can page by another date (chat threads use the last message time)', () => {
+    const threads = [{ id: 't1', lastMessageAt: at(9) }];
+    expect(nextPageCursor(threads, 1, (t) => t.lastMessageAt)).toBe(encodeCursor({ createdAt: at(9).toISOString(), id: 't1' }));
   });
 });

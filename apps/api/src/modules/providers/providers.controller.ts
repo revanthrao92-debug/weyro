@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -38,6 +39,9 @@ export class ProvidersController {
 
   @Get('me/analytics')
   @Roles('PROVIDER', 'BOTH')
+  // H5: reads up to 3 x 20,000 rows and aggregates in memory; the screen needs it rarely.
+  // shortcut: per-row load stays; group by day in SQL once a business nears ~20k orders.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async getAnalytics(
     @CurrentUser() user: AuthUserPayload,
     @Query('days') days?: string,

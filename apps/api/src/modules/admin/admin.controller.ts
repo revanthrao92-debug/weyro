@@ -1,15 +1,18 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { VerifyProviderDto } from './dto/verify-provider.dto';
+import { GaragePriceDto } from './dto/garage-price.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
 import { AdminAuthGuard } from '../auth/guards/admin.guard';
@@ -24,6 +27,8 @@ import {
   adminOrdersQuerySchema,
   AdminBookingsQuery,
   adminBookingsQuerySchema,
+  AdminLookupQuery,
+  adminLookupQuerySchema,
 } from '../../common/dto/query.dto';
 import { idParamSchema } from '../../common/dto/id-param.schema';
 
@@ -36,6 +41,18 @@ export class AdminController {
   @Get('overview')
   async getOverview() {
     return this.service.getOverview();
+  }
+
+  /** Find anything by its Weyro reference number, e.g. GET /admin/lookup?ref=J-261127-0042-6 */
+  @Get('lookup')
+  async lookup(@Query(new ZodValidationPipe(adminLookupQuerySchema)) query: AdminLookupQuery) {
+    return this.service.lookup(query.ref);
+  }
+
+  /** Full detail of one record by reference number, with its timeline and live location. */
+  @Get('records/:ref')
+  async recordDetail(@Param('ref', new ZodValidationPipe(adminLookupQuerySchema.shape.ref)) ref: string) {
+    return this.service.recordDetail(ref);
   }
 
   @Get('orders')
@@ -69,8 +86,11 @@ export class AdminController {
   }
 
   @Get('providers/:id')
-  async getProviderDetail(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
-    return this.service.getProviderDetail(id);
+  async getProviderDetail(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @CurrentUser() user: AuthUserPayload,
+  ) {
+    return this.service.getProviderDetail(id, user.sub);
   }
 
   @Patch('providers/:id/verify')
@@ -80,6 +100,30 @@ export class AdminController {
     @Body() dto: VerifyProviderDto,
   ) {
     return this.service.verifyProvider(id, dto, user.sub);
+  }
+
+  /** Price guide: a garage's usual prices, which back the customer estimate (3+ garages needed). */
+  @Get('providers/:id/prices')
+  async listGaragePrices(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
+    return this.service.listGaragePrices(id);
+  }
+
+  @Put('providers/:id/prices')
+  async saveGaragePrice(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @CurrentUser() user: AuthUserPayload,
+    @Body() dto: GaragePriceDto,
+  ) {
+    return this.service.saveGaragePrice(id, dto, user.sub);
+  }
+
+  @Delete('providers/:id/prices/:priceId')
+  async deleteGaragePrice(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Param('priceId', new ZodValidationPipe(idParamSchema)) priceId: string,
+    @CurrentUser() user: AuthUserPayload,
+  ) {
+    return this.service.deleteGaragePrice(id, priceId, user.sub);
   }
 
   @Get('escrow-ledger')

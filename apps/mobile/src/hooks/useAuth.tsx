@@ -6,9 +6,10 @@ import {
   useState,
   ReactNode,
 } from 'react';
-import { Alert , Platform as RNPlatform } from 'react-native';
+import { Platform as RNPlatform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { apiClient, setAccessToken, setTokenRefresher, setSessionExpiredHandler } from '@/services/api-client';
+import { useQueryClient } from '@tanstack/react-query';
+import { ApiError, apiClient, isSessionRejected, setAccessToken, setTokenRefresher, setSessionExpiredHandler, startSession } from '@/services/api-client';
 import {
   roleMatches,
   roleMismatchMessage,
@@ -16,13 +17,14 @@ import {
 } from '@/auth/entryRole';
 import { tokenStorage } from '@/services/token-storage';
 import { stopJobLocationUpdates } from '@/services/background-location';
-import { clearOfflineQueue } from '@/services/offline-queue';
+import { clearOfflineQueue, setQueueOwner } from '@/services/offline-queue';
 import {
   UserRole,
   User,
   CustomerProfile,
   ProviderProfile,
 } from '@weyro/api-contracts';
+import { confirmAction, notice } from '@/lib/confirm';
 
 type AuthUser = User & {
   customerProfile?: CustomerProfile | null;
@@ -40,11 +42,14 @@ interface AuthContextType {
     emailOrPhone: string,
     password: string,
     expectedRole?: EntryRole,
+    totpCode?: string,
   ) => Promise<AuthUser>;
   register: (data: RegisterData) => Promise<void>;
   verifyOtp: (phone: string, code: string, purpose?: string) => Promise<void>;
   resetPassword: (phone: string, code: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Asks first; returns true once the account is deleted and the user signed out. */
+  deleteAccount: () => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -55,14 +60,15 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
  * AuthProvider's `refresh` (context consumers) and the api-client's
  * single-flight interceptor use the same implementation.
  */
-async function performTokenRefresh(): Promise<{
+export async function performTokenRefresh(): Promise<{
   accessToken: string;
   refreshToken: string;
   user: AuthUser;
 }> {
   const refreshToken = await tokenStorage.getRefreshToken();
   if (!refreshToken) {
-    throw new Error('No refresh token');
+    // No saved session: treated like a rejected one.
+    throw new ApiError(401, 'No refresh token');
   }
 
   const res = await apiClient<{
@@ -74,14 +80,23 @@ async function performTokenRefresh(): Promise<{
     body: JSON.stringify({ refreshToken }),
   });
 
+  // Signed out (or into another account) while this refresh was in flight: never install the old
+  // account's tokens over the new session. Not a 401, so the current session isn't ended.
+  if ((await tokenStorage.getRefreshToken()) !== refreshToken) {
+    throw new Error('The session changed during a token refresh');
+  }
   await tokenStorage.setAccessToken(res.accessToken);
   await tokenStorage.setRefreshToken(res.refreshToken);
+  // The api-client reads its in-memory copy first; without this the retried
+  // request still sent the expired token and the user was logged out.
+  setAccessToken(res.accessToken);
   return res;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   const customerProfile = (user as any)?.customerProfile ?? null;
   const providerProfile = (user as any)?.providerProfile ?? null;
@@ -111,16 +126,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!token) {
         return;
       }
-      setAccessToken(token);
-      const me = await apiClient<AuthUser>('/auth/me');
+      startSession(token);
+      // A weak signal at start-up must not log anyone out: retry, and only clear the saved login
+      // when the server actually rejects it.
+      let me: AuthUser | null = null;
+      for (let attempt = 0; attempt < 3 && !me; attempt += 1) {
+        try {
+          me = await apiClient<AuthUser>('/auth/me');
+        } catch (error) {
+          if (isSessionRejected(error)) throw error;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
+      if (!me) return; // still unreachable: keep the saved login for the next start
       setUser(me);
 
       // Auto-register push token if stored locally
       await registerStoredPushToken();
     } catch {
-      // Token invalid or expired — clear and stay unauthenticated
+      // The server rejected the saved login: clear it and stay unauthenticated.
       await tokenStorage.clearAll();
-      setAccessToken(null);
+      startSession(null);
     } finally {
       setIsLoading(false);
     }
@@ -145,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       emailOrPhone: string,
       password: string,
       expectedRole?: EntryRole,
+      totpCode?: string,
     ) => {
       const res = await apiClient<{
         accessToken: string;
@@ -152,7 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user: AuthUser;
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ emailOrPhone, password }),
+        body: JSON.stringify({ emailOrPhone, password, ...(totpCode ? { totpCode } : {}) }),
       });
 
       // Validate the selected interface before storing tokens or setting the
@@ -163,7 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
       return res.user;
     },
@@ -183,7 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
     },
     []
@@ -203,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await tokenStorage.setAccessToken(res.accessToken);
       await tokenStorage.setRefreshToken(res.refreshToken);
-      setAccessToken(res.accessToken);
+      startSession(res.accessToken); // a new sign-in is a new session (audit #24)
       setUser(res.user);
     },
     []
@@ -215,13 +242,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         body: JSON.stringify({ phone, code, newPassword }),
       });
-      Alert.alert(
+      notice(
         'Success',
         'Password reset. Please log in with your new password.'
       );
     },
     []
   );
+
+  const clearLocalSession = useCallback(async () => {
+    // M8: never keep reporting a provider's location after they sign out.
+    await stopJobLocationUpdates();
+    await tokenStorage.clearAll();
+    await clearOfflineQueue();
+    startSession(null); // signed out: a new (empty) session, so stale 401s can't act (audit #24)
+    setUser(null);
+    // The next account on this phone must not see the previous one's cached bookings, chats, addresses.
+    queryClient.clear();
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
@@ -241,14 +279,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore logout errors — always clear local state
     } finally {
-      // M8: never keep reporting a provider's location after they sign out.
-      await stopJobLocationUpdates();
-      await tokenStorage.clearAll();
-      await clearOfflineQueue();
-      setAccessToken(null);
-      setUser(null);
+      await clearLocalSession();
     }
-  }, []);
+  }, [clearLocalSession]);
+
+  const deleteAccount = useCallback(async () => {
+    const ok = await confirmAction(
+      'Delete your account?',
+      'Your name, phone number, email, cars, addresses and photos will be erased. Records of past jobs and payments are kept without your name, as the law requires. This cannot be undone.',
+      'Delete account',
+    );
+    if (!ok) return false;
+    try {
+      await apiClient('/auth/me', { method: 'DELETE' });
+    } catch (error) {
+      // 409 explains what is still open (a job, a payout, an order).
+      notice('Could not delete your account', error instanceof ApiError ? error.message : 'Check your connection and try again.');
+      return false;
+    }
+    await clearLocalSession();
+    notice('Your account has been deleted.');
+    return true;
+  }, [clearLocalSession]);
 
   const refresh = useCallback(async () => {
     // H6: the api-client owns the single-flight refresh. Calling this
@@ -259,27 +311,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   }, []);
 
+  // M1: queued offline actions are stamped with, and only replayed for, the signed-in user.
+  useEffect(() => {
+    setQueueOwner(user?.id ?? null);
+  }, [user?.id]);
+
   // Module-level registration so the api-client's 401 interceptor can use
   // the same single-flight refresh and force clean logout on failure.
   useEffect(() => {
-    setTokenRefresher(async () => {
-      try {
-        const res = await performTokenRefresh();
-        return res.accessToken;
-      } catch {
-        return null;
-      }
-    });
+    // Errors are NOT swallowed here: the api-client decides whether the failure ends the session
+    // (server rejected it) or not (no network). Returning null for every error meant the
+    // "session expired" step never ran and the user saw endless 401s.
+    setTokenRefresher(async () => (await performTokenRefresh()).accessToken);
   }, []);
 
   useEffect(() => {
-    setSessionExpiredHandler(async () => {
-      await tokenStorage.clearAll();
-      await clearOfflineQueue();
-      setAccessToken(null);
-      setUser(null);
-    });
-  }, []);
+    // A server-ended session (suspension, password reset, stolen login) is a sign-out like any other:
+    // same clean-up, including the query cache and background location.
+    setSessionExpiredHandler(clearLocalSession);
+  }, [clearLocalSession]);
 
   return (
     <AuthContext.Provider value={{
@@ -294,6 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyOtp,
       resetPassword,
       logout,
+      deleteAccount,
       refresh,
     }}>
       {children}

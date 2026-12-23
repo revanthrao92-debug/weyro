@@ -10,4 +10,3 @@ export const idParamSchema = z
   .max(64, 'id is too long')
   .regex(/^[A-Za-z0-9_-]+$/, 'id contains invalid characters');
 
-export type IdParam = z.infer<typeof idParamSchema>;
