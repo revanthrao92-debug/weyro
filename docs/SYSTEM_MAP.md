@@ -411,8 +411,9 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 6. **Data exposure: fixed 2026-12-01.** `providers.getMyProfile` no longer returns `verifiedBy`,
    `auditorNotes` or raw KYC keys; it returns `submittedDocuments` (names only). KYC files are opened
    only by admins via signed links (`admin.getProviderDetail`).
-7. **Smaller (from the user's P2/P3 list): fixed 2026-12-23.** `/health/redis` answers 503 when Redis is
-   down or not configured (ECS health uses `/ready` only); `delPattern` walks keys with SCAN (it has no
+7. **Smaller (from the user's P2/P3 list): fixed 2026-12-23.** `/health/redis` answers 503 when a configured
+   Redis is down, and 200 `not-configured` where none is set up (staging, by design); ECS health uses
+   `/ready` only; `delPattern` walks keys with SCAN (it has no
    production caller); a page link whose date isn't a date is treated as no link (it was a 500 on every
    list); request, quote, job and Driver Go alerts carry `audience` (customer | provider) and the app
    routes a BOTH account by it (type lists only for alerts saved before 23 Dec). Already fine when re-checked: Mapbox token is in the EAS preview and production

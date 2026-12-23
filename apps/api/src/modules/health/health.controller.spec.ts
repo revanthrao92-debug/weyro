@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { HealthController } from './health.controller';
+import { env } from '../../config/env.config';
 
 describe('HealthController', () => {
   let controller: HealthController;
@@ -22,17 +23,31 @@ describe('HealthController', () => {
   });
 
   describe('getRedisHealth', () => {
-    // Monitors read the status code: "down" must not answer 200. Only /ready drives ECS health.
-    it('answers 503 when Redis does not answer', async () => {
+    // Monitors read the status code. "Not configured" (staging runs one server without Redis, by
+    // design) is not "down"; only a configured Redis that doesn't answer is a 503. ECS uses /ready.
+    const realUrl = env.REDIS_URL;
+    afterEach(() => {
+      (env as { REDIS_URL?: string }).REDIS_URL = realUrl;
+    });
+    const withRedisUrl = (url: string | undefined) => {
+      (env as { REDIS_URL?: string }).REDIS_URL = url;
+    };
+
+    it('answers 200 "not-configured" when no Redis is set up (even though the lazy client exists)', async () => {
+      withRedisUrl(undefined);
+      const lazy = new HealthController(mockPrisma, { ping: jest.fn().mockResolvedValue(false) } as any);
+      await expect(lazy.getRedisHealth()).resolves.toEqual({ status: 'not-configured', ok: true });
+    });
+
+    it('answers 503 when a configured Redis does not answer', async () => {
+      withRedisUrl('redis://cache:6379');
       const down = new HealthController(mockPrisma, { ping: jest.fn().mockResolvedValue(false) } as any);
       await expect(down.getRedisHealth()).rejects.toThrow(ServiceUnavailableException);
+      await expect(controller.getRedisHealth()).rejects.toThrow(ServiceUnavailableException); // no client at all
     });
 
-    it('answers 503 when no Redis is configured', async () => {
-      await expect(controller.getRedisHealth()).rejects.toThrow(ServiceUnavailableException);
-    });
-
-    it('answers ok when Redis answers', async () => {
+    it('answers ok when a configured Redis answers', async () => {
+      withRedisUrl('redis://cache:6379');
       const up = new HealthController(mockPrisma, { ping: jest.fn().mockResolvedValue(true) } as any);
       await expect(up.getRedisHealth()).resolves.toEqual({ status: 'ok', ok: true });
     });

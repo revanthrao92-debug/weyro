@@ -3,6 +3,7 @@ import { CacheService } from '../../common/redis/cache.service';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
+import { env } from '../../config/env.config';
 
 @ApiTags('Health')
 @Controller()
@@ -26,10 +27,12 @@ export class HealthController {
   @Public()
   @Get('health/redis')
   async getRedisHealth() {
-    // 503 when down: monitors read the status code. ECS health uses /ready only, so a Redis
-    // outage never takes a task out of service (the API runs without Redis).
-    if (!this.cache) throw new ServiceUnavailableException({ status: 'no-redis', ok: false });
-    if (!(await this.cache.ping())) throw new ServiceUnavailableException({ status: 'down', ok: false });
+    // Not configured is not down: staging runs one server without Redis by design (its lazy client
+    // exists but never connects). Production always sets REDIS_URL (infra: more than one server).
+    if (!env.REDIS_URL) return { status: 'not-configured', ok: true };
+    // 503 when a configured Redis doesn't answer: monitors read the status code. ECS health uses /ready
+    // only, so a Redis outage never takes a task out of service (the API keeps working without it).
+    if (!this.cache || !(await this.cache.ping())) throw new ServiceUnavailableException({ status: 'down', ok: false });
     return { status: 'ok', ok: true };
   }
 
