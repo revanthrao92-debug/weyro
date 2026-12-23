@@ -37,6 +37,13 @@ const KNOWN = {
     allow: { domutils: ['css-select'], 'css-select': ['react-native-svg'] },
     until: 'react-native-svg on css-select 6+',
   },
+  // 2026-12-23: same domutils 3, its RSS/Atom feed helper getFeed() (css-select never calls it, and the app
+  // never parses SVG text). Same path and end as the entry above.
+  'GHSA-67qx-9g9r-35qr': {
+    in: 'domutils',
+    allow: { domutils: ['css-select'], 'css-select': ['react-native-svg'] },
+    until: 'react-native-svg on css-select 6+',
+  },
 };
 
 const SERIOUS = ['high', 'critical'];
