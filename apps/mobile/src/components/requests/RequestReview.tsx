@@ -1,7 +1,7 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { MapPin } from 'lucide-react-native';
-import { SectionHead } from '@/components/ui';
 import { RoutePreview } from '@/maps';
 import type { UploadedImage } from '@/services/uploads';
 import type { Vehicle } from '@/hooks/useProfile';
@@ -24,6 +24,21 @@ export type RequestReviewProps = {
   onChangePickup: (location: DraftContext['location']) => void;
   onChangeDropoff: (location: DraftContext['location']) => void;
 };
+
+/** One rounded box of answers, with a way back to change them. */
+function Section({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHead}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">{title}</Text>
+        <Pressable accessibilityRole="link" accessibilityLabel={`Edit ${title}`} onPress={onEdit} style={styles.edit}>
+          <Text style={styles.editText}>Edit</Text>
+        </Pressable>
+      </View>
+      {children}
+    </View>
+  );
+}
 
 function Row({ label, value }: { label: string; value: string }) {
   if (!value) return null;
@@ -93,60 +108,54 @@ export function RequestReview({
         {config.label} · {urgencyLabel(ctx.urgency)}
       </Text>
 
-      <SectionHead title="Details" action="Edit" onAction={() => onEdit(1)} />
-      {rows.map((row) => (
-        <Row key={row.key} label={row.label} value={row.value} />
-      ))}
+      <Section title="Details" onEdit={() => onEdit(1)}>
+        {rows.map((row) => (
+          <Row key={row.key} label={row.label} value={row.value} />
+        ))}
+      </Section>
 
-      <SectionHead title="Vehicle" action="Edit" onAction={() => onEdit(2)} />
-      <Row
-        label="Vehicle"
-        value={vehicleSummary(ctx.selectedVehicle, ctx)}
-      />
-      {ctx.selectedVehicle ? null : (
-        <Row label="Note" value="Added to your garage with this request" />
-      )}
-
-      <SectionHead
-        title={config.locationMode === 'trip' ? 'Route' : 'Location'}
-        action="Edit"
-        onAction={() => onEdit(2)}
-      />
-      {config.locationMode === 'trip' ? (
-        <>
-          <PlaceRow label="Pickup" place={pickup} />
-          <PlaceRow label="Destination" place={ctx.dropoff} />
-          {pickup && ctx.dropoff ? (
-            <View style={styles.route}>
-              <RoutePreview
-                from={pickup}
-                to={ctx.dropoff}
-                onChange={(which, next) =>
-                  which === 'from' ? onChangePickup(next) : onChangeDropoff(next)
-                }
-              />
-            </View>
-          ) : null}
-        </>
-      ) : config.category === 'SPARE_PART' &&
-        ctx.spareFulfillment === 'PICKUP' ? (
-        <PlaceRow label="Dealer pickup near" place={pickup} />
-      ) : (
-        <PlaceRow
-          label={
-            config.category === 'SPARE_PART' ? 'Delivery address' : config.locationLabel
-          }
-          place={pickup}
+      <Section title="Vehicle" onEdit={() => onEdit(2)}>
+        <Row
+          label="Vehicle"
+          value={vehicleSummary(ctx.selectedVehicle, ctx)}
         />
-      )}
+        {ctx.selectedVehicle ? null : (
+          <Row label="Note" value="Added to your garage with this request" />
+        )}
+      </Section>
+
+      <Section title={config.locationMode === 'trip' ? 'Route' : 'Location'} onEdit={() => onEdit(2)}>
+        {config.locationMode === 'trip' ? (
+          <>
+            <PlaceRow label="Pickup" place={pickup} />
+            <PlaceRow label="Destination" place={ctx.dropoff} />
+            {pickup && ctx.dropoff ? (
+              <View style={styles.route}>
+                <RoutePreview
+                  from={pickup}
+                  to={ctx.dropoff}
+                  onChange={(which, next) =>
+                    which === 'from' ? onChangePickup(next) : onChangeDropoff(next)
+                  }
+                />
+              </View>
+            ) : null}
+          </>
+        ) : config.category === 'SPARE_PART' &&
+          ctx.spareFulfillment === 'PICKUP' ? (
+          <PlaceRow label="Dealer pickup near" place={pickup} />
+        ) : (
+          <PlaceRow
+            label={
+              config.category === 'SPARE_PART' ? 'Delivery address' : config.locationLabel
+            }
+            place={pickup}
+          />
+        )}
+      </Section>
 
       {photos.length > 0 ? (
-        <>
-          <SectionHead
-            title={config.photos?.label ?? 'Photos'}
-            action="Edit"
-            onAction={() => onEdit(1)}
-          />
+        <Section title={config.photos?.label ?? 'Photos'} onEdit={() => onEdit(1)}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -161,23 +170,20 @@ export function RequestReview({
               />
             ))}
           </ScrollView>
-        </>
+        </Section>
       ) : null}
 
-      <SectionHead
-        title="Dispatch"
-        action="Edit"
-        onAction={() => onEdit(2)}
-      />
-      {showUrgency ? <Row label="Urgency" value={urgencyLabel(ctx.urgency)} /> : null}
-      {config.category === 'SPARE_PART' ? (
-        <Row
-          label="Fulfilment"
-          value={ctx.spareFulfillment === 'DELIVERY' ? 'Delivery' : 'Dealer pickup'}
-        />
-      ) : null}
-      <Row label="Contact" value={contact.name} />
-      <Row label="Phone / email" value={contact.detail} />
+      <Section title="Dispatch" onEdit={() => onEdit(2)}>
+        {showUrgency ? <Row label="Urgency" value={urgencyLabel(ctx.urgency)} /> : null}
+        {config.category === 'SPARE_PART' ? (
+          <Row
+            label="Fulfilment"
+            value={ctx.spareFulfillment === 'DELIVERY' ? 'Delivery' : 'Dealer pickup'}
+          />
+        ) : null}
+        <Row label="Contact" value={contact.name} />
+        <Row label="Phone / email" value={contact.detail} />
+      </Section>
     </View>
   );
 }
@@ -198,6 +204,19 @@ const styles = StyleSheet.create({
     color: palette.textMuted,
     marginTop: spacing.xs,
   },
+  section: {
+    marginTop: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xs,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: palette.borderStrong,
+    backgroundColor: palette.surface,
+  },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  sectionTitle: { ...typography.bodyMedium, fontWeight: '700', color: palette.textPrimary, flexShrink: 1 },
+  edit: { minWidth: 44, minHeight: 48, alignItems: 'flex-end', justifyContent: 'center' },
+  editText: { ...typography.captionMedium, fontWeight: '600', color: palette.accent },
   row: {
     paddingVertical: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -234,11 +253,12 @@ const styles = StyleSheet.create({
     color: palette.textPrimary,
     marginTop: 2,
   },
-  route: { marginTop: spacing.md },
+  route: { marginBottom: spacing.md, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
   photos: { gap: spacing.sm, paddingVertical: spacing.sm },
   photo: {
     width: 78,
     height: 78,
+    borderRadius: 12,
     backgroundColor: palette.surfaceAlt,
   },
 });

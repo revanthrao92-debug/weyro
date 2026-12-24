@@ -1,8 +1,9 @@
-import { Text, View } from 'react-native';
-import { Chip, SectionHead } from '@/components/ui';
 import { urgencyLabel, type ServiceConfig, type Urgency } from '../serviceRequestConfig';
 
-import { styles } from './wizardStyles';
+import { Question } from './BoxField';
+import { OptionBoxes } from './OptionBoxes';
+
+const URGENCIES: Urgency[] = ['NORMAL', 'URGENT', 'EMERGENCY'];
 
 export function DispatchSection({ config, urgency, setUrgency, setFormError }: {
   config: ServiceConfig;
@@ -12,22 +13,16 @@ export function DispatchSection({ config, urgency, setUrgency, setFormError }: {
 }) {
   if (config.urgencyMode !== 'select') return null;
   return (
-    <>
-      <SectionHead title="Dispatch" />
-      <Text style={styles.fieldLabel}>Urgency</Text>
-      <View style={styles.chipWrap}>
-        {(['NORMAL', 'URGENT', 'EMERGENCY'] as Urgency[]).map((option) => (
-          <Chip
-            key={option}
-            label={urgencyLabel(option)}
-            selected={urgency === option}
-            onPress={() => {
-              setUrgency(option);
-              setFormError(null);
-            }}
-          />
-        ))}
-      </View>
-    </>
+    <Question label="Urgency">
+      <OptionBoxes
+        options={URGENCIES.map((value) => ({ value, label: urgencyLabel(value) }))}
+        value={urgency}
+        onChange={(next) => {
+          setUrgency(next as Urgency);
+          setFormError(null);
+        }}
+        perRow={3}
+      />
+    </Question>
   );
 }

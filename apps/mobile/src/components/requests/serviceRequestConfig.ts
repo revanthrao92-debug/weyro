@@ -42,6 +42,8 @@ export type FieldConfig = {
   past?: boolean;
   /** Chips: more than one can be picked (stored as "A, B"). */
   multiple?: boolean;
+  /** Look only: draw the options as a car. Never affects values, checks or what is sent. */
+  display?: 'car';
 };
 
 export type DraftContext = {
@@ -144,6 +146,7 @@ const SERVICE_LIST: ServiceConfig[] = [
         key: 'affectedArea',
         label: 'Affected area',
         type: 'chips',
+        display: 'car',
         required: true,
         options: AREAS.map((value) => ({ value, label: value })),
       },

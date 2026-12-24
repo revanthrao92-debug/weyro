@@ -388,7 +388,7 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   never in it. Suspending tells the business nothing (its customers are still told).
   The row is locked while deciding, so two admins at once send one alert. The last
   decision stands, except from an old screen: it can't approve, and nothing but an approval lifts a suspension.
-- UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
+- UI: open "lined rows" style, no rounded boxes (except the white sign-in screens and the 3-step request form; only Report damage has its step 1 answers in boxes, with the affected area picked on a drawn car); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
   floats on a soft radial "studio light" (no hard edges). Repair/Spare parts/Roadside = transparent

@@ -39,8 +39,6 @@ export function VehicleSelector({
 }: VehicleSelectorProps) {
   return (
     <View style={styles.wrap}>
-      {errors.vehicle ? <Text style={styles.error}>{errors.vehicle}</Text> : null}
-
       {mode === 'loading' ? (
         <View style={styles.list}>
           {[0, 1].map((i) => (
@@ -124,6 +122,7 @@ export function VehicleSelector({
             </Text>
           ) : null}
           <PickerField
+            rounded
             label="Make"
             title="Choose the make"
             placeholder="e.g. Maruti Suzuki"
@@ -134,6 +133,7 @@ export function VehicleSelector({
             error={errors.manualMake}
           />
           <PickerField
+            rounded
             label="Model"
             title={manual.make ? `Choose the ${manual.make} model` : 'Choose the model'}
             placeholder="e.g. Swift"
@@ -143,6 +143,7 @@ export function VehicleSelector({
             error={errors.manualModel}
           />
           <PickerField
+            rounded
             label="Year"
             title="Choose the year"
             placeholder="e.g. 2021"
@@ -181,14 +182,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: 62,
+    minHeight: 66,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.border,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: palette.borderStrong,
+    backgroundColor: palette.surface,
   },
   rowActive: {
-    borderColor: palette.accent,
+    borderColor: palette.primaryButton,
     backgroundColor: palette.accentSoftBg,
   },
   icon: {
@@ -214,13 +218,12 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   skeletonText: { flex: 1 },
-  linkRow: { paddingVertical: 8 },
-  link: { ...typography.label, color: palette.accent },
+  linkRow: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  link: { ...typography.captionMedium, fontWeight: '600', color: palette.accent },
   manual: { gap: 0 },
   note: {
     ...typography.caption,
     color: palette.textMuted,
     marginBottom: spacing.md,
   },
-  error: { ...typography.caption, color: palette.danger },
 });

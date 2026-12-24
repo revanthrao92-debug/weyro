@@ -1,6 +1,7 @@
-import { SectionHead } from '@/components/ui';
 import { VehicleSelector } from '../VehicleSelector';
 import { type ManualVehicle, type RequestErrorMap } from '../serviceRequestConfig';
+
+import { Question } from './BoxField';
 
 import type { ComponentProps, Dispatch, SetStateAction } from 'react';
 
@@ -17,8 +18,7 @@ export function VehicleSection({ vehicles, vehiclesQuery, effectiveVehicleMode, 
   clearVehicleErrors: () => void;
 }) {
   return (
-    <>
-      <SectionHead title="Vehicle" />
+    <Question label="Vehicle" error={errors.vehicle}>
       <VehicleSelector
         vehicles={vehicles}
         isError={vehiclesQuery.isError}
@@ -44,6 +44,6 @@ export function VehicleSection({ vehicles, vehiclesQuery, effectiveVehicleMode, 
           clearVehicleErrors();
         }}
       />
-    </>
+    </Question>
   );
 }

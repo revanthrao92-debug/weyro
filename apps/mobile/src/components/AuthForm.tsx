@@ -17,8 +17,8 @@ import { BackButton } from '@/components/ui/BackButton';
 import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } from '@/theme';
 
 /**
- * Controls for the white sign-in screens (user, 24 Dec 2026). Rounded on purpose, for these screens
- * only: the rest of the app keeps the square shared controls in components/ui.
+ * Controls for the white sign-in screens (user, 24 Dec 2026). Rounded on purpose, for these screens and
+ * the request form's buttons: the rest of the app keeps the square shared controls in components/ui.
  */
 
 /** White page that scrolls with the keyboard open. `back` shows the back arrow with "Weyro" centred. */
@@ -191,6 +191,7 @@ export function AuthButton({
   disabled = false,
   busy = false,
   outlined = false,
+  style,
 }: {
   title: string;
   accessibilityLabel?: string;
@@ -199,6 +200,7 @@ export function AuthButton({
   busy?: boolean;
   /** Second choice: border only, 50 high. */
   outlined?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
@@ -209,7 +211,7 @@ export function AuthButton({
       disabled={disabled}
       // Not a style function: NativeWind drops those on phones and the button would lose its look.
       className="active:opacity-80"
-      style={[styles.button, outlined && styles.buttonOutlined, disabled && styles.disabled]}
+      style={[styles.button, outlined && styles.buttonOutlined, disabled && styles.disabled, style]}
     >
       <Text style={[styles.buttonText, outlined && styles.buttonTextOutlined]} maxFontSizeMultiplier={2}>
         {title}

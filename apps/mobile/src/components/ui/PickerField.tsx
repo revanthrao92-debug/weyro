@@ -17,6 +17,8 @@ export interface PickerFieldProps {
   /** Keyboard for typing a value that isn't listed (e.g. number-pad for years). */
   keyboardType?: KeyboardTypeOptions;
   maxLength?: number;
+  /** The rounded look of the request forms: white box, larger corners. */
+  rounded?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ export function PickerField({
   title,
   keyboardType,
   maxLength,
+  rounded = false,
 }: PickerFieldProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -80,6 +83,8 @@ export function PickerField({
             borderColor: hasError ? palette.danger : palette.border,
             backgroundColor: hasError ? palette.dangerSoftBg : palette.surfaceAlt,
           },
+          rounded && styles.fieldRounded,
+          rounded && !hasError && styles.fieldRoundedOk,
         ]}
       >
         <Text style={[styles.value, !value && styles.placeholder]} numberOfLines={1}>
@@ -161,6 +166,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     gap: spacing.sm,
   },
+  fieldRounded: { minHeight: 54, paddingHorizontal: spacing.lg, borderRadius: 14, borderWidth: 1.5 },
+  fieldRoundedOk: { borderColor: palette.borderStrong, backgroundColor: palette.surface },
   value: { ...typography.body, color: palette.textPrimary, flex: 1 },
   placeholder: { color: palette.textMuted },
   error: { ...typography.caption, color: palette.danger, marginTop: spacing.xs },

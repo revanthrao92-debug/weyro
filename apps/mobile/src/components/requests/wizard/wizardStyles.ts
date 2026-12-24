@@ -1,11 +1,15 @@
 import { StyleSheet } from 'react-native';
 import {
   displayFamily,
+  fontFamily,
+  fontFamilyMedium,
   palette,
   spacing,
   typography,
 } from '@/theme';
 
+/** Space left and right of the request form. The car is scaled to what is between. */
+export const PAGE_SIDE = 28;
 
 export const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -13,65 +17,49 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    gap: spacing.sm,
+    paddingHorizontal: PAGE_SIDE,
+    paddingTop: spacing.sm,
   },
   back: {
     width: 44,
-    height: 44,
+    minHeight: 44,
     alignItems: 'flex-start',
     justifyContent: 'center',
   },
-  eyebrow: {
-    ...typography.label,
-    color: palette.accent,
-  },
-  progress: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.border,
-  },
-  progressText: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginBottom: spacing.sm,
-  },
-  progressStep: {
-    fontSize: 12,
-    color: palette.textMuted,
-  },
-  progressLabel: {
-    ...typography.label,
-    color: palette.textSecondary,
-  },
-  bars: { flexDirection: 'row', gap: 6 },
+  stepText: { ...typography.captionMedium, color: palette.textMuted, flexShrink: 1, textAlign: 'right' },
+  bars: { flexDirection: 'row', gap: 6, paddingHorizontal: PAGE_SIDE, paddingTop: spacing.sm, paddingBottom: spacing.sm },
   bar: {
     flex: 1,
-    height: 2,
-    borderRadius: 1,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: palette.border,
   },
-  barActive: { backgroundColor: palette.accent },
+  barActive: { backgroundColor: palette.primaryButton },
+  page: { backgroundColor: palette.surface },
   body: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: PAGE_SIDE,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxl,
   },
+  // No fontWeight on Sora text: the family already is Sora 600, and Android would swap the font.
   title: {
     fontFamily: displayFamily,
-    fontSize: 32,
-    lineHeight: 36,
-    letterSpacing: -0.5,
+    fontSize: 34,
+    lineHeight: 42,
+    letterSpacing: -0.8,
     color: palette.textPrimary,
   },
   subtitle: {
-    ...typography.body,
+    fontFamily,
+    fontSize: 17,
+    lineHeight: 25,
     color: palette.textSecondary,
     marginTop: spacing.xs,
   },
+  question: { marginTop: 26, gap: spacing.sm },
+  questionLabel: { fontFamily: fontFamilyMedium, fontSize: 16, lineHeight: 22, fontWeight: '700', color: palette.textPrimary },
+  places: { marginTop: 26, gap: 26 },
   services: { marginTop: spacing.lg },
   serviceRow: {
     flexDirection: 'row',
@@ -123,13 +111,13 @@ export const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   textarea: { minHeight: 104, textAlignVertical: 'top' },
-  fieldGap: { height: spacing.md },
   savedPlace: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.border,
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: palette.borderStrong,
   },
   savedIcon: {
     width: 30,
@@ -149,19 +137,22 @@ export const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.md,
     padding: spacing.md,
+    borderRadius: 14,
     backgroundColor: palette.dangerSoftBg,
   },
   bannerText: { ...typography.caption, color: palette.danger, flex: 1 },
   footer: {
     flexDirection: 'row',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: PAGE_SIDE,
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.border,
-    backgroundColor: palette.canvas,
+    backgroundColor: palette.surface,
   },
-  footerButton: { flex: 1 },
+  // Back stays narrow, so "Review request" fits on one line on a small phone.
+  footerBack: { minHeight: 54 },
+  footerMain: { flex: 1 },
   success: {
     flex: 1,
     justifyContent: 'center',

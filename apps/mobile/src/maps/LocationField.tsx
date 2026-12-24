@@ -17,6 +17,8 @@ export type LocationFieldProps = {
   onPress: () => void;
   error?: string;
   hint?: string;
+  /** The rounded look of the request forms: bold label, larger corners. */
+  rounded?: boolean;
 };
 
 /** A location as a form field — never exposes latitude/longitude. */
@@ -27,18 +29,19 @@ export function LocationField({
   onPress,
   error,
   hint,
+  rounded = false,
 }: LocationFieldProps) {
   const filled = Boolean(value?.address);
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, rounded && styles.labelRounded]}>{label}</Text>
       <PressableScale
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`${label}. ${filled ? value?.address : placeholder}`}
         scaleTo={0.99}
-        style={[styles.field, error ? styles.fieldError : null]}
+        style={[styles.field, rounded && styles.fieldRounded, error ? styles.fieldError : null]}
       >
         <View style={[styles.icon, filled && styles.iconFilled]}>
           <MapPin
@@ -55,7 +58,7 @@ export function LocationField({
             {filled ? value?.address : placeholder}
           </Text>
           {value?.label && filled ? (
-            <Text style={styles.meta} numberOfLines={1}>
+            <Text style={[styles.meta, rounded && styles.metaRounded]} numberOfLines={1}>
               {value.label}
             </Text>
           ) : null}
@@ -86,6 +89,8 @@ const styles = StyleSheet.create({
     borderColor: palette.border,
     backgroundColor: palette.surface,
   },
+  labelRounded: { ...typography.bodyMedium, fontWeight: '700', color: palette.textPrimary, marginBottom: 2 },
+  fieldRounded: { borderRadius: 14, borderWidth: 1.5, borderColor: palette.borderStrong },
   fieldError: { borderColor: palette.danger },
   icon: {
     width: 30,
@@ -105,6 +110,7 @@ const styles = StyleSheet.create({
     color: palette.textMuted,
     marginTop: 2,
   },
+  metaRounded: { ...typography.label },
   error: { ...typography.caption, color: palette.danger },
   hint: { ...typography.caption, color: palette.textMuted },
 });

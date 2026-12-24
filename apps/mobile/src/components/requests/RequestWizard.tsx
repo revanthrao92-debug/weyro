@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CheckCircle2, ChevronLeft } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AuthButton } from '@/components/AuthForm';
 import { Button, ScreenContainer } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useAddresses, useVehicles } from '@/hooks/useProfile';
@@ -297,7 +298,7 @@ export function RequestWizard() {
     step === 1 ? 'Continue' : step === 2 ? 'Review request' : 'Submit request';
 
   return (
-    <ScreenContainer chrome="dark" padded={false}>
+    <ScreenContainer chrome="light" padded={false} style={styles.page}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
@@ -310,26 +311,23 @@ export function RequestWizard() {
             hitSlop={12}
             style={styles.back}
           >
-            <ChevronLeft size={24} color={palette.textPrimary} strokeWidth={2} />
+            <ArrowLeft size={24} color={palette.textPrimary} strokeWidth={2} />
           </Pressable>
-          <Text style={styles.eyebrow}>New request</Text>
-          <View style={styles.back} />
+          {step > 0 ? (
+            <Text style={styles.stepText} maxFontSizeMultiplier={1.6}>
+              {`Step ${step} of 3: ${STEP_LABELS[step - 1]}`}
+            </Text>
+          ) : null}
         </View>
 
         {step > 0 ? (
-          <View style={styles.progress}>
-            <View style={styles.progressText}>
-              <Text style={styles.progressStep}>STEP {step} OF 3</Text>
-              <Text style={styles.progressLabel}>{STEP_LABELS[step - 1]}</Text>
-            </View>
-            <View style={styles.bars}>
-              {[1, 2, 3].map((index) => (
-                <View
-                  key={index}
-                  style={[styles.bar, index <= step && styles.barActive]}
-                />
-              ))}
-            </View>
+          <View style={styles.bars}>
+            {[1, 2, 3].map((index) => (
+              <View
+                key={index}
+                style={[styles.bar, index <= step && styles.barActive]}
+              />
+            ))}
           </View>
         ) : null}
 
@@ -340,7 +338,7 @@ export function RequestWizard() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.title}>{pageTitle}</Text>
+          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{pageTitle}</Text>
           <Text style={styles.subtitle}>{pageSubtitle}</Text>
 
           {formError ? <Banner message={formError} /> : null}
@@ -424,19 +422,15 @@ export function RequestWizard() {
             ]}
           >
             {step > 1 ? (
-              <Button
-                title="Back"
-                variant="secondary"
-                onPress={handleBack}
-                style={styles.footerButton}
-              />
+              <AuthButton outlined title="Back" onPress={handleBack} style={styles.footerBack} />
             ) : null}
-            <Button
-              title={primaryTitle}
-              onPress={step === 3 ? submit : goNext}
-              loading={submitting}
+            <AuthButton
+              title={submitting ? 'Sending…' : primaryTitle}
+              accessibilityLabel={primaryTitle}
+              onPress={() => void (step === 3 ? submit() : goNext())}
+              busy={submitting}
               disabled={submitting || uploading}
-              style={styles.footerButton}
+              style={styles.footerMain}
             />
           </View>
         ) : null}

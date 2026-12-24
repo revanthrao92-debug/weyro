@@ -1,10 +1,16 @@
-import { Text, View } from 'react-native';
-import { Chip, SectionHead } from '@/components/ui';
+import { View } from 'react-native';
 import { LocationField, type PickedLocation } from '@/maps';
 import { type RequestErrorMap, type ServiceConfig, type SpareFulfillment } from '../serviceRequestConfig';
 
+import { Question } from './BoxField';
+import { OptionBoxes } from './OptionBoxes';
 import { styles } from './wizardStyles';
 import { SavedPlace } from './WizardParts';
+
+const FULFILMENT: { value: SpareFulfillment; label: string }[] = [
+  { value: 'PICKUP', label: 'Pick up from dealer' },
+  { value: 'DELIVERY', label: 'Deliver to me' },
+];
 
 export function LocationSection({ config, location, dropoff, savedLocation, errors, spareFulfillment, setSpareFulfillment, setPicker, clearError }: {
   config: ServiceConfig;
@@ -19,12 +25,10 @@ export function LocationSection({ config, location, dropoff, savedLocation, erro
 }) {
   return (
     <>
-      <SectionHead
-        title={config.locationMode === 'trip' ? 'Route' : 'Location'}
-      />
       {config.locationMode === 'trip' ? (
-        <>
+        <View style={styles.places}>
           <LocationField
+            rounded
             label="Pickup point"
             value={location}
             placeholder="Where is the vehicle now?"
@@ -32,8 +36,8 @@ export function LocationSection({ config, location, dropoff, savedLocation, erro
             error={errors.location}
             hint="Confirm the pickup point. Drag the pin to fine-tune."
           />
-          <View style={styles.fieldGap} />
           <LocationField
+            rounded
             label="Destination"
             value={dropoff}
             placeholder="Where should it be towed?"
@@ -41,80 +45,79 @@ export function LocationSection({ config, location, dropoff, savedLocation, erro
             error={errors.dropoff}
             hint="The destination can be a garage or any address."
           />
-        </>
+        </View>
       ) : config.locationMode === 'spare' ? (
         <>
-          <Text style={styles.fieldLabel}>Fulfilment</Text>
-          <View style={styles.chipWrap}>
-            <Chip
-              label="Pick up from dealer"
-              selected={spareFulfillment === 'PICKUP'}
-              onPress={() => {
-                setSpareFulfillment('PICKUP');
+          <Question label="Fulfilment">
+            <OptionBoxes
+              options={FULFILMENT}
+              value={spareFulfillment}
+              onChange={(next) => {
+                setSpareFulfillment(next as SpareFulfillment);
                 clearError('location');
               }}
+              perRow={2}
             />
-            <Chip
-              label="Deliver to me"
-              selected={spareFulfillment === 'DELIVERY'}
-              onPress={() => {
-                setSpareFulfillment('DELIVERY');
-                clearError('location');
-              }}
-            />
-          </View>
-          {spareFulfillment === 'PICKUP' ? (
-            savedLocation ? (
-              <SavedPlace
-                place={savedLocation}
-                detail="Dealers use this to judge distance. No delivery needed."
-              />
+          </Question>
+          <View style={styles.places}>
+            {spareFulfillment === 'PICKUP' ? (
+              savedLocation ? (
+                <SavedPlace
+                  place={savedLocation}
+                  detail="Dealers use this to judge distance. No delivery needed."
+                />
+              ) : (
+                <LocationField
+                  rounded
+                  label="Your location"
+                  value={location}
+                  placeholder="Set where you will collect the part"
+                  onPress={() => setPicker('pickup')}
+                  error={errors.location}
+                  hint="Needed to find dealers near you."
+                />
+              )
             ) : (
               <LocationField
-                label="Your location"
-                value={location}
-                placeholder="Set where you will collect the part"
+                rounded
+                label="Delivery address"
+                value={location ?? savedLocation}
+                placeholder="Where should the part be delivered?"
                 onPress={() => setPicker('pickup')}
                 error={errors.location}
-                hint="Needed to find dealers near you."
+                hint={
+                  savedLocation && !location
+                    ? `Using saved address · ${savedLocation.label ?? 'Saved'}`
+                    : 'The dealer quotes delivery to this address.'
+                }
               />
-            )
-          ) : (
-            <LocationField
-              label="Delivery address"
-              value={location ?? savedLocation}
-              placeholder="Where should the part be delivered?"
-              onPress={() => setPicker('pickup')}
-              error={errors.location}
-              hint={
-                savedLocation && !location
-                  ? `Using saved address · ${savedLocation.label ?? 'Saved'}`
-                  : 'The dealer quotes delivery to this address.'
-              }
-            />
-          )}
+            )}
+          </View>
         </>
       ) : (
-        <LocationField
-          label={config.locationLabel}
-          value={
-            config.requiresExplicitLocation
-              ? location
-              : location ?? savedLocation
-          }
-          placeholder={
-            config.requiresExplicitLocation
-              ? `Set ${config.locationLabel.toLowerCase()}`
-              : 'Choose a location'
-          }
-          onPress={() => setPicker('pickup')}
-          error={errors.location}
-          hint={
-            !location && savedLocation && !config.requiresExplicitLocation
-              ? `Using saved address · ${savedLocation.label ?? 'Saved'}`
-              : config.locationHelp
-          }
-        />
+        <View style={styles.places}>
+          <LocationField
+            rounded
+            label={config.locationLabel}
+            value={
+              config.requiresExplicitLocation
+                ? location
+                : location ?? savedLocation
+            }
+            placeholder={
+              config.requiresExplicitLocation
+                ? `Set ${config.locationLabel.toLowerCase()}`
+                : 'Choose a location'
+            }
+            onPress={() => setPicker('pickup')}
+            error={errors.location}
+            hint={
+              !location && savedLocation && !config.requiresExplicitLocation
+                ? `Using saved address · ${savedLocation.label ?? 'Saved'}`
+                : config.locationHelp
+            }
+          />
+        </View>
       )}
     </>
   );
