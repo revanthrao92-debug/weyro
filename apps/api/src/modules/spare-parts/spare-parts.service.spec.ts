@@ -565,7 +565,7 @@ describe('SparePartsService order flow', () => {
 
       expect(result).toEqual({ orderId: 'order-1', status: 'CANCELLED' });
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
-        where: { id: 'order-1', status: 'PENDING' },
+        where: { id: 'order-1', status: { in: ['PENDING', 'FAILED'] } },
         data: { status: 'CANCELLED' },
       });
     });

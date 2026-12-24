@@ -248,7 +248,8 @@ export const QuotationFieldsSchema = z
     labourCost: z.number().min(0).default(0),
     shippingCost: z.number().min(0).optional(),
     partCondition: z.enum(['OEM', 'AFTERMARKET', 'USED']).optional(),
-    warrantyDays: z.number().int().min(0).default(30),
+    // Left out = none given. Never a default promise the business didn't make.
+    warrantyDays: z.number().int().min(0).default(0),
     // Old app versions send free text; new ones send startsAt + durationHours and the server writes the text.
     etaDescription: z.string().min(2).optional(),
     startsAt: z.string().datetime({ offset: true }).optional(),

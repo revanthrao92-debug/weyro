@@ -37,7 +37,7 @@ import { formatDate, titleize, formatRupees, refOf, partOrderStatusTone, formatP
 import { Check } from 'lucide-react-native';
 import { confirmAction, notice } from '@/lib/confirm';
 import { usePay } from '@/hooks/usePayment';
-import { canCancelPartOrder } from '@/utils/partOrders';
+import { canCancelPartOrder, isUnpaid, unpaidOrderText } from '@/utils/partOrders';
 
 const STEP_NAMES: Record<FulfillmentStatus, string> = {
   PENDING: 'Paid, to pack',
@@ -432,7 +432,7 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
           <Text style={styles.meta}>
             {order.paidAt ? `Paid ${formatDate(order.paidAt)}` : 'Payment not completed'}
           </Text>
-          {order.status === 'PENDING' ? <UnpaidOrderActions order={order} /> : null}
+          {isUnpaid(order.status) ? <UnpaidOrderActions order={order} /> : null}
         </Card>
 
         {order.status === 'PAID' ? (
@@ -473,10 +473,9 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
           </Card>
         ) : (
           <Card style={styles.card}>
-            <Text style={styles.sectionTitle}>Awaiting payment</Text>
+            <Text style={styles.sectionTitle}>{unpaidOrderText(order.status).title}</Text>
             <Text style={styles.meta}>
-              This order is recorded but not paid yet. The dealer can ship it once
-              payment is confirmed.
+              {unpaidOrderText(order.status).body}
             </Text>
           </Card>
         )}
