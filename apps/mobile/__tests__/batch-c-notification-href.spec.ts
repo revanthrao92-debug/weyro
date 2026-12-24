@@ -10,6 +10,13 @@ describe('notificationHref route allow-list (audit #44)', () => {
     expect(notificationHref({ route: `/booking/${UUID}` }, 'CUSTOMER')).toBe(`/booking/${UUID}`);
   });
 
+  it('opens the documents screen from an approval alert, and nothing longer', () => {
+    const data = { type: 'PROVIDER_APPROVED', audience: 'provider', route: '/verification' };
+    expect(notificationHref(data, 'PROVIDER')).toBe('/verification');
+    expect(notificationHref({ route: '/verification?new=1' }, 'PROVIDER')).toBeNull();
+    expect(notificationHref({ route: '/verification/x' }, 'PROVIDER')).toBeNull();
+  });
+
   it('rejects arbitrary or crafted routes', () => {
     expect(notificationHref({ route: '/admin/users' }, 'CUSTOMER')).toBeNull();
     expect(notificationHref({ route: '/bookings?redirect=evil' }, 'CUSTOMER')).toBeNull();

@@ -43,6 +43,26 @@ export function documentsVersion(documents: unknown): string {
     : [];
   return crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex').slice(0, 16);
 }
+/** What the business is told about a decision. The admin's note is private and never part of it. */
+function decisionAlert(from: string, to: string) {
+  if (to === 'VERIFIED') {
+    const text =
+      from === 'SUSPENDED'
+        ? { title: 'Your account is active again', body: 'You can take work on Weyro again.' }
+        : { title: 'Your business is approved', body: 'You can now take work on Weyro.' };
+    return { type: 'provider.approved', dataType: 'PROVIDER_APPROVED', ...text };
+  }
+  if (to === 'REJECTED') {
+    return {
+      type: 'provider.rejected',
+      dataType: 'PROVIDER_REJECTED',
+      title: 'Your documents were not approved',
+      body: 'Open Weyro to send new documents on WhatsApp.',
+    };
+  }
+  return null; // suspending says nothing to the business itself
+}
+
 @Injectable()
 export class AdminService {
   private readonly logger = new Logger(AdminService.name);
@@ -322,6 +342,20 @@ export class AdminService {
           },
         },
       });
+      const alert = row.verificationStatus === provider.verificationStatus ? null : decisionAlert(provider.verificationStatus, row.verificationStatus);
+      if (alert) {
+        await tx.outboxEvent.create({
+          data: {
+            type: alert.type,
+            payload: {
+              userId: provider.userId,
+              title: alert.title,
+              body: alert.body,
+              data: { type: alert.dataType, audience: 'provider', route: '/verification' },
+            },
+          },
+        });
+      }
       return row;
     });
 

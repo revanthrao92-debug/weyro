@@ -379,6 +379,10 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   Only the admin and the business itself see it: never return it to customers (`toPublicProvider` is an
   allow-list) and never log it. Quote replies to a business use the same list; the raw row, with the
   admin's private note, used to go back to it.
+- **Providers hear the decision** (user, 2026-12-24): approving, re-activating or not approving writes one
+  alert in the same transaction as the decision (`decisionAlert`, admin.service), only when the status
+  really changes, and opens `/verification`, which always loads the latest status. The admin's note is
+  never in it. Suspending tells the business nothing (its customers are still told).
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject

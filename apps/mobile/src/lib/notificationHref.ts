@@ -6,7 +6,7 @@ import { FEATURES } from '@/config/features';
  */
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const ALLOWED_ROUTE = new RegExp(
-  `^/(?:bookings|my-quotes|sos|booking/${UUID}|order/${UUID}|requests/${UUID}|driver-booking/${UUID}|driver-go/bookings/${UUID})$`,
+  `^/(?:bookings|my-quotes|sos|verification|booking/${UUID}|order/${UUID}|requests/${UUID}|driver-booking/${UUID}|driver-go/bookings/${UUID})$`,
 );
 const UUID_RE = new RegExp(`^${UUID}$`);
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID_RE.test(value);

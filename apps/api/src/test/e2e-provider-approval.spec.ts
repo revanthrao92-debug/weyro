@@ -1,6 +1,6 @@
 /**
  * Provider approval (2026-12-24): the owner's name is saved for the admin's ID check and never reaches
- * a customer. Real app + database. Run via `npm run test:e2e -w @weyro/api`.
+ * a customer; the business is told what the admin decided. Real app + database. Run via `npm run test:e2e -w @weyro/api`.
  */
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -9,6 +9,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from '../modules/auth/auth.service';
 import { seedRegisterOtp } from './otp-helper';
 
 type Session = { token: string; userId: string; profileId: string };
@@ -71,6 +72,9 @@ describe('Provider approval (Postgres)', () => {
     await prisma.driverBooking.deleteMany({ where: owned }).catch(() => undefined);
     await prisma.sparePartOrder.deleteMany({ where: owned }).catch(() => undefined);
     await prisma.booking.deleteMany({ where: owned }).catch(() => undefined);
+    for (const userId of users) {
+      await prisma.outboxEvent.deleteMany({ where: { payload: { path: ['userId'], equals: userId } } }).catch(() => undefined);
+    }
     await prisma.user.deleteMany({ where: { id: { in: users } } }).catch(() => undefined);
     await app.close();
   });
@@ -173,6 +177,56 @@ describe('Provider approval (Postgres)', () => {
       const garage = await signUp('PROVIDER');
       expect((await http().delete(`${API}/auth/me`).set(as(garage))).status).toBe(200);
       expect(await savedName(garage)).toBeNull();
+    });
+  });
+
+  describe('the alert when the admin decides', () => {
+    /** Straight to the service: the route allows only a few sign-ups a minute from one address. */
+    const garageWith = async (verificationStatus: string): Promise<Session> => {
+      const phone = newPhone();
+      const { user, accessToken } = (await app.get(AuthService).register({
+        email: `e2e-approval-${suffix}-${seq}@example.com`, phone, otpCode: await seedRegisterOtp(prisma, phone),
+        password: 'Approve12345!', role: 'PROVIDER', firstName: 'Ownerfirst', lastName: 'Ownerlast',
+        providerType: 'GARAGE', businessName: `Approval Garage ${seq}`, address: 'Madhapur', latitude: 17.44, longitude: 78.39,
+      } as never)) as { accessToken: string; user: any };
+      users.push(user.id);
+      const profileId = user.providerProfile.id;
+      await prisma.providerProfile.update({ where: { id: profileId }, data: { verificationStatus: verificationStatus as never } });
+      return { token: accessToken, userId: user.id, profileId };
+    };
+    const decide = async (garage: Session, status: string) => {
+      const detail = await http().get(`${API}/admin/providers/${garage.profileId}`).set(admin);
+      return http().patch(`${API}/admin/providers/${garage.profileId}/verify`).set(admin)
+        .send({ status, auditorNotes: NOTE, documentsVersion: detail.body.documentsVersion });
+    };
+    const alerts = async (garage: Session) =>
+      (await prisma.outboxEvent.findMany({
+        where: { payload: { path: ['userId'], equals: garage.userId } }, orderBy: { createdAt: 'asc' },
+      })).map(({ type, payload }) => ({ type, ...(payload as { title: string; body: string; data: object }) }));
+    const approved = { type: 'PROVIDER_APPROVED', audience: 'provider', route: '/verification' };
+    const rejected = { type: 'PROVIDER_REJECTED', audience: 'provider', route: '/verification' };
+
+    it.each([
+      ['PENDING', 'VERIFIED', 'provider.approved', 'Your business is approved', 'You can now take work on Weyro.', approved],
+      ['REJECTED', 'VERIFIED', 'provider.approved', 'Your business is approved', 'You can now take work on Weyro.', approved],
+      ['SUSPENDED', 'VERIFIED', 'provider.approved', 'Your account is active again', 'You can take work on Weyro again.', approved],
+      ['PENDING', 'REJECTED', 'provider.rejected', 'Your documents were not approved', 'Open Weyro to send new documents on WhatsApp.', rejected],
+      ['VERIFIED', 'REJECTED', 'provider.rejected', 'Your documents were not approved', 'Open Weyro to send new documents on WhatsApp.', rejected],
+    ])('%s to %s: one alert, without the admin note', async (from, to, type, title, body, data) => {
+      const garage = await garageWith(from);
+      expect((await decide(garage, to)).status).toBe(200); // with nothing uploaded in the app
+      const sent = await alerts(garage);
+      expect(sent).toEqual([{ type, userId: garage.userId, title, body, data }]);
+      expect(JSON.stringify(sent)).not.toContain(NOTE);
+      // Deciding the same thing again tells nobody anything new.
+      expect((await decide(garage, to)).status).toBe(200);
+      expect(await alerts(garage)).toHaveLength(1);
+    });
+
+    it('suspending sends the business nothing', async () => {
+      const garage = await garageWith('VERIFIED');
+      expect((await decide(garage, 'SUSPENDED')).status).toBe(200);
+      expect(await alerts(garage)).toEqual([]);
     });
   });
 });
