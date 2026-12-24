@@ -14,6 +14,7 @@ import {
 } from '@/components/ui';
 import { TopBar } from '@/components/home/customer/TopBar';
 import { EarningsChart } from '@/components/dealer/EarningsChart';
+import { SendDocumentsLink } from '@/components/provider/SendDocumentsLink';
 import { useAuth } from '@/hooks/useAuth';
 import { useChatUnreadCount, useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
@@ -179,6 +180,7 @@ export function MechanicDashboard() {
                   Your account is {data.provider.verificationStatus.toLowerCase()}. You cannot accept jobs until approval.
                 </Text>
               ) : null}
+              <SendDocumentsLink status={data.provider.verificationStatus} />
               {toggleError ? <Text style={styles.error}>{toggleError}</Text> : null}
               {equipment ? <Text style={styles.cardDetail}>{equipment}</Text> : null}
             </View>

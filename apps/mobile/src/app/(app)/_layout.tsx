@@ -1,6 +1,6 @@
-import { ReactElement } from 'react';
+import { ReactElement, useEffect } from 'react';
 import { StyleSheet, View, type ColorValue } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import {
   Activity,
   Bell,
@@ -24,6 +24,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
 import { useChatUnreadCount } from '@/hooks/useNotifications';
+import { takeDocumentsPrompt } from '@/lib/documents-prompt';
 import { FEATURES } from '@/config/features';
 import { palette, fontFamilyMedium } from '@/theme';
 
@@ -64,6 +65,13 @@ function MessagesIcon({ focused, color, size }: { focused: boolean; color: Color
  */
 export default function AppLayout() {
   const { role, providerProfile } = useAuth();
+  const router = useRouter();
+
+  // A provider who just signed up sees the documents screen once, on top of the dashboard.
+  useEffect(() => {
+    if (takeDocumentsPrompt()) router.push('/verification?new=1');
+  }, [router]);
+
   const isDriver = providerProfile?.providerType === 'DRIVER';
   const isDealer = providerProfile?.providerType === 'PARTS_DEALER';
   const isMechanic = ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER', 'DETAILING_STUDIO'].includes(

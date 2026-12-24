@@ -153,7 +153,7 @@ export function ProviderProfileScreen() {
         {profile.verificationStatus !== 'VERIFIED' ? (
           <Text style={styles.notice}>
             {profile.verificationStatus === 'PENDING'
-              ? 'Weyro is checking your documents. You can sell once you are approved.'
+              ? 'Send your documents on WhatsApp to get approved. You can sell once you are approved.'
               : 'Your account is not active for selling. Contact support for help.'}
           </Text>
         ) : null}

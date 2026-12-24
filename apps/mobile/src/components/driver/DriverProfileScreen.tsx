@@ -124,7 +124,7 @@ export function DriverProfileScreen() {
         {me.verificationStatus !== 'VERIFIED' ? (
           <Text style={styles.notice}>
             {me.verificationStatus === 'PENDING'
-              ? 'Weyro is checking your documents. You can go online once you are approved.'
+              ? 'Send your documents on WhatsApp to get approved. You can go online once you are approved.'
               : 'Your account is not active for trips. Contact support for help.'}
           </Text>
         ) : null}

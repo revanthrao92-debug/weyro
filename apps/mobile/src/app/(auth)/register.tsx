@@ -18,6 +18,7 @@ import {
 } from '@/components/AuthForm';
 import { palette, spacing, displayFamily } from '@/theme';
 import { notice } from '@/lib/confirm';
+import { setDocumentsPrompt } from '@/lib/documents-prompt';
 import { FEATURES } from '@/config/features';
 import * as WebBrowser from 'expo-web-browser';
 import { LEGAL_URLS } from '@/config/contact';
@@ -231,6 +232,8 @@ export default function RegisterScreen() {
     }
     setLoading(true);
     try {
+      // Set before the call: the app opens as soon as sign-up succeeds.
+      setDocumentsPrompt(isProvider);
       await register({
         email,
         phone,
@@ -254,6 +257,7 @@ export default function RegisterScreen() {
       });
       router.replace('/(app)');
     } catch (error: any) {
+      setDocumentsPrompt(false);
       notice('Registration failed', error.message || 'Unable to register');
     } finally {
       setLoading(false);

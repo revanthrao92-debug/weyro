@@ -257,7 +257,9 @@ function ProviderRow({
                   </PressableScale>
                 ))
               ) : (
-                <Text style={styles.meta}>No documents uploaded.</Text>
+                <Text style={styles.meta}>
+                  No documents in the app. Check WhatsApp, then add a note before you approve.
+                </Text>
               )}
 
               <GaragePrices providerId={item.id} providerType={item.providerType as ProviderType} />

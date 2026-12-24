@@ -4,6 +4,9 @@
  */
 export const SUPPORT_EMAIL = 'weyrocare@gmail.com';
 
+/** Weyro's business WhatsApp: country code and number, digits only (wa.me format). */
+export const SUPPORT_WHATSAPP = '919069698484';
+
 /** Public policy pages on the website (App Store / Play Store need them linked in the app). */
 export const LEGAL_URLS = {
   privacy: 'https://weyro.in/privacy/',
