@@ -97,6 +97,6 @@ export function useChatUnreadCount() {
       const res = await apiClient<{ unreadCount: number }>('/chat/unread-count');
       return res;
     },
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   });
 }

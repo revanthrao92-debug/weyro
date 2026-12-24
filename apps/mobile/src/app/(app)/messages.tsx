@@ -20,6 +20,7 @@ import {
   displayFamily,
 } from '@/theme';
 import { type ChatThread } from '@/hooks/useChatThreads';
+import { chatName } from '@/lib/chatName';
 import { usePagedList } from '@/hooks/usePagedList';
 import { useAuth } from '@/hooks/useAuth';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
@@ -31,7 +32,7 @@ const timeLabel = (iso?: string) =>
 
 export default function MessagesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const [query, setQuery] = useState('');
   // Every conversation, page by page (the API sends 20 at a time); refreshed every 30 s like before.
   const {
@@ -46,7 +47,7 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
 
   const threads = allThreads.filter((t) => {
     if (!query.trim()) return true;
-    const who = t.customer?.firstName ?? '';
+    const who = chatName(t, user?.customerProfile?.id);
     return (
       who.toLowerCase().includes(query.toLowerCase()) ||
       (t.lastMessage ?? '').toLowerCase().includes(query.toLowerCase())
@@ -140,10 +141,7 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
           )
         }
         renderItem={({ item, index }) => {
-          const name =
-            role === 'PROVIDER'
-              ? item.customer?.firstName ?? 'Customer'
-              : item.provider?.businessName ?? 'Conversation';
+          const name = chatName(item, user?.customerProfile?.id);
           return (
           <PressableScale
             onPress={() => router.push(`/messages/${item.id}`)}

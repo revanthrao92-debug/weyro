@@ -38,6 +38,7 @@ import {
 } from '@/hooks/useChatThreads';
 import { confirmAction, notice } from '@/lib/confirm';
 import { useBlockFromThread } from '@/hooks/useSafety';
+import { chatName } from '@/lib/chatName';
 
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -45,7 +46,7 @@ const time = (iso: string) =>
 export default function MessagesThreadScreen() {
   const { threadId } = useLocalSearchParams<{ threadId: string }>();
   const insets = useSafeAreaInsets();
-  const { role } = useAuth();
+  const { user } = useAuth();
   const id = threadId ?? '';
 
   const { data: threadsData } = useChatThreads();
@@ -57,27 +58,25 @@ export default function MessagesThreadScreen() {
   const block = useBlockFromThread();
   const [text, setText] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
-  const markedCount = useRef(0);
+  const markedUpTo = useRef<string | undefined>(undefined);
 
   const thread = (threadsData?.items ?? []).find((t) => t.id === id);
-  const title =
-    role === 'PROVIDER'
-      ? thread?.customer?.firstName ?? 'Customer'
-      : thread?.provider?.businessName ?? 'Conversation';
+  const title = chatName(thread, user?.customerProfile?.id);
   const context = thread?.request?.title ?? 'Conversation';
 
   const messages = data?.items ?? [];
 
-  // Re-mark whenever polling brings in new messages from the other party.
+  // Re-mark whenever polling brings in something new. By newest message, not by count: the server sends
+  // the last 30, so in a longer chat the count never changes.
+  const newestId = messages.at(-1)?.id;
   useEffect(() => {
-    if (!id || messages.length <= markedCount.current) return;
-    markedCount.current = messages.length;
-    const myRole = role === 'PROVIDER' ? 'PROVIDER' : 'CUSTOMER';
-    if (messages.some((m) => !m.readAt && m.senderRole !== myRole)) {
+    if (!id || !newestId || newestId === markedUpTo.current) return;
+    markedUpTo.current = newestId;
+    if (messages.some((m) => !m.readAt && m.senderId !== user?.id)) {
       markRead.mutate();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, messages.length]);
+  }, [id, newestId]);
 
   // Store rule (Apple 1.2): report and block are one tap away in every conversation.
   const openMenu = () => {
@@ -169,9 +168,7 @@ export default function MessagesThreadScreen() {
               />
             }
             renderItem={({ item }) => {
-              const mine =
-                (role === 'PROVIDER' && item.senderRole === 'PROVIDER') ||
-                (role !== 'PROVIDER' && item.senderRole === 'CUSTOMER');
+              const mine = item.senderId === user?.id;
               return (
                 <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
                   <Pressable

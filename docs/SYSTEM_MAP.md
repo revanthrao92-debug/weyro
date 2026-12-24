@@ -175,8 +175,10 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   per customer + business + request, even for quick double taps (per-pair advisory lock; the unique
   index alone lets NULL requestIds repeat). REST plus the
   `/chat` socket; rooms `thread_<id>`; participants only. Unread chats show as a dot on the Messages tab
-  and as "2 unread" on the garage and dealer dashboards (`GET /chat/unread-count`, polled every 30 s;
+  and as "2 unread" on the garage and dealer dashboards (`GET /chat/unread-count`, polled every 60 s;
   the count and the list share `visibleThreads`, so blocked people's messages aren't counted). Contact details are never shown in chat.
+  The app decides whose message is whose, and the chat's name, by user and customer id (`chatName`), never
+  by role: a "Both" account is the customer in some chats and the business in others.
 - **Notifications:** business code writes outbox rows in the same transaction as the change; the
   outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) delivers each
   claimed batch of 100 at once (`deliverOutboxBatch`): one query each for active recipients, in-app rows
