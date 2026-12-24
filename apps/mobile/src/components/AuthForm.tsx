@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -9,12 +12,72 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BackButton } from '@/components/ui/BackButton';
 import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } from '@/theme';
 
 /**
  * Controls for the white sign-in screens (user, 24 Dec 2026). Rounded on purpose, for these screens
  * only: the rest of the app keeps the square shared controls in components/ui.
  */
+
+/** White page that scrolls with the keyboard open. `back` shows the back arrow with "Weyro" centred. */
+export function AuthScreen({ back = false, children }: { back?: boolean; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.page}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingTop: insets.top + (back ? spacing.sm : spacing.xl),
+            paddingBottom: insets.bottom + spacing.lg,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {back ? (
+          <View style={styles.topRow}>
+            <BackButton />
+            <Text style={styles.wordmarkSmall} maxFontSizeMultiplier={1.6}>Weyro</Text>
+            <View style={styles.topRowSpacer} />
+          </View>
+        ) : (
+          <Text style={styles.wordmark} maxFontSizeMultiplier={1.6}>Weyro</Text>
+        )}
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+export function AuthTitle({ title, line }: { title: string; line: string }) {
+  return (
+    <>
+      {/* Larger text would break long words in the middle. */}
+      <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title}</Text>
+      <Text style={styles.line}>{line}</Text>
+    </>
+  );
+}
+
+/** Main action and what comes under it: at the bottom of the page on tall phones. */
+export function AuthBottom({ children }: { children: ReactNode }) {
+  return <View style={styles.bottom}>{children}</View>;
+}
+
+/** Centred "question? Link" row. */
+export function AuthFooter({ text, link, onPress }: { text: string; link: string; onPress: () => void }) {
+  return (
+    <View style={styles.footer}>
+      <Text style={styles.footerText}>{text}</Text>
+      <Pressable accessibilityRole="link" accessibilityLabel={link} onPress={onPress} style={styles.linkTarget}>
+        <Text style={authText.link}>{link}</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 export function AuthTabs<K extends string>({
   tabs,
@@ -83,12 +146,12 @@ export function AuthField({
 }: Omit<TextInputProps, 'style'> & {
   label: string;
   /** Text button inside the box, such as Show or Send code. */
-  action?: { label: string; accessibilityLabel: string; onPress: () => void };
+  action?: { label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean };
 }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
-      <Text style={styles.label} maxFontSizeMultiplier={2}>{label}</Text>
+      <Text style={[authText.label, styles.label]} maxFontSizeMultiplier={2}>{label}</Text>
       <View style={[styles.box, focused && styles.boxFocused]}>
         <TextInput
           accessibilityLabel={label}
@@ -102,16 +165,18 @@ export function AuthField({
             setFocused(false);
             onBlur?.(event);
           }}
-          style={styles.input}
+          style={[styles.input, action && styles.inputWithAction, input.multiline && styles.inputMultiline]}
         />
         {action ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={action.accessibilityLabel}
+            accessibilityLabel={action.accessibilityLabel ?? action.label}
+            accessibilityState={{ disabled: !!action.disabled }}
             onPress={action.onPress}
-            style={styles.action}
+            disabled={action.disabled}
+            style={[styles.action, action.disabled && styles.disabled]}
           >
-            <Text style={styles.link} maxFontSizeMultiplier={2}>{action.label}</Text>
+            <Text style={authText.link} maxFontSizeMultiplier={2}>{action.label}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -125,12 +190,15 @@ export function AuthButton({
   onPress,
   disabled = false,
   busy = false,
+  outlined = false,
 }: {
   title: string;
   accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   busy?: boolean;
+  /** Second choice: border only, 50 high. */
+  outlined?: boolean;
 }) {
   return (
     <Pressable
@@ -141,28 +209,56 @@ export function AuthButton({
       disabled={disabled}
       // Not a style function: NativeWind drops those on phones and the button would lose its look.
       className="active:opacity-80"
-      style={[styles.button, disabled && styles.buttonDisabled]}
+      style={[styles.button, outlined && styles.buttonOutlined, disabled && styles.disabled]}
     >
-      <Text style={styles.buttonText} maxFontSizeMultiplier={2}>{title}</Text>
+      <Text style={[styles.buttonText, outlined && styles.buttonTextOutlined]} maxFontSizeMultiplier={2}>
+        {title}
+      </Text>
     </Pressable>
   );
 }
 
 /** Text shared by the sign-in screens. */
 export const authText = StyleSheet.create({
-  // No fontWeight: the family already is Sora 600, and Android would swap the font for another weight.
+  link: { fontFamily: fontFamilyMedium, fontSize: 15, lineHeight: 20, fontWeight: '600', color: palette.accent },
+  label: { fontFamily: fontFamilyMedium, fontSize: 15, lineHeight: 20, fontWeight: '600', color: palette.textPrimary },
+  help: { fontFamily, fontSize: 14, lineHeight: 20, color: palette.textMuted },
+});
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: palette.surface },
+  scroll: { flexGrow: 1, paddingHorizontal: 28 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  topRowSpacer: { width: 44 },
+  // No fontWeight on Sora text: the family already is Sora 600, and Android would swap the font.
+  wordmark: {
+    fontFamily: displayFamily,
+    fontSize: 28,
+    lineHeight: 36,
+    color: palette.primaryButton,
+    marginBottom: spacing.lg,
+  },
+  wordmarkSmall: { fontFamily: displayFamily, fontSize: 22, lineHeight: 28, color: palette.primaryButton },
   title: {
     fontFamily: displayFamily,
     fontSize: 34,
     lineHeight: 42,
     letterSpacing: -0.8,
     color: palette.textPrimary,
+    marginTop: spacing.xl,
   },
   line: { fontFamily, fontSize: 17, lineHeight: 25, color: palette.textSecondary, marginTop: spacing.sm },
-  link: { fontFamily: fontFamilyMedium, fontSize: 15, lineHeight: 20, fontWeight: '600', color: palette.accent },
-});
-
-const styles = StyleSheet.create({
+  bottom: { marginTop: 'auto', paddingTop: spacing.xl },
+  footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  footerText: { fontFamily, fontSize: 15, lineHeight: 20, color: palette.textSecondary },
+  linkTarget: { minHeight: 44, justifyContent: 'center' },
   tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: palette.border },
   tab: {
     flex: 1,
@@ -195,14 +291,7 @@ const styles = StyleSheet.create({
     color: palette.textPrimary,
   },
   field: { marginTop: spacing.lg },
-  label: {
-    fontFamily: fontFamilyMedium,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-    color: palette.textPrimary,
-    marginBottom: spacing.sm,
-  },
+  label: { marginBottom: spacing.sm },
   box: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -222,8 +311,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: 0,
   },
+  inputWithAction: { paddingRight: 0 }, // the button brings its own space
+  inputMultiline: { minHeight: 84, paddingVertical: 14, textAlignVertical: 'top' },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.lg },
-  link: authText.link,
   button: {
     minHeight: 54,
     alignItems: 'center',
@@ -232,7 +322,13 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: palette.primaryButton,
   },
-  buttonDisabled: { opacity: 0.45 },
+  buttonOutlined: {
+    minHeight: 50,
+    backgroundColor: palette.transparent,
+    borderWidth: 1.5,
+    borderColor: palette.borderStrong,
+  },
+  disabled: { opacity: 0.45 },
   buttonText: {
     fontFamily: fontFamilyMedium,
     fontSize: 17,
@@ -241,4 +337,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: palette.onPrimaryButton,
   },
+  buttonTextOutlined: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: palette.textPrimary },
 });

@@ -365,6 +365,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   Customer / Provider tabs, and Provider shows pills Mechanic / Garage, Dealer, Other. "Provider" only
   groups those three on screen and is never a role; admins choose Provider, then Other. Rounded tabs,
   pills, fields and button live in `components/AuthForm.tsx`, for these screens only.
+  Create account offers **Customer or Provider only** (24 Dec): "Both" is no longer offered, but the
+  BOTH role stays everywhere else and existing Both accounts keep working.
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
