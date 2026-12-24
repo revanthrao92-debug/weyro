@@ -190,6 +190,7 @@ const styles = StyleSheet.create({
   },
   hint: {
     flexDirection: 'row',
+    flexShrink: 1,
     alignItems: 'center',
     gap: spacing.xs,
   },
