@@ -71,7 +71,6 @@ export type ServiceConfig = {
   detail: string;
   title: string;
   subtitle: string;
-  detailsTitle: string;
   fields: FieldConfig[];
   photos?: PhotoConfig;
   locationMode: 'optional' | 'required' | 'trip' | 'spare';
@@ -133,7 +132,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Bodywork, dents, paint',
     title: 'Report damage',
     subtitle: 'Tell us what happened. Verified garages nearby send quotes.',
-    detailsTitle: 'Damage',
     fields: [
       {
         key: 'damageType',
@@ -207,7 +205,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Oil, filters, scheduled service',
     title: 'Book maintenance',
     subtitle: 'Tell us what the vehicle needs. Garages send service quotes.',
-    detailsTitle: 'Service',
     fields: [
       {
         key: 'serviceType',
@@ -288,7 +285,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Genuine and aftermarket',
     title: 'Request a part',
     subtitle: 'Describe the part. Dealers reply with price and availability.',
-    detailsTitle: 'Part',
     fields: [
       {
         key: 'partName',
@@ -378,7 +374,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Flatbed, wheel-lift',
     title: 'Request a tow',
     subtitle: 'Set the pickup and destination so towers can quote the trip.',
-    detailsTitle: 'Vehicle & equipment',
     fields: [
       {
         key: 'vehicleCondition',
@@ -452,7 +447,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Battery, tyre, fuel',
     title: 'Roadside assistance',
     subtitle: 'Confirm where you are so the nearest help can reach you.',
-    detailsTitle: 'Assistance',
     fields: [
       {
         key: 'assistanceType',
@@ -504,7 +498,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Pre-purchase, 200-point',
     title: 'Book an inspection',
     subtitle: 'Choose where and when the vehicle will be inspected.',
-    detailsTitle: 'Inspection',
     fields: [
       {
         key: 'inspectionType',
@@ -579,7 +572,6 @@ const SERVICE_LIST: ServiceConfig[] = [
     detail: 'Wash, polish, ceramic, PPF',
     title: 'Detail Studio',
     subtitle: 'Pick what your car needs. Detailing studios and garages send quotes.',
-    detailsTitle: 'Detailing',
     fields: [
       {
         key: 'detailingServices',

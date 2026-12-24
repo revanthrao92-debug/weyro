@@ -79,38 +79,17 @@ export const styles = StyleSheet.create({
   serviceText: { flex: 1 },
   serviceLabel: { ...typography.bodyMedium, color: palette.textPrimary },
   serviceDetail: { ...typography.caption, color: palette.textMuted, marginTop: 1 },
-  field: { gap: spacing.xs, marginBottom: spacing.lg },
-  inputContainer: { marginBottom: 0 },
-  fieldLabel: {
-    ...typography.label,
-    color: palette.textSecondary,
-    marginBottom: 2,
-  },
   required: { color: palette.accent },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
   help: {
     ...typography.caption,
     color: palette.textMuted,
     marginTop: 2,
   },
   error: { ...typography.caption, color: palette.danger },
-  quickDates: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-  },
   dateSummary: {
     ...typography.caption,
     color: palette.accent,
-    marginBottom: spacing.xs,
   },
-  textarea: { minHeight: 104, textAlignVertical: 'top' },
   savedPlace: {
     flexDirection: 'row',
     gap: spacing.md,

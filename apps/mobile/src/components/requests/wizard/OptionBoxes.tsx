@@ -2,19 +2,26 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { fontFamilyMedium, palette, spacing } from '@/theme';
 import type { FieldOption } from '../serviceRequestConfig';
 
-/** Answers as rounded boxes in rows. The chosen one is orange. */
+const MAX_SCALE = 1.4;
+
+/** Answers as rounded boxes in rows. What is chosen is orange; `value` is a list when several can be. */
 export function OptionBoxes({ options, value, onChange, perRow }: {
   options: FieldOption[];
-  value: string;
+  value: string | string[];
   onChange: (value: string) => void;
   perRow: 2 | 3;
 }) {
   const { width, fontScale } = useWindowDimensions();
-  // Three don't fit a very small phone or large text: "Emergency" would break in the middle.
-  const columns = width / fontScale < 330 ? 2 : perRow;
+  // Fewer per row when a word would break in the middle. The space beside the words (page sides, gaps, box
+  // sides) doesn't grow with the text: 96 for three boxes, 80 for two. Widest words: "Roadworthy" 86 in
+  // three, "(aftermarket)" 97 in two.
+  const columns =
+    (width - 80) / Math.min(fontScale, MAX_SCALE) < 193 ? 1 : (width - 96) / fontScale < 260 ? 2 : perRow;
   const rows = Array.from({ length: Math.ceil(options.length / columns) }, (_, row) =>
     options.slice(row * columns, (row + 1) * columns),
   );
+  const isChosen = (option: FieldOption) =>
+    Array.isArray(value) ? value.includes(option.value) : option.value === value;
   return (
     <View style={styles.rows}>
       {rows.map((row) => (
@@ -23,13 +30,16 @@ export function OptionBoxes({ options, value, onChange, perRow }: {
             <Pressable
               key={option.value}
               accessibilityRole="button"
-              accessibilityState={{ selected: option.value === value }}
+              accessibilityState={{ selected: isChosen(option) }}
               accessibilityLabel={option.label}
               onPress={() => onChange(option.value)}
               className="active:opacity-80"
-              style={[styles.box, option.value === value && styles.chosen]}
+              style={[styles.box, isChosen(option) && styles.chosen]}
             >
-              <Text style={styles.text} maxFontSizeMultiplier={1.4}>{option.label}</Text>
+              <Text style={styles.text} maxFontSizeMultiplier={MAX_SCALE}>
+                {/* U+2060 around the dash: "Evening (4–7)" stays on one line. */}
+                {option.label.replace(/–/g, '\u2060–\u2060')}
+              </Text>
             </Pressable>
           ))}
           {/* Keeps a short last row the same width as the rows above. */}
