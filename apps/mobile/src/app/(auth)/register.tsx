@@ -118,7 +118,7 @@ export default function RegisterScreen() {
         accuracy: Location.Accuracy.Balanced,
       });
       const { latitude, longitude } = position.coords;
-      let address = form.address;
+      let address = '';
       try {
         const [place] = await Location.reverseGeocodeAsync({
           latitude,
@@ -136,7 +136,7 @@ export default function RegisterScreen() {
             .join(', ');
         }
       } catch {
-        // Keep the typed address; coordinates are still valid.
+        // Keep the typed address (as it is now, not as it was before the wait).
       }
       setForm((current) => ({
         ...current,
@@ -280,7 +280,7 @@ export default function RegisterScreen() {
             { key: 'PROVIDER', label: 'Provider' },
           ]}
           selected={isProvider ? 'PROVIDER' : 'CUSTOMER'}
-          onSelect={(role) => setForm({ ...form, role })}
+          onSelect={(role) => setForm((current) => ({ ...current, role }))}
         />
       </View>
 
@@ -290,7 +290,7 @@ export default function RegisterScreen() {
             label="First name"
             placeholder="First name"
             value={form.firstName}
-            onChangeText={(t) => setForm({ ...form, firstName: t })}
+            onChangeText={(t) => setForm((current) => ({ ...current, firstName: t }))}
           />
         </View>
         <View style={styles.name}>
@@ -298,7 +298,7 @@ export default function RegisterScreen() {
             label="Last name"
             placeholder="Last name"
             value={form.lastName}
-            onChangeText={(t) => setForm({ ...form, lastName: t })}
+            onChangeText={(t) => setForm((current) => ({ ...current, lastName: t }))}
           />
         </View>
       </View>
@@ -310,7 +310,7 @@ export default function RegisterScreen() {
         onChangeText={(t) => {
           // A new number invalidates any code sent to the previous one.
           setOtpSent(false);
-          setForm({ ...form, phone: t, otpCode: '' });
+          setForm((current) => ({ ...current, phone: t, otpCode: '' }));
         }}
         keyboardType="phone-pad"
         autoComplete="tel"
@@ -325,7 +325,7 @@ export default function RegisterScreen() {
           label="Verification code"
           placeholder="6-digit code"
           value={form.otpCode}
-          onChangeText={(t) => setForm({ ...form, otpCode: t.replace(/\D/g, '').slice(0, 6) })}
+          onChangeText={(t) => setForm((current) => ({ ...current, otpCode: t.replace(/\D/g, '').slice(0, 6) }))}
           keyboardType="number-pad"
           autoComplete="sms-otp"
           maxLength={6}
@@ -335,7 +335,7 @@ export default function RegisterScreen() {
         label="Email"
         placeholder="you@gmail.com"
         value={form.email}
-        onChangeText={(t) => setForm({ ...form, email: t })}
+        onChangeText={(t) => setForm((current) => ({ ...current, email: t }))}
         autoCapitalize="none"
         autoComplete="email"
         keyboardType="email-address"
@@ -344,7 +344,7 @@ export default function RegisterScreen() {
         label="Password"
         placeholder="Choose a password"
         value={form.password}
-        onChangeText={(t) => setForm({ ...form, password: t })}
+        onChangeText={(t) => setForm((current) => ({ ...current, password: t }))}
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry={!showPassword}
@@ -366,7 +366,7 @@ export default function RegisterScreen() {
             label="Business name"
             placeholder="e.g. Sharma Motors"
             value={form.businessName}
-            onChangeText={(t) => setForm({ ...form, businessName: t })}
+            onChangeText={(t) => setForm((current) => ({ ...current, businessName: t }))}
           />
 
           <Text style={[authText.label, styles.pillsLabel]}>Provider type</Text>
@@ -376,7 +376,7 @@ export default function RegisterScreen() {
                 key={type.value}
                 label={type.label}
                 selected={form.providerType === type.value}
-                onPress={() => setForm({ ...form, providerType: type.value })}
+                onPress={() => setForm((current) => ({ ...current, providerType: type.value }))}
                 style={styles.pill}
               />
             ))}
@@ -394,12 +394,12 @@ export default function RegisterScreen() {
                       label={type.label}
                       selected={selected}
                       onPress={() =>
-                        setForm({
-                          ...form,
+                        setForm((current) => ({
+                          ...current,
                           towingVehicleTypes: selected
-                            ? form.towingVehicleTypes.filter((value) => value !== type.value)
-                            : [...form.towingVehicleTypes, type.value],
-                        })
+                            ? current.towingVehicleTypes.filter((value) => value !== type.value)
+                            : [...current.towingVehicleTypes, type.value],
+                        }))
                       }
                       style={styles.pill}
                     />
@@ -413,7 +413,7 @@ export default function RegisterScreen() {
             label="Business address"
             placeholder="Street, area, city"
             value={form.address}
-            onChangeText={(t) => setForm({ ...form, address: t })}
+            onChangeText={(t) => setForm((current) => ({ ...current, address: t }))}
             multiline
           />
           <View style={styles.location}>
@@ -439,7 +439,7 @@ export default function RegisterScreen() {
             label="About your business"
             placeholder="Services, specialties, years of experience"
             value={form.description}
-            onChangeText={(t) => setForm({ ...form, description: t })}
+            onChangeText={(t) => setForm((current) => ({ ...current, description: t }))}
             multiline
           />
         </View>

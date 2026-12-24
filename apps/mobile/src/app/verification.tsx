@@ -28,6 +28,7 @@ export default function VerificationDocumentsScreen() {
     return (
       <AuthScreen back={!isNew}>
         <ActivityIndicator style={styles.loading} color={palette.accent} accessibilityLabel="Loading" />
+        {isNew ? <AuthBottom>{later()}</AuthBottom> : null}
       </AuthScreen>
     );
   }

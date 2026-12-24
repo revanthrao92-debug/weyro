@@ -607,6 +607,11 @@ describe('AuthService – OTP security hardening', () => {
         where: { phone, verifiedAt: null },
         data: { verifiedAt: expect.any(Date) },
       });
+      // A code asked for while the account was being made must not open it: cleared after the insert.
+      expect(mockPrisma.oTP.deleteMany).toHaveBeenCalledWith({ where: { phone } });
+      expect(mockPrisma.oTP.deleteMany.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+        mockPrisma.user.create.mock.invocationCallOrder[0],
+      );
     });
   });
 

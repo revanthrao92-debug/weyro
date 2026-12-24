@@ -1,11 +1,10 @@
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { CalendarClock, ChevronRight, MessageCircle, Wallet } from 'lucide-react-native';
+import { CalendarClock, MessageCircle, Wallet } from 'lucide-react-native';
 import {
   ErrorState,
   FadeSlideIn,
-  PressableScale,
   ScreenContainer,
   SectionHead,
   Skeleton,
@@ -14,6 +13,7 @@ import {
 } from '@/components/ui';
 import { TopBar } from '@/components/home/customer/TopBar';
 import { EarningsChart } from '@/components/dealer/EarningsChart';
+import { ActionRow } from '@/components/dashboard/ActionRow';
 import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
@@ -32,19 +32,6 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
-  );
-}
-
-function ActionRow({ icon, label, detail, onPress }: { icon: React.ReactNode; label: string; detail: string; onPress: () => void }) {
-  return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} scaleTo={0.99} style={styles.actionRow}>
-      <View style={styles.actionIcon}>{icon}</View>
-      <View style={styles.actionText}>
-        <Text style={styles.actionLabel}>{label}</Text>
-        <Text style={styles.actionDetail}>{detail}</Text>
-      </View>
-      <ChevronRight size={16} color={palette.textMuted} strokeWidth={1.8} />
-    </PressableScale>
   );
 }
 
@@ -247,18 +234,5 @@ const styles = StyleSheet.create({
   stat: { width: '50%', minHeight: 64, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   statValue: { ...typography.heading, color: palette.textPrimary, fontVariant: ['tabular-nums'] },
   statLabel: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: 60,
-    paddingVertical: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.border,
-  },
-  actionIcon: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  actionText: { flex: 1 },
-  actionLabel: { ...typography.bodyMedium, color: palette.textPrimary },
-  actionDetail: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
   emptyLine: { ...typography.caption, color: palette.textMuted, paddingVertical: spacing.md },
 });

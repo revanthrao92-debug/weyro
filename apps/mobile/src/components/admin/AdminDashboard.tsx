@@ -1,8 +1,9 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Activity, ChevronRight, ClipboardList, Landmark, ShieldCheck } from 'lucide-react-native';
-import { ErrorState, PressableScale, ScreenContainer, SectionHead, Skeleton } from '@/components/ui';
+import { Activity, ClipboardList, Landmark, ShieldCheck } from 'lucide-react-native';
+import { ErrorState, ScreenContainer, SectionHead, Skeleton } from '@/components/ui';
 import { TopBar } from '@/components/home/customer/TopBar';
+import { ActionRow } from '@/components/dashboard/ActionRow';
 import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
@@ -18,19 +19,6 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
-  );
-}
-
-function ActionRow({ icon, label, detail, onPress }: { icon: React.ReactNode; label: string; detail: string; onPress: () => void }) {
-  return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} scaleTo={0.99} style={styles.actionRow}>
-      <View style={styles.actionIcon}>{icon}</View>
-      <View style={styles.actionText}>
-        <Text style={styles.actionLabel}>{label}</Text>
-        <Text style={styles.actionDetail}>{detail}</Text>
-      </View>
-      <ChevronRight size={16} color={palette.textMuted} strokeWidth={1.8} />
-    </PressableScale>
   );
 }
 
@@ -181,19 +169,6 @@ const styles = StyleSheet.create({
   stat: { width: '50%', minHeight: 64, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   statValue: { ...typography.heading, color: palette.textPrimary, fontVariant: ['tabular-nums'] },
   statLabel: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: 60,
-    paddingVertical: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.border,
-  },
-  actionIcon: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  actionText: { flex: 1 },
-  actionLabel: { ...typography.bodyMedium, color: palette.textPrimary },
-  actionDetail: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
   logRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56, paddingVertical: spacing.sm },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
   logText: { flex: 1 },

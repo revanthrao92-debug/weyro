@@ -5,10 +5,12 @@ import {
   Text,
   FlatList,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   useVehicles,
   useCreateVehicle,
@@ -21,7 +23,6 @@ import {
   PickerField,
   Button,
   ScreenContainer,
-  Card,
   EmptyState,
   Skeleton,
   ButtonRow,
@@ -34,7 +35,6 @@ import {
 import {
   palette,
   spacing,
-  radii,
   typography,
 } from '@/theme';
 import { ChevronRight, Pencil, Trash2 } from 'lucide-react-native';
@@ -49,6 +49,7 @@ const FUEL_TYPES = ['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG'];
 
 export default function VehiclesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { data, isLoading, refetch } = useVehicles();
   const createVehicle = useCreateVehicle();
   const updateVehicle = useUpdateVehicle();
@@ -166,97 +167,101 @@ export default function VehiclesScreen() {
           />
         )}
 
-        {showForm && (
+        {/* Full screen, so the list behind it can't be tapped and the form uses the whole height. */}
+        <Modal visible={showForm} animationType="slide" onRequestClose={saving ? undefined : () => setShowForm(false)}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.modalKeyboard}
+            style={styles.container}
           >
-            <View style={styles.modalOverlay} />
             <ScrollView
-              contentContainerStyle={styles.modalScroll}
+              contentContainerStyle={[
+                styles.form,
+                { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xxl },
+              ]}
               keyboardShouldPersistTaps="handled"
             >
-              <Card style={styles.modalCard}>
-                <Text style={styles.modalTitle}>{editing ? 'Edit vehicle' : 'Add vehicle'}</Text>
-                <PickerField
-                  label="Make"
-                  title="Choose the make"
-                  placeholder="e.g. Maruti Suzuki"
-                  value={make}
-                  options={CAR_MAKES}
-                  onChange={(next) => {
-                    // A new brand clears the model, so it can't end up "Hyundai Swift".
-                    if (next !== make) setModel('');
-                    setMake(next);
-                  }}
-                />
-                <PickerField
-                  label="Model"
-                  title={make ? `Choose the ${make} model` : 'Choose the model'}
-                  placeholder="e.g. Swift"
-                  value={model}
-                  options={modelsFor(make)}
-                  onChange={setModel}
-                />
-                <PickerField
-                  label="Year"
-                  title="Choose the year"
-                  placeholder="e.g. 2021"
-                  value={year}
-                  options={YEARS}
-                  onChange={setYear}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                />
-                <Input
-                  label="Registration Number"
-                  placeholder="e.g. KA01AB1234"
-                  value={reg}
-                  onChangeText={setReg}
-                  autoCapitalize="characters"
-                />
-                <Input
-                  label="VIN Number (optional)"
-                  placeholder="VIN"
-                  value={vin}
-                  onChangeText={setVin}
-                />
-                <View style={styles.labelRow}>
-                  <Text style={styles.label}>Fuel Type</Text>
-                </View>
-                <View style={styles.fuelSelector}>
-                  {FUEL_TYPES.map((f) => (
-                    <Chip
-                      key={f}
-                      label={labelize(f)}
-                      selected={fuel === f}
-                      onPress={() => setFuel(f as any)}
-                    />
-                  ))}
-                </View>
-                <Input
-                  label="Color (optional)"
-                  placeholder="Color"
-                  value={color}
-                  onChangeText={setColor}
-                />
-                <ButtonRow vertical>
-                  <Button
-                    title="Cancel"
-                    variant="secondary"
-                    onPress={() => setShowForm(false)}
+              <Text style={styles.formTitle} accessibilityRole="header">
+                {editing ? 'Edit vehicle' : 'Add vehicle'}
+              </Text>
+              <PickerField
+                label="Make"
+                title="Choose the make"
+                placeholder="e.g. Maruti Suzuki"
+                value={make}
+                options={CAR_MAKES}
+                onChange={(next) => {
+                  // A new brand clears the model, so it can't end up "Hyundai Swift".
+                  if (next !== make) setModel('');
+                  setMake(next);
+                }}
+              />
+              <PickerField
+                label="Model"
+                title={make ? `Choose the ${make} model` : 'Choose the model'}
+                placeholder="e.g. Swift"
+                value={model}
+                options={modelsFor(make)}
+                onChange={setModel}
+              />
+              <PickerField
+                label="Year"
+                title="Choose the year"
+                placeholder="e.g. 2021"
+                value={year}
+                options={YEARS}
+                onChange={setYear}
+                keyboardType="number-pad"
+                maxLength={4}
+              />
+              <Input
+                label="Registration Number"
+                placeholder="e.g. KA01AB1234"
+                value={reg}
+                onChangeText={setReg}
+                autoCapitalize="characters"
+              />
+              <Input
+                label="VIN Number (optional)"
+                placeholder="VIN"
+                value={vin}
+                onChangeText={setVin}
+              />
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Fuel Type</Text>
+              </View>
+              <View style={styles.fuelSelector}>
+                {FUEL_TYPES.map((f) => (
+                  <Chip
+                    key={f}
+                    label={labelize(f)}
+                    selected={fuel === f}
+                    onPress={() => setFuel(f as any)}
                   />
-                  <Button
-                    title={editing ? 'Save changes' : 'Add vehicle'}
-                    disabled={saving}
-                    loading={saving}
-                    onPress={handleSaveVehicle}
-                  />
-                </ButtonRow>
-              </Card>
+                ))}
+              </View>
+              <Input
+                label="Color (optional)"
+                placeholder="Color"
+                value={color}
+                onChangeText={setColor}
+              />
+              <ButtonRow vertical>
+                <Button
+                  title="Cancel"
+                  variant="secondary"
+                  disabled={saving}
+                  onPress={() => setShowForm(false)}
+                />
+                <Button
+                  title={editing ? 'Save changes' : 'Add vehicle'}
+                  disabled={saving}
+                  loading={saving}
+                  onPress={handleSaveVehicle}
+                />
+              </ButtonRow>
             </ScrollView>
           </KeyboardAvoidingView>
-        )}
+        </Modal>
       </ScreenContainer>
     </KeyboardAvoidingView>
   );
@@ -366,28 +371,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalKeyboard: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: palette.overlay,
-  },
-  modalOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: palette.overlay,
-  },
-  modalScroll: {
-    padding: spacing.lg,
-    paddingTop: spacing.xxl,
-    paddingBottom: spacing.xxl,
-  },
-  modalCard: {
-    backgroundColor: palette.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    width: '100%',
-    maxWidth: 400,
-  },
-  modalTitle: { ...typography.heading, color: palette.textPrimary },
+  form: { paddingHorizontal: spacing.lg },
+  formTitle: { ...typography.heading, color: palette.textPrimary, marginBottom: spacing.lg },
   labelRow: { marginBottom: spacing.sm },
   label: {
     ...typography.captionMedium,

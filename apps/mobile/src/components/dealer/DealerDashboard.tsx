@@ -24,6 +24,7 @@ import {
 import { TopBar } from '@/components/home/customer/TopBar';
 import { EarningsChart } from './EarningsChart';
 import { SendDocumentsLink } from '@/components/provider/SendDocumentsLink';
+import { ActionRow } from '@/components/dashboard/ActionRow';
 import { useAuth } from '@/hooks/useAuth';
 import { useChatUnreadCount, useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
@@ -47,35 +48,6 @@ function StatBlock({ label, value, onPress }: { label: string; value: string | n
     >
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
-    </PressableScale>
-  );
-}
-
-function ActionRow({
-  icon,
-  label,
-  detail,
-  onPress,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  detail: string;
-  onPress: () => void;
-}) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${detail}`}
-      scaleTo={0.99}
-      style={styles.actionRow}
-    >
-      <View style={styles.actionIcon}>{icon}</View>
-      <View style={styles.actionText}>
-        <Text style={styles.actionLabel}>{label}</Text>
-        <Text style={styles.actionDetail}>{detail}</Text>
-      </View>
-      <ChevronRight size={16} color={palette.textMuted} strokeWidth={1.8} />
     </PressableScale>
   );
 }
@@ -465,19 +437,6 @@ const styles = StyleSheet.create({
   rowMeta: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
   rowRight: { alignItems: 'flex-end' },
   amount: { ...typography.bodyMedium, color: palette.textPrimary, fontVariant: ['tabular-nums'] },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: 60,
-    paddingVertical: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.border,
-  },
-  actionIcon: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  actionText: { flex: 1 },
-  actionLabel: { ...typography.bodyMedium, color: palette.textPrimary },
-  actionDetail: { ...typography.caption, color: palette.textMuted, marginTop: 2 },
   footer: { ...typography.caption, color: palette.textMuted, marginTop: spacing.xl, textAlign: 'center' },
   emptyLine: { ...typography.caption, color: palette.textMuted, paddingVertical: spacing.md },
 });
