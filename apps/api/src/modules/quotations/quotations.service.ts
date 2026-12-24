@@ -193,12 +193,14 @@ export class QuotationsService {
           labourCost: labour,
           shippingCost: shipping,
           totalCost,
-          partCondition: (dto.partCondition as any) || 'OEM',
-          warrantyDays: dto.warrantyDays || 30,
+          // The customer reads these as the business's word, so nothing is filled in for it.
+          // Older app versions send a part type with repair quotes too; only a part has one.
+          partCondition: request.category === 'SPARE_PART' ? (dto.partCondition ?? null) : null,
+          warrantyDays: dto.warrantyDays ?? 0,
           etaDescription: timing?.etaDescription ?? dto.etaDescription ?? '',
           startsAt: timing?.startsAt ?? null,
           durationHours: timing?.durationHours ?? null,
-          deliveryMethod: dto.deliveryMethod || 'DOORSTEP_DELIVERY',
+          deliveryMethod: dto.deliveryMethod ?? null,
           notes: dto.notes ?? null,
           status: 'PENDING' as const,
         };
@@ -691,7 +693,7 @@ export class QuotationsService {
             : {}),
           totalCost,
           ...(dto.partCondition !== undefined
-            ? { partCondition: dto.partCondition }
+            ? { partCondition: quote.request.category === 'SPARE_PART' ? dto.partCondition : null }
             : {}),
           ...(dto.warrantyDays !== undefined
             ? { warrantyDays: dto.warrantyDays }

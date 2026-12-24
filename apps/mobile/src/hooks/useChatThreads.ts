@@ -96,3 +96,11 @@ export function useMarkThreadRead(threadId: string) {
     },
   });
 }
+
+/** The customer's chat with a business about one request: the one opened when they booked. */
+export function useOpenChat() {
+  return useMutation({
+    mutationFn: async (input: { providerId: string; requestId?: string }) =>
+      apiClient<{ id: string }>('/chat/threads', { method: 'POST', body: JSON.stringify(input) }),
+  });
+}

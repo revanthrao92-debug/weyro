@@ -93,3 +93,58 @@ export function quoteMarkersFor(all: MarkerQuote[]): Record<string, string> {
   }
   return out;
 }
+
+export type QuoteMode = 'parts' | 'service' | 'towing' | 'roadside';
+
+/** Which quote form a request needs. By the kind of work: the server already matched the business to it. */
+export function quoteModeFor(category?: string | null): QuoteMode {
+  if (category === 'SPARE_PART') return 'parts';
+  if (category === 'TOWING') return 'towing';
+  return category === 'ROADSIDE' ? 'roadside' : 'service';
+}
+
+/** "30 days warranty" / "No warranty"; null for a tow, which never has one. */
+export function warrantyLabel(days: number, category?: string | null): string | null {
+  if (category === 'TOWING') return null;
+  return days > 0 ? `${days} day${days === 1 ? '' : 's'} warranty` : 'No warranty';
+}
+
+const SERVICE_PLACE: Record<string, string> = {
+  PICKUP: 'You take the car to them',
+  ON_SITE_FITMENT: 'They come to you',
+  DOORSTEP_DELIVERY: 'They pick up the car and bring it back',
+};
+const PART_PLACE: Record<string, string> = {
+  PICKUP: 'You collect the part from them',
+  DOORSTEP_DELIVERY: 'Delivered to your door',
+  PARTS_COURIER: 'Sent to you by courier',
+};
+
+/**
+ * Who travels, in the customer's words. `differs` is set when they asked for a visit or a delivery but
+ * this quote makes them go. Null when unknown, or for towing and roadside (the help always comes to them).
+ */
+export function quotePlace(
+  deliveryMethod: string | null | undefined,
+  category?: string | null,
+  asked?: string | null,
+): { text: string; differs: string | null } | null {
+  const mode = quoteModeFor(category);
+  if (!deliveryMethod || mode === 'towing' || mode === 'roadside') return null;
+  const text = (mode === 'parts' ? PART_PLACE : SERVICE_PLACE)[deliveryMethod];
+  if (!text) return null;
+  if (deliveryMethod !== 'PICKUP') return { text, differs: null };
+  if (mode === 'parts') return { text, differs: asked === 'PARTS_SHIPPING' ? 'You asked for delivery.' : null };
+  return { text, differs: asked === 'ON_SITE' ? 'You asked for a visit at your place.' : null };
+}
+
+/**
+ * Which "who travels" choice the quote form starts on: the saved one when editing (if this form has it),
+ * else what the customer asked for, so a business that leaves it alone doesn't send the wrong answer.
+ */
+export function startingDelivery(mode: QuoteMode, saved?: string | null, asked?: string | null): string {
+  const options = mode === 'parts' ? PART_PLACE : SERVICE_PLACE;
+  if (saved && saved in options) return saved;
+  if (mode === 'parts') return asked === 'WORKSHOP_VISIT' ? 'PICKUP' : 'PARTS_COURIER';
+  return mode === 'roadside' || asked === 'ON_SITE' ? 'ON_SITE_FITMENT' : 'PICKUP';
+}

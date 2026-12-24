@@ -15,6 +15,8 @@ export type Booking = {
   startedAt?: string;
   completedAt?: string;
   completionNotes?: string;
+  /** Where to go: only for the customer of a drop-off (or collect-the-part) booking. */
+  dropOffAddress?: string;
   createdAt: string;
   /** Newest first. The API sends `payments` only (there is no single `payment` field). */
   payments?: {

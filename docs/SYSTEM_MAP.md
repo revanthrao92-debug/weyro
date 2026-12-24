@@ -94,11 +94,18 @@ studio lists (price per car size) and books instantly.
 3. **Quote** (`quotations.service create`): VERIFIED only, request still OPEN/QUOTES_RECEIVED and
    before `quotesUntil`. Timing = "can start" (not before yesterday, max 30 days ahead) + duration.
    One quote per business per request; a WITHDRAWN quote is reopened when the business quotes again.
-   Editing is compare-and-set on PENDING.
+   Editing is compare-and-set on PENDING. **Nothing is filled in for the business** (24 Dec): warranty 0
+   or left out is 0, and a part type or service mode it didn't give is null, never "OEM" or "30 days".
+   The app picks the quote form by the request's category (`quoteModeFor`), and the customer's quote
+   card says who travels (`quotePlace`), with a warning when they asked for a visit or delivery and
+   the quote makes them go.
 4. **Accept** (customer): one transaction. Claims the request (OPEN/QUOTES_RECEIVED → ACCEPTED: the
    single point that stops two accepts), quote PENDING → ACCEPTED, all other pending quotes →
    REJECTED, and a Booking is created (CONFIRMED, scheduled at the quote's start). A business
-   suspended after quoting can't be accepted.
+   suspended after quoting can't be accepted. If the quote was a drop-off (or collect-the-part,
+   `deliveryMethod` PICKUP), `GET /bookings/:id` then gives **that customer only** the business's address
+   text as `dropOffAddress`, until the booking is cancelled (not while the business is
+   suspended before starting, nor after it deleted its account). It is the only place a customer sees it.
 5. **Expiry job** (`expiry-cron`, every minute): OPEN/QUOTES_RECEIVED requests past `expiresAt` →
    EXPIRED; pending quotes on expired or cancelled requests → EXPIRED.
 
@@ -145,8 +152,8 @@ compare-and-set on the status it read. Completing increments the business's
   PACKAGE listings are booked once (no stock); PART listings have stock.
 - **Order:** PENDING with a Razorpay order (reused for an identical retry, replaced if quantity or
   address changed). **Stock is taken only when the payment settles** (conditional decrement, no
-  oversell) and returned on refund. Customer can cancel only while PENDING ("Cancel order" on the order page,
-  23 Dec). FAILED orders stay payable.
+  oversell) and returned on refund. Customer can cancel only while unpaid, PENDING or FAILED ("Cancel order" on the
+  order page, 23 Dec; FAILED since 24 Dec). FAILED orders stay payable, with a Pay button.
 - **Fulfilment** (dealer, `fulfillment-state.ts`): PENDING → PROCESSING → (READY →) SHIPPED → DELIVERED;
   only on PAID orders, compare-and-set on the state checked (409 "This order just changed", audit #16).
   Refund is admin only: its claim also pins the fulfilment state (restock only if the part is still at
@@ -179,7 +186,8 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   and as "2 unread" on the garage and dealer dashboards (`GET /chat/unread-count`, polled every 60 s;
   the count and the list share `visibleThreads`, so blocked people's messages aren't counted). Contact details are never shown in chat.
   The app decides whose message is whose, and the chat's name, by user and customer id (`chatName`), never
-  by role: a "Both" account is the customer in some chats and the business in others.
+  by role: a "Both" account is the customer in some chats and the business in others. A new-message alert
+  opens that chat, and the customer's booking page has a Message button (the job's own chat).
 - **Notifications:** business code writes outbox rows in the same transaction as the change; the
   outbox job (every 10 s, `FOR UPDATE SKIP LOCKED`, attempt counted at claim, max 5) delivers each
   claimed batch of 100 at once (`deliverOutboxBatch`): one query each for active recipients, in-app rows

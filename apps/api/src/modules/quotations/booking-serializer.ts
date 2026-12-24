@@ -9,7 +9,8 @@ import { resolveRequestVehicle } from '../../common/serializers/request-vehicle'
 /**
  * Cross-party booking payloads must never carry the other party's phone,
  * exact address, KYC documents or gateway internals. Admins keep the full
- * record for reconciliation.
+ * record for reconciliation. One exception, added by BookingsService.getBooking: `dropOffAddress`, for the
+ * customer of a drop-off booking.
  */
 export function serializeBooking(booking: any, role: string) {
   if (role === 'ADMIN') {

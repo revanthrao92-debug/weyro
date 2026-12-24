@@ -35,7 +35,7 @@ import {
 } from '@/theme';
 import { formatDate, titleize, formatRupees, formatRupees as money, dayHeading, partOrderStatusTone } from '@/utils/format';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { partOrdersSummary } from '@/utils/partOrders';
+import { isUnpaid, partOrdersSummary } from '@/utils/partOrders';
 import { notice } from '@/lib/confirm';
 
 function OrderRow({
@@ -139,7 +139,7 @@ export function CustomerOrders({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
   const { items: orders, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } = useMyOrders();
   const refreshControl = useRefreshControl(refetch);
-  const open = orders.filter((o) => o.status === 'PENDING').length;
+  const open = orders.filter((o) => isUnpaid(o.status)).length;
 
   return (
     <ScreenContainer chrome="dark" safeBottom>

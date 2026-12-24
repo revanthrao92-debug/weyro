@@ -1,4 +1,4 @@
-import { durationLabel, quoteMarkersFor, readyBy, sortQuotes, timeLeft } from '../src/utils/quotes';
+import { durationLabel, quoteMarkersFor, quoteModeFor, quotePlace, startingDelivery, readyBy, sortQuotes, timeLeft, warrantyLabel } from '../src/utils/quotes';
 
 const q = (id: string, totalCost: number, avgRating?: number) => ({ id, totalCost, provider: { avgRating } });
 
@@ -80,5 +80,65 @@ describe('quote time and sorting', () => {
     expect(timeLeft(at(0.5), now)).toBe('30 more minutes');
     expect(timeLeft(at(-1), now)).toBeNull();
     expect(timeLeft(null, now)).toBeNull();
+  });
+});
+
+describe('quoteModeFor', () => {
+  it('picks the form by the kind of work, so a detailing studio never gets the spare-parts form', () => {
+    expect(quoteModeFor('DETAILING')).toBe('service');
+    expect(quoteModeFor('REPAIR')).toBe('service');
+    expect(quoteModeFor('MAINTENANCE')).toBe('service');
+    expect(quoteModeFor('INSPECTION')).toBe('service');
+    expect(quoteModeFor('SPARE_PART')).toBe('parts');
+    expect(quoteModeFor('TOWING')).toBe('towing');
+    expect(quoteModeFor('ROADSIDE')).toBe('roadside');
+  });
+});
+
+describe('warrantyLabel', () => {
+  it('says what the business said, and nothing for a tow', () => {
+    expect(warrantyLabel(30, 'REPAIR')).toBe('30 days warranty');
+    expect(warrantyLabel(1, 'REPAIR')).toBe('1 day warranty');
+    expect(warrantyLabel(0, 'REPAIR')).toBe('No warranty');
+    // Tow quotes saved before the fix still hold 30.
+    expect(warrantyLabel(30, 'TOWING')).toBeNull();
+  });
+});
+
+describe('quotePlace', () => {
+  it('says who travels', () => {
+    expect(quotePlace('PICKUP', 'REPAIR', 'WORKSHOP_VISIT')).toEqual({ text: 'You take the car to them', differs: null });
+    expect(quotePlace('ON_SITE_FITMENT', 'DETAILING', 'ON_SITE')?.text).toBe('They come to you');
+    expect(quotePlace('DOORSTEP_DELIVERY', 'REPAIR', 'WORKSHOP_VISIT')?.text).toBe('They pick up the car and bring it back');
+    expect(quotePlace('PICKUP', 'SPARE_PART', 'WORKSHOP_VISIT')?.text).toBe('You collect the part from them');
+    expect(quotePlace('PARTS_COURIER', 'SPARE_PART', 'PARTS_SHIPPING')?.text).toBe('Sent to you by courier');
+  });
+
+  it('warns when the customer asked for a visit or delivery and would have to travel', () => {
+    expect(quotePlace('PICKUP', 'REPAIR', 'ON_SITE')?.differs).toBe('You asked for a visit at your place.');
+    expect(quotePlace('PICKUP', 'SPARE_PART', 'PARTS_SHIPPING')?.differs).toBe('You asked for delivery.');
+    expect(quotePlace('DOORSTEP_DELIVERY', 'REPAIR', 'ON_SITE')?.differs).toBeNull();
+  });
+
+  it('says nothing when it is not known or does not apply', () => {
+    expect(quotePlace(null, 'REPAIR', 'ON_SITE')).toBeNull();
+    expect(quotePlace('DOORSTEP_DELIVERY', 'TOWING', 'TOW_TO_GARAGE')).toBeNull();
+    expect(quotePlace('ON_SITE_FITMENT', 'ROADSIDE', 'ON_SITE')).toBeNull();
+    expect(quotePlace('PARTS_COURIER', 'DETAILING', 'ON_SITE')).toBeNull();
+  });
+});
+
+describe('startingDelivery', () => {
+  it('starts from what the customer asked for, not always drop-off', () => {
+    expect(startingDelivery('service', undefined, 'ON_SITE')).toBe('ON_SITE_FITMENT');
+    expect(startingDelivery('service', undefined, 'WORKSHOP_VISIT')).toBe('PICKUP');
+    expect(startingDelivery('parts', undefined, 'WORKSHOP_VISIT')).toBe('PICKUP');
+    expect(startingDelivery('parts', undefined, 'PARTS_SHIPPING')).toBe('PARTS_COURIER');
+    expect(startingDelivery('roadside', undefined, 'ON_SITE')).toBe('ON_SITE_FITMENT');
+  });
+
+  it('keeps the saved choice when editing, unless this form does not have it', () => {
+    expect(startingDelivery('service', 'DOORSTEP_DELIVERY', 'ON_SITE')).toBe('DOORSTEP_DELIVERY');
+    expect(startingDelivery('service', 'PARTS_COURIER', 'ON_SITE')).toBe('ON_SITE_FITMENT');
   });
 });

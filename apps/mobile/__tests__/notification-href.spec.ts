@@ -14,6 +14,13 @@ describe('notificationHref (in-app list and push taps)', () => {
     expect(notificationHref({ type: 'new_request', requestId: UUID_R }, 'PROVIDER')).toBe(`/requests/${UUID_R}`);
   });
 
+  it('opens the chat on a new-message alert, for both sides', () => {
+    const data = { type: 'chat_message', threadId: UUID_R, messageId: UUID_B };
+    expect(notificationHref(data, 'CUSTOMER')).toBe(`/messages/${UUID_R}`);
+    expect(notificationHref(data, 'PROVIDER')).toBe(`/messages/${UUID_R}`);
+    expect(notificationHref({ type: 'chat_message', threadId: '../admin-reports' }, 'CUSTOMER')).toBeNull();
+  });
+
   it('prefers an explicit route and ignores empty payloads', () => {
     expect(notificationHref({ route: '/sos' }, 'CUSTOMER')).toBe('/sos');
     expect(notificationHref(null, 'CUSTOMER')).toBeNull();
