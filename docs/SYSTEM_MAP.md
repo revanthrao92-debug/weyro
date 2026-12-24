@@ -360,9 +360,12 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - **Light interface only, Weyro orange accent** (user, 2026-12-10). `readThemePreference` always
   returns light; the Appearance picker is gone (dark palette kept in `theme/colors.ts`, unused).
   Accent `#C2410C` for text/links/selection (AA on white; brand `#FF5A1F` is too faint for small
-  text); main buttons are brand `#FF5A1F` with a dark label, as on the website. The login form sits
-  on the dark photo and uses on-photo colours (white text, bright orange links). Splash is white.
-- UI: open "lined rows" style, no rounded boxes; status tags are coloured text only. The Home top
+  text); main buttons are brand `#FF5A1F` with a dark label, as on the website. Splash is white.
+- **White sign-in screens** (user, 2026-12-24; replaces the login photo). Login is a plain white page:
+  Customer / Provider tabs, and Provider shows pills Mechanic / Garage, Dealer, Other. "Provider" only
+  groups those three on screen and is never a role; admins choose Provider, then Other. Rounded tabs,
+  pills, fields and button live in `components/AuthForm.tsx`, for these screens only.
+- UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
   floats on a soft radial "studio light" (no hard edges). Repair/Spare parts/Roadside = transparent

@@ -50,8 +50,9 @@ describe('login entry role mapping', () => {
     const admin = { role: 'ADMIN', providerProfile: null };
     expect(accountInterface(admin)).toBe('OTHER');
     expect(roleMatches(admin, 'OTHER')).toBe(true);
-    expect(roleMismatchMessage(admin)).toContain('signs in as Admin');
-    expect(roleMismatchMessage(admin)).toContain('Select Other');
+    expect(roleMismatchMessage(admin)).toBe(
+      'This account signs in as Admin. Select Provider, then Other, and try again.',
+    );
   });
 
   it('rejects a mismatched interface selection', () => {
@@ -60,7 +61,24 @@ describe('login entry role mapping', () => {
       providerProfile: { providerType: 'PARTS_DEALER' },
     };
     expect(roleMatches(dealer, 'CUSTOMER')).toBe(false);
-    expect(roleMismatchMessage(dealer)).toContain('Select Dealer');
+    expect(roleMismatchMessage(dealer)).toBe(
+      'This account signs in as Dealer. Select Provider, then Dealer, and try again.',
+    );
+  });
+
+  it('tells a customer to select the Customer tab', () => {
+    expect(roleMismatchMessage({ role: 'CUSTOMER' })).toBe(
+      'This account signs in as Customer. Select Customer and try again.',
+    );
+  });
+
+  it.each([
+    ['GARAGE', 'Mechanic / Garage'],
+    ['TOWING', 'Other'],
+  ])('points a %s to Provider, then %s', (providerType, label) => {
+    expect(roleMismatchMessage({ role: 'PROVIDER', providerProfile: { providerType } })).toBe(
+      `This account signs in as ${label}. Select Provider, then ${label}, and try again.`,
+    );
   });
 
   it('exposes button labels', () => {

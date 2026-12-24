@@ -49,5 +49,6 @@ export function roleMismatchMessage(account: AccountLike): string {
   const actual = accountInterface(account);
   const buttonLabel = roleButtonLabel(actual);
   const accountLabel = account.role === 'ADMIN' ? 'Admin' : buttonLabel;
-  return `This account signs in as ${accountLabel}. Select ${buttonLabel} and try again.`;
+  const steps = actual === 'CUSTOMER' ? buttonLabel : `Provider, then ${buttonLabel},`;
+  return `This account signs in as ${accountLabel}. Select ${steps} and try again.`;
 }
