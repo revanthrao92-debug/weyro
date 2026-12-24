@@ -267,10 +267,10 @@ export class QuotationsService {
     const boundedLimit = Math.min(50, Math.max(1, limit));
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
-    // If customer: can see all quotes on their own request
     const publicProviders = <T extends { provider: Parameters<typeof toPublicProvider>[0] | null }>(items: T[]) =>
       items.map((item) => ({ ...item, provider: item.provider ? toPublicProvider(item.provider) : item.provider }));
 
+    // If customer: can see all quotes on their own request
     if (isCustomerOwner || isAdmin) {
       const items = await this.prisma.quotation.findMany({
         where: {
