@@ -129,6 +129,13 @@ export class BookingsService {
     if (isProviderOwner && !isCustomerOwner && (await isProviderSuspended(this.prisma, user.providerProfileId))) {
       return redactForSuspendedProvider(serialized);
     }
+    // The one place a customer sees a business's address: they booked it and have to go there.
+    // Not to a suspended business that can't start the job, nor one whose account is gone.
+    const { provider } = booking;
+    const open = !provider.deletedAt && !(provider.verificationStatus === 'SUSPENDED' && booking.status === 'CONFIRMED');
+    if (isCustomerOwner && booking.quotation?.deliveryMethod === 'PICKUP' && booking.status !== 'CANCELLED' && open) {
+      return { ...serialized, dropOffAddress: provider.address };
+    }
     return serialized;
   }
 

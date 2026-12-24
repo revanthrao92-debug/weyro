@@ -51,6 +51,8 @@ export function notificationHref(
   }
 
   if (isUuid(data.orderId)) return `/order/${data.orderId}`;
+  // A new chat message: open that conversation.
+  if (isUuid(data.threadId)) return `/messages/${data.threadId}`;
   // A new request near a garage: open it so they can quote straight away.
   if (data.type === 'new_request' && isUuid(data.requestId)) return `/requests/${data.requestId}`;
   if (isUuid(data.requestId)) {

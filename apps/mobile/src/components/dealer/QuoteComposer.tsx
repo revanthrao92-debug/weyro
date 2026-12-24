@@ -3,13 +3,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Chip, Input, StatusPill } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import type { CreateQuotation } from '@/hooks/useRequests';
-import { durationLabel, readyBy, shortDay } from '@/utils/quotes';
+import { durationLabel, readyBy, shortDay, startingDelivery, type QuoteMode } from '@/utils/quotes';
 import { formatRupees } from '@/utils/format';
 
 type Props = {
-  mode?: 'parts' | 'service' | 'towing' | 'roadside';
+  mode?: QuoteMode;
   /** Platform fare estimate shown for towing (server still computes the final value). */
   estimate?: number;
+  /** What the customer asked for (the request's fulfillmentType). */
+  asked?: string;
   initial?: Partial<Omit<CreateQuotation, 'startsAt' | 'durationHours'>> & {
     startsAt?: string | null;
     durationHours?: number | null;
@@ -73,6 +75,7 @@ const SERVICE_MODE = [
 export function QuoteComposer({
   mode = 'parts',
   estimate,
+  asked,
   initial,
   submitting,
   submitLabel = 'Send quote',
@@ -99,14 +102,7 @@ export function QuoteComposer({
   const [condition, setCondition] = useState<(typeof CONDITIONS)[number]>(
     (initial?.partCondition as (typeof CONDITIONS)[number]) ?? 'OEM',
   );
-  const [delivery, setDelivery] = useState(
-    (initial?.deliveryMethod as string) ??
-      (mode === 'parts'
-        ? 'PARTS_COURIER'
-        : mode === 'roadside'
-          ? 'ON_SITE_FITMENT'
-          : 'PICKUP'),
-  );
+  const [delivery, setDelivery] = useState(startingDelivery(mode, initial?.deliveryMethod, asked));
 
   const isTowing = mode === 'towing';
   const isRoadside = mode === 'roadside';

@@ -5,9 +5,32 @@ export function partOrdersSummary(awaitingPayment: number, shown: number, hasMor
 }
 
 /**
- * The buyer can cancel an order in the app only while it is unpaid (the API refuses any other status).
+ * The buyer can cancel an order in the app only while it is unpaid, a failed payment included (the API
+ * refuses any other status).
  * An admin opening the order gets no `viewer` and no button: admin actions are the owner's, elsewhere.
  */
 export function canCancelPartOrder(order: { status: string; viewer?: string }): boolean {
-  return order.status === 'PENDING' && order.viewer === 'buyer';
+  return isUnpaid(order.status) && order.viewer === 'buyer';
+}
+
+/** Not paid yet and still payable: a failed payment can be tried again on the same order. */
+export function isUnpaid(status: string): boolean {
+  return status === 'PENDING' || status === 'FAILED';
+}
+
+/** What the order page says when the order isn't paid. */
+export function unpaidOrderText(status: string): { title: string; body: string } {
+  switch (status) {
+    case 'FAILED':
+      return { title: 'Payment failed', body: "The payment didn't go through. You can pay again or cancel the order." };
+    case 'CANCELLED':
+      return { title: 'Order cancelled', body: 'This order is closed. If a payment still came through, it is refunded automatically.' };
+    case 'REFUNDED':
+      return { title: 'Order refunded', body: 'This order is closed and your payment was refunded.' };
+    default:
+      return {
+        title: 'Awaiting payment',
+        body: 'This order is recorded but not paid yet. The dealer can ship it once payment is confirmed.',
+      };
+  }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { haptics } from '@/lib/haptics';
 import {
+  Linking,
   View,
   Text,
   ScrollView,
@@ -10,6 +11,7 @@ import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, re
 import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
+import { useOpenChat } from '@/hooks/useChatThreads';
 import { usePay } from '@/hooks/usePayment';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -52,7 +54,8 @@ export default function BookingDetailScreen() {
   }, [confirmed, router]);
   const { data: booking, isLoading, isError } = useBooking(id || '', useIsFocused());
   const updateStatus = useUpdateBookingStatus();
-  const { role } = useAuth();
+  const openChat = useOpenChat();
+  const { role, customerProfile } = useAuth();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
 
@@ -101,6 +104,18 @@ export default function BookingDetailScreen() {
   // The API lets the customer cancel until work starts (CONFIRMED / PROVIDER_EN_ROUTE).
   const canCustomerCancel =
     !isProvider && (booking.status === 'CONFIRMED' || booking.status === 'PROVIDER_EN_ROUTE');
+
+  const handleMessage = async () => {
+    try {
+      const thread = await openChat.mutateAsync({
+        providerId: booking.providerId,
+        requestId: booking.quotation?.request?.id,
+      });
+      router.push(`/messages/${thread.id}`);
+    } catch (e: any) {
+      notice('Could not open the chat', e?.message || 'Please try again.');
+    }
+  };
 
   const handleCancel = async () => {
     try {
@@ -154,6 +169,25 @@ export default function BookingDetailScreen() {
 
         {!isProvider ? <PaymentSection booking={booking} /> : null}
 
+        {booking.dropOffAddress ? (
+          <>
+            <SectionHead title={booking.quotation?.request?.category === 'SPARE_PART' ? 'Collect the part from' : 'Take your car to'} />
+            <Text style={styles.dropOff} selectable>
+              {booking.dropOffAddress}
+            </Text>
+            <Button
+              title="Open in maps"
+              variant="secondary"
+              onPress={() =>
+                void Linking.openURL(
+                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(booking.dropOffAddress ?? '')}`,
+                )
+              }
+              style={styles.message}
+            />
+          </>
+        ) : null}
+
         <SectionHead title="Progress" />
         <BookingTimeline booking={booking} />
         {!isDropOff && booking.status !== 'COMPLETED' && booking.status !== 'CANCELLED' ? (
@@ -191,6 +225,15 @@ export default function BookingDetailScreen() {
                 <Text style={styles.specValue}>{booking.provider.completedJobs}</Text>
               </View>
             </View>
+            {customerProfile?.id === booking.customerId ? (
+              <Button
+                title={`Message ${booking.provider.businessName}`}
+                variant="secondary"
+                loading={openChat.isPending}
+                onPress={() => void handleMessage()}
+                style={styles.message}
+              />
+            ) : null}
           </>
         ) : null}
 
@@ -498,6 +541,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   date: { fontSize: 12, color: palette.textMuted },
+  dropOff: { ...typography.body, color: palette.textPrimary },
+  message: { marginTop: spacing.md },
   note: {
     ...typography.label,
     color: palette.textMuted,

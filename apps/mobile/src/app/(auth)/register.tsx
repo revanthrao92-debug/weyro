@@ -432,7 +432,7 @@ export default function RegisterScreen() {
             />
           </View>
           <Text style={[authText.help, styles.help]}>
-            Customers only see your approximate distance, never your exact pin.
+            Customers see your address only after they book a drop-off or collection with you, never your exact pin.
           </Text>
 
           <AuthField

@@ -649,16 +649,16 @@ export class SparePartsService {
       return { orderId: order.id, status: 'CANCELLED' };
     }
 
-    // Pending orders never reserved stock, so cancellation is a status flip.
+    // Unpaid orders (a failed payment included) never reserved stock, so cancellation is a status flip.
     // Paid orders must go through the refund path instead.
-    if (order.status !== 'PENDING') {
+    if (order.status !== 'PENDING' && order.status !== 'FAILED') {
       throw new ConflictException(
         `Cannot cancel an order in ${order.status} status`,
       );
     }
 
     const claimed = await this.prisma.sparePartOrder.updateMany({
-      where: { id: order.id, status: 'PENDING' },
+      where: { id: order.id, status: { in: ['PENDING', 'FAILED'] } },
       data: { status: 'CANCELLED' },
     });
 

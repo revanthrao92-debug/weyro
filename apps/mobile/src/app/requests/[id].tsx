@@ -10,7 +10,7 @@ import { haptics } from '@/lib/haptics';
 import { useState } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { useRouter, useLocalSearchParams, useIsFocused } from 'expo-router';
-import { quoteMarkersFor, quoteTimeText, sortQuotes, timeLeft, type QuoteSort } from '@/utils/quotes';
+import { quoteMarkersFor, quoteModeFor, quotePlace, quoteTimeText, sortQuotes, timeLeft, warrantyLabel, type QuoteSort } from '@/utils/quotes';
 import { useAuth } from '@/hooks/useAuth';
 import {
   useRequest,
@@ -48,7 +48,7 @@ type RequestParams = { id: string };
 export default function RequestDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<RequestParams>();
-  const { role, providerProfile, customerProfile } = useAuth();
+  const { role, customerProfile } = useAuth();
   const { width: windowWidth } = useWindowDimensions();
   const focused = useIsFocused();
   const { data: request, isLoading, isError, error, refetch } = useRequest(id || '', focused);
@@ -83,15 +83,7 @@ export default function RequestDetailScreen() {
   const quotesClosed = !!request?.quotesUntil && timeLeft(request.quotesUntil, now) === null;
   const canQuote =
     isProvider && ['OPEN', 'QUOTES_RECEIVED'].includes(request?.status ?? '') && !quotesClosed;
-  const providerType = providerProfile?.providerType ?? '';
-  const quoteMode =
-    request?.category === 'TOWING'
-      ? 'towing'
-      : request?.category === 'ROADSIDE'
-        ? 'roadside'
-        : ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'].includes(providerType)
-          ? 'service'
-          : 'parts';
+  const quoteMode = quoteModeFor(request?.category);
   const fareEstimate = Number(request?.towingEstimatedFare ?? 0);
 
   const [sortBy, setSortBy] = useState<QuoteSort>('cheapest');
@@ -258,6 +250,8 @@ export default function RequestDetailScreen() {
                     <FlashBorder active={fresh} radius={radii.md}>
                       <QuoteCard
                         quote={item}
+                        category={request.category}
+                        asked={request.fulfillmentType}
                         onAccept={handleAccept}
                         canAccept={isOwner}
                         marker={quoteMarkers[item.id]}
@@ -302,7 +296,9 @@ export default function RequestDetailScreen() {
               <DetailRow label="Parts" value={formatRupees(myQuote.partsCost)} />
               <DetailRow label="Labour" value={formatRupees(myQuote.labourCost)} />
               <DetailRow label="Shipping" value={formatRupees(myQuote.shippingCost ?? 0)} />
-              <DetailRow label="Warranty" value={`${myQuote.warrantyDays} days`} />
+              {warrantyLabel(myQuote.warrantyDays, request.category) ? (
+                <DetailRow label="Warranty" value={myQuote.warrantyDays > 0 ? `${myQuote.warrantyDays} days` : 'None'} />
+              ) : null}
               <DetailRow label="Time" value={quoteTimeText(myQuote) ?? '—'} last />
             </Card>
             {myQuote.status === 'PENDING' ? (
@@ -326,6 +322,7 @@ export default function RequestDetailScreen() {
             ) : null}
             <QuoteComposer
               mode={quoteMode}
+              asked={request.fulfillmentType}
               estimate={quoteMode === 'towing' ? fareEstimate : undefined}
               initial={editingQuote ? myQuote : undefined}
               submitLabel={editingQuote ? 'Save quote' : 'Send quote'}
@@ -378,12 +375,17 @@ const SORTS: { key: QuoteSort; label: string }[] = [
 
 function QuoteCard({
   quote,
+  category,
+  asked,
   onAccept,
   canAccept,
   marker,
   fresh = false,
 }: {
   quote: any;
+  category: string;
+  /** What the customer asked for (fulfillmentType), to point out a quote that differs. */
+  asked?: string;
   onAccept: (q: any) => void;
   canAccept?: boolean;
   marker?: string;
@@ -395,6 +397,8 @@ function QuoteCard({
   const rating = provider?.avgRating ? provider.avgRating.toFixed(1) : null;
   const jobs = provider?.completedJobs ?? 0;
   const canAcceptNow = canAccept !== false && quote.status === 'PENDING';
+  const warranty = warrantyLabel(quote.warrantyDays, category);
+  const place = quotePlace(quote.deliveryMethod, category, asked);
 
   return (
     <View style={styles.dealerCard}>
@@ -427,13 +431,16 @@ function QuoteCard({
       ) : null}
 
       <View style={styles.dealerTags}>
-        {quote.partCondition ? (
+        {/* Only a part has a condition; older repair quotes were saved as "OEM" by mistake. */}
+        {category === 'SPARE_PART' && quote.partCondition ? (
           <StatusPill label={quote.partCondition} tone="neutral" />
         ) : null}
-        <StatusPill label={`${quote.warrantyDays}d warranty`} tone="success" />
+        {warranty ? <StatusPill label={warranty} tone={quote.warrantyDays > 0 ? 'success' : 'neutral'} /> : null}
         <StatusPill label={labelize(quote.status)} tone={statusTone(quote.status)} />
       </View>
 
+      {place ? <Text style={styles.dealerEta}>{place.text}</Text> : null}
+      {place?.differs ? <Text style={styles.dealerDiffers}>{place.differs}</Text> : null}
       {quoteTimeText(quote) ? <Text style={styles.dealerEta}>{quoteTimeText(quote)}</Text> : null}
       {quote.notes ? <Text style={styles.dealerNotes}>{quote.notes}</Text> : null}
 
@@ -539,6 +546,7 @@ const styles = StyleSheet.create({
     color: palette.textPrimary,
     marginTop: spacing.md,
   },
+  dealerDiffers: { ...typography.captionMedium, color: palette.warning, marginTop: spacing.xs },
   dealerNotes: {
     ...typography.caption,
     color: palette.textSecondary,

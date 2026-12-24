@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '@/hooks/useAuth';
 import {
   useMyQuotations,
   useUpdateQuotation,
@@ -17,7 +16,7 @@ import {
   EmptyState,
   Skeleton,
 } from '@/components/ui';
-import { quoteTimeText } from '@/utils/quotes';
+import { quoteModeFor, quoteTimeText } from '@/utils/quotes';
 import { QuoteComposer } from '@/components/dealer/QuoteComposer';
 import { palette, spacing, typography } from '@/theme';
 import { formatDate, titleize as labelize, quotationStatusTone as statusTone, formatRupees } from '@/utils/format';
@@ -27,16 +26,6 @@ const FILTERS = ['ALL', 'PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN
 
 export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
-  const { providerProfile } = useAuth();
-  const providerType = providerProfile?.providerType ?? '';
-  const quoteMode =
-    providerType === 'TOWING'
-      ? 'towing'
-      : providerType === 'ROADSIDE'
-        ? 'roadside'
-        : ['MECHANIC', 'GARAGE', 'AUTHORIZED_CENTER'].includes(providerType)
-          ? 'service'
-          : 'parts';
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [editingId, setEditingId] = useState<string | null>(null);
   const { data, isLoading, refetch } = useMyQuotations({
@@ -150,9 +139,9 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
                 {isEditing ? (
                   <View style={styles.editor}>
                     <QuoteComposer
-                      mode={quoteMode}
+                      mode={quoteModeFor(item.request?.category)}
                       estimate={
-                        quoteMode === 'towing'
+                        item.request?.category === 'TOWING'
                           ? Number(item.totalCost)
                           : undefined
                       }
