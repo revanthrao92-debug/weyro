@@ -171,9 +171,13 @@ function ProviderRow({
   const verify = useVerifyProvider();
   const [notes, setNotes] = useState('');
 
+  // The opened details are newer than the list: another admin may have just suspended this business.
+  const current = detail.data?.verificationStatus ?? item.verificationStatus;
+
   const update = async (status: Decision) => {
     const d = DECISION[status];
-    if (!(await confirmAction(`${d.button}: ${item.businessName}?`, d.ask(item.businessName), d.button))) return;
+    const ask = `${current === 'SUSPENDED' ? `${item.businessName} is suspended now. If you approve, ` : ''}${d.ask(item.businessName)}`;
+    if (!(await confirmAction(`${d.button}: ${item.businessName}?`, ask, d.button))) return;
     try {
       await verify.mutateAsync({
         id: item.id,
@@ -196,7 +200,7 @@ function ProviderRow({
       <PressableScale
         onPress={onToggle}
         accessibilityRole="button"
-        accessibilityLabel={`${item.businessName}, ${item.verificationStatus}`}
+        accessibilityLabel={`${item.businessName}, ${current}`}
         scaleTo={0.99}
         style={styles.row}
       >
@@ -212,8 +216,8 @@ function ProviderRow({
           </Text>
         </View>
         <StatusPill
-          label={labelize(item.verificationStatus)}
-          tone={statusTone(item.verificationStatus)}
+          label={labelize(current)}
+          tone={statusTone(current)}
         />
       </PressableScale>
 
@@ -274,7 +278,7 @@ function ProviderRow({
               />
 
               <View style={styles.actions}>
-                {(NEXT[item.verificationStatus] ?? []).map((status) => (
+                {(NEXT[current] ?? []).map((status) => (
                   <Button
                     key={status}
                     title={DECISION[status].button}

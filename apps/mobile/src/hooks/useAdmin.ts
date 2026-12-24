@@ -45,7 +45,7 @@ export function useVerifyProvider() {
       id: string;
       status: ProviderVerificationRecord['verificationStatus'];
       auditorNotes?: string;
-      /** From the provider detail the admin reviewed; the server refuses an approval if the documents changed since. */
+      /** From the provider detail the admin reviewed; the server refuses an approval if its documents or status changed since. */
       documentsVersion?: string;
     }) => {
       return apiClient<ProviderVerificationRecord>(`/admin/providers/${id}/verify`, {
@@ -53,7 +53,8 @@ export function useVerifyProvider() {
         body: JSON.stringify({ status, auditorNotes, documentsVersion }),
       });
     },
-    onSuccess: () => {
+    // Also after a refusal: the business changed, so the screen must show how it is now.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['adminProviders'] });
       queryClient.invalidateQueries({ queryKey: ['adminProviderDetail'] });
       queryClient.invalidateQueries({ queryKey: ['adminOverview'] });

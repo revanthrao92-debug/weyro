@@ -51,7 +51,8 @@ demoted admin loses every admin path at once (401), not when the 15-min token ex
 review fix 2026-12-14: the check covers @Roles routes such as payout release too; since 2026-12-19
 it also needs a completed authenticator setup, `totpEnabledAt`). Approving a business needs the
 `documentsVersion` fingerprint the admin was shown (GET /admin/providers/:id), and only lands if the
-documents are unchanged (lifecycle #4, Stripe-style "approve what you reviewed"). A verification
+documents and the status are unchanged (lifecycle #4, Stripe-style "approve what you reviewed"), so an old
+screen can't approve a business another admin just suspended (409, open it again). A verification
 decision and a document submission commit together with their audit rows (23 Dec), so neither can
 happen without an entry in the activity log.
 
@@ -385,7 +386,8 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   alert in the same transaction as the decision (`decisionAlert`, admin.service), only when the status
   really changes, and opens `/verification`, which always loads the latest status. The admin's note is
   never in it. Suspending tells the business nothing (its customers are still told).
-  The row is locked while deciding, so two admins at once send one alert; the last decision stands.
+  The row is locked while deciding, so two admins at once send one alert. The last
+  decision stands, except from an old screen: it can't approve, and nothing but an approval lifts a suspension.
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject

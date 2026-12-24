@@ -36,13 +36,14 @@ import {
 import { PaymentsService } from '../payments/payments.service';
 
 
-/** Fingerprint of a business's KYC documents (labels and keys), for approve-what-you-reviewed. */
-export function documentsVersion(documents: unknown): string {
+/** Fingerprint of a business's KYC documents (labels and keys) and status, for approve-what-you-reviewed. */
+export function documentsVersion(documents: unknown, status: string): string {
   const entries = documents && typeof documents === 'object' && !Array.isArray(documents)
     ? Object.entries(documents as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
     : [];
-  return crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex').slice(0, 16);
+  return crypto.createHash('sha256').update(JSON.stringify([status, entries])).digest('hex').slice(0, 16);
 }
+
 /** What the business is told about a decision. The admin's note is private and never part of it. */
 function decisionAlert(from: string, to: string) {
   if (to === 'VERIFIED') {
@@ -303,13 +304,15 @@ export class AdminService {
       throw new NotFoundException(`Provider with ID ${id} not found`);
     }
     // Lifecycle #4 (Stripe's pattern: a review is tied to the exact files): approving needs the
-    // fingerprint of the documents the admin saw, and the write only lands if they are unchanged.
-    const reviewed = documentsVersion(provider.verificationDocuments);
+    // fingerprint of the documents and status the admin saw, and the write only lands if both are
+    // unchanged. So an old screen can't approve a business another admin just suspended.
+    const reviewed = documentsVersion(provider.verificationDocuments, provider.verificationStatus);
     if (dto.status === 'VERIFIED' && dto.documentsVersion !== reviewed) {
-      throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
+      throw new ConflictException('This business changed since you opened it. Open it again and review it.');
     }
     // Only an approval is tied to the documents: a suspend or reject must land even if the business
-    // is re-uploading at that moment.
+    // is re-uploading at that moment. Only an approval lifts a suspension: any other change would undo
+    // it by mistake.
     // The decision and its audit row commit together (audit 23 Dec #12): no decision without a record.
     const { updated, oldStatus } = await this.prisma.$transaction(async (tx) => {
       // Locked, so two admins deciding at once go one after the other: one alert, and a true old status.
@@ -319,8 +322,10 @@ export class AdminService {
       const { count } = await tx.providerProfile.updateMany({
         where:
           dto.status === 'VERIFIED'
-            ? { id, verificationDocuments: { equals: provider.verificationDocuments ?? Prisma.DbNull } }
-            : { id },
+            ? { id, verificationStatus: provider.verificationStatus, verificationDocuments: { equals: provider.verificationDocuments ?? Prisma.DbNull } }
+            : dto.status === 'SUSPENDED'
+              ? { id }
+              : { id, verificationStatus: { not: 'SUSPENDED' } },
         data: {
           verificationStatus: dto.status as any,
           verifiedBy: adminUserId,
@@ -329,7 +334,7 @@ export class AdminService {
         },
       });
       if (count !== 1) {
-        throw new ConflictException('The documents changed since you opened them. Open this business again and review them.');
+        throw new ConflictException('This business changed since you opened it. Open it again and review it.');
       }
       const row = await tx.providerProfile.findUniqueOrThrow({ where: { id } });
       await tx.auditLog.create({
@@ -582,7 +587,7 @@ export class AdminService {
       ...profile,
       email: user.email,
       verificationDocuments,
-      documentsVersion: documentsVersion(provider.verificationDocuments),
+      documentsVersion: documentsVersion(provider.verificationDocuments, provider.verificationStatus),
       counts: {
         quotations: _count.quotations,
         bookings: _count.bookings,

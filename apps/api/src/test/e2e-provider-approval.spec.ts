@@ -235,14 +235,28 @@ describe('Provider approval (Postgres)', () => {
       const both = await prisma.$transaction(async (tx) => {
         // Holding the row makes both decisions start before either is saved.
         await tx.$executeRaw`SELECT 1 FROM "provider_profiles" WHERE "id" = ${garage.profileId} FOR UPDATE`;
-        const decisions = [decide(garage, 'VERIFIED'), decide(garage, 'VERIFIED')];
+        const decisions = [decide(garage, 'REJECTED'), decide(garage, 'REJECTED')];
         await new Promise((resolve) => setTimeout(resolve, 1500));
         return { decisions };
       }, { timeout: 10_000 });
       expect((await Promise.all(both.decisions)).map((res) => res.status)).toEqual([200, 200]);
       expect(await alerts(garage)).toHaveLength(1);
       const records = await prisma.auditLog.findMany({ where: { entityId: garage.profileId, action: 'provider.verify' } });
-      expect(records.map((row) => (row.oldValues as { status: string }).status).sort()).toEqual(['PENDING', 'VERIFIED']);
+      expect(records.map((row) => (row.oldValues as { status: string }).status).sort()).toEqual(['PENDING', 'REJECTED']);
+    });
+
+    it('an old screen cannot undo a suspension; opening the business again can', async () => {
+      const garage = await garageWith('PENDING');
+      const seen = await http().get(`${API}/admin/providers/${garage.profileId}`).set(admin);
+      expect((await decide(garage, 'SUSPENDED')).status).toBe(200);
+      const late = await http().patch(`${API}/admin/providers/${garage.profileId}/verify`).set(admin)
+        .send({ status: 'VERIFIED', documentsVersion: seen.body.documentsVersion });
+      expect(late.status).toBe(409);
+      expect((await decide(garage, 'REJECTED')).status).toBe(409); // would lift it just the same
+      const now = await prisma.providerProfile.findUniqueOrThrow({ where: { id: garage.profileId } });
+      expect(now.verificationStatus).toBe('SUSPENDED');
+      expect(await alerts(garage)).toEqual([]);
+      expect((await decide(garage, 'VERIFIED')).status).toBe(200);
     });
 
     it('suspending sends the business nothing', async () => {

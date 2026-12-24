@@ -128,13 +128,13 @@ describe('AdminService.verifyProvider', () => {
 
     const result = await service.verifyProvider(
       'provider-1',
-      { status: 'VERIFIED', auditorNotes: 'GST and ID checked', documentsVersion: documentsVersion(docs) },
+      { status: 'VERIFIED', auditorNotes: 'GST and ID checked', documentsVersion: documentsVersion(docs, 'PENDING') },
       'admin-1',
     );
 
-    // Lands only if the documents are still the reviewed ones (lifecycle #4).
+    // Lands only if the business is still as reviewed: same documents, same status (lifecycle #4).
     expect(prisma.providerProfile.updateMany).toHaveBeenCalledWith({
-      where: { id: 'provider-1', verificationDocuments: { equals: docs } },
+      where: { id: 'provider-1', verificationStatus: 'PENDING', verificationDocuments: { equals: docs } },
       data: expect.objectContaining({
         verificationStatus: 'VERIFIED',
         verifiedBy: 'admin-1',
@@ -202,10 +202,10 @@ describe('AdminService.verifyProvider', () => {
 
   it('lifecycle #4: approval is refused without, or with a stale, document fingerprint', async () => {
     prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', verificationStatus: 'PENDING', verificationDocuments: docs });
-    await expect(service.verifyProvider('provider-1', { status: 'VERIFIED' }, 'admin-1')).rejects.toThrow('documents changed');
+    await expect(service.verifyProvider('provider-1', { status: 'VERIFIED' }, 'admin-1')).rejects.toThrow('changed since you opened it');
     await expect(
-      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion({ other: 'x' }) }, 'admin-1'),
-    ).rejects.toThrow('documents changed');
+      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion({ other: 'x' }, 'PENDING') }, 'admin-1'),
+    ).rejects.toThrow('changed since you opened it');
     expect(prisma.providerProfile.updateMany).not.toHaveBeenCalled();
   });
 
@@ -223,8 +223,8 @@ describe('AdminService.verifyProvider', () => {
     prisma.providerProfile.findFirst.mockResolvedValue({ id: 'provider-1', verificationStatus: 'PENDING', verificationDocuments: docs });
     prisma.providerProfile.updateMany.mockResolvedValue({ count: 0 });
     await expect(
-      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion(docs) }, 'admin-1'),
-    ).rejects.toThrow('documents changed');
+      service.verifyProvider('provider-1', { status: 'VERIFIED', documentsVersion: documentsVersion(docs, 'PENDING') }, 'admin-1'),
+    ).rejects.toThrow('changed since you opened it');
   });
 });
 
