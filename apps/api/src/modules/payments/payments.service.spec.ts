@@ -1,3 +1,4 @@
+import { paidOrderRow } from '../../test/paid-order';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { PaymentGateway } from './interfaces/payment-gateway.interface';
@@ -435,8 +436,9 @@ describe('PaymentsService', () => {
       const result = await service.handleWebhook('{}', 'valid_sig', payload);
 
       expect(result.status).toBe('processed');
-      expect(mockPrisma.payment.update).toHaveBeenCalledWith({
-        where: { id: 'pay-1' },
+      // Never over a payment that was captured in between.
+      expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+        where: { id: 'pay-1', status: 'PENDING' },
         data: { status: 'FAILED' },
       });
     });
@@ -736,12 +738,9 @@ describe('PaymentsService', () => {
         }),
         update: jest.fn().mockResolvedValue({ id: 'spo-1', status: 'PAID' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({
-          id: 'spo-1',
-          status: 'PAID',
-          gatewayPaymentId: 'pay_sp_123',
-        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'spo-1' })),
       };
+      mockPrisma.outboxEvent = { createMany: jest.fn().mockResolvedValue({ count: 2 }) };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -851,8 +850,9 @@ describe('PaymentsService', () => {
         }),
         update: jest.fn().mockResolvedValue({ id: 'spo-pkg', status: 'PAID' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'spo-pkg', status: 'PAID' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'spo-pkg' })),
       };
+      mockPrisma.outboxEvent = { createMany: jest.fn().mockResolvedValue({ count: 2 }) };
       mockPrisma.sparePart = {
         findUnique: jest.fn().mockResolvedValue({ kind: 'PACKAGE' }),
         updateMany: jest.fn(),

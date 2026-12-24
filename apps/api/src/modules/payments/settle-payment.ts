@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Prisma, PaymentStatus, PrismaClient } from '@prisma/client';
 import type { PaymentGateway } from './interfaces/payment-gateway.interface';
+import { orderPaidAlerts } from '../spare-parts/spare-part-notifications';
 
 /**
  * STEP 1 — Idempotent settlement primitive.
@@ -8,11 +9,12 @@ import type { PaymentGateway } from './interfaces/payment-gateway.interface';
  * ONE shared claim used by BOTH /payments/verify and the Razorpay webhook,
  * for both booking payments and spare-part orders. Contract:
  *
- *  - conditional UPDATE … WHERE id AND status IN (PENDING, AUTHORIZED)
- *    (PENDING only for spare-part orders, matching their state machine)
+ *  - conditional UPDATE … WHERE id AND status IN (PENDING, AUTHORIZED, FAILED)
+ *    (parts orders have no AUTHORIZED; FAILED stays payable for both)
  *  - 0 rows updated ⇒ safe no-op (already settled / concurrently claimed)
  *  - caller must do server-side amount binding BEFORE calling
- *  - caller decides notification/audit side effects AFTER commit
+ *  - a paid parts order saves its "paid" alerts (customer and dealer) in the
+ *    same transaction; other side effects (audit, refund) are the caller's
  */
 
 export interface PaymentClaimInput {
@@ -153,7 +155,29 @@ export async function settleSparePartOrderPayment(
 
   const row = await tx.sparePartOrder.findUniqueOrThrow({
     where: { id: input.orderId },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      ref: true,
+      quantity: true,
+      totalAmount: true,
+      sparePart: { select: { name: true } },
+      customer: { select: { userId: true } },
+      provider: { select: { userId: true } },
+    },
+  });
+  // Here, not in the callers: the app, the webhook and the reconcile job all settle orders, and the
+  // dealer must hear about it whichever comes first.
+  await tx.outboxEvent.createMany({
+    data: orderPaidAlerts({
+      orderId: row.id,
+      ref: row.ref,
+      partName: row.sparePart.name,
+      totalAmount: Number(row.totalAmount),
+      quantity: row.quantity,
+      customerUserId: row.customer.userId,
+      providerUserId: row.provider.userId,
+    }).map((payload) => ({ type: 'spare-part.paid', payload: payload as Prisma.InputJsonValue })),
   });
   logger.log(`Spare part order ${input.orderId} settled to ${row.status}`);
   return { applied: true, alreadySettled: false, id: row.id, status: row.status };

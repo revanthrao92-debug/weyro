@@ -1,3 +1,4 @@
+import { paidOrderRow } from '../../test/paid-order';
 import { SparePartsService } from './spare-parts.service';
 import {
   PaymentGateway,
@@ -95,7 +96,9 @@ describe('SparePartsService order flow', () => {
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        // Like a database: a list of ids changes that many rows.
+        updateMany: jest.fn(async ({ where }: any) => ({ count: where.id?.in?.length ?? 1 })),
+        count: jest.fn().mockResolvedValue(0),
       },
       customerProfile: {
         findUnique: jest.fn().mockResolvedValue({ userId: 'user-cust' }),
@@ -104,9 +107,10 @@ describe('SparePartsService order flow', () => {
         findUnique: jest.fn().mockResolvedValue({ userId: 'user-prov' }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
-      $transaction: jest.fn(),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
     };
-    service = new SparePartsService(mockPrisma, mockGateway, mockNotifications as any, { enqueue: jest.fn().mockResolvedValue('obx') } as any);
+    service = new SparePartsService(mockPrisma, mockGateway, mockNotifications as any);
   });
 
   it('rejects orders that exceed available stock', async () => {
@@ -172,6 +176,7 @@ describe('SparePartsService order flow', () => {
       quantity: 2,
       totalAmount: 2999,
       currency: 'INR',
+      gatewayOrderId: 'order_gw_1',
     });
 
     const result = await service.createOrder('part-1', 'cust-1', {
@@ -209,7 +214,7 @@ describe('SparePartsService order flow', () => {
         provider: { verificationStatus: 'VERIFIED', isAvailable: true },
       });
       (mockGateway.createOrder as jest.Mock).mockResolvedValue({ orderId: 'order_gw_new' });
-      mockPrisma.sparePartOrder.create.mockResolvedValue({ id: 'new-order', quantity: 3, totalAmount: 2247, currency: 'INR' });
+      mockPrisma.sparePartOrder.create.mockResolvedValue({ id: 'new-order', quantity: 3, totalAmount: 2247, currency: 'INR', gatewayOrderId: 'order_gw_new' });
     });
 
     it('a plain retry reuses it (no duplicate charge)', async () => {
@@ -217,26 +222,40 @@ describe('SparePartsService order flow', () => {
       const r = await service.createOrder('part-1', 'cust-1', { quantity: 1, ...ship });
       expect(r.razorpayOrderId).toBe('order_gw_old');
       expect(mockGateway.createOrder).not.toHaveBeenCalled();
+      expect(mockPrisma.sparePartOrder.create).not.toHaveBeenCalled();
     });
 
-    it('a new quantity cancels the old one and charges for the new quantity (was charged for 1 after asking for 3)', async () => {
-      mockPrisma.sparePartOrder.findFirst.mockResolvedValue(pending(1));
+    it('only an order with the same quantity, total and address counts as the same', async () => {
+      mockPrisma.sparePartOrder.findFirst.mockResolvedValue(pending(3));
+      await service.createOrder('part-1', 'cust-1', { quantity: 3, ...ship });
+      expect(mockPrisma.sparePartOrder.findFirst.mock.calls[0][0].where).toMatchObject({ quantity: 3, totalAmount: 2247, ...ship });
+    });
+
+    it('a different one is cancelled and the new quantity is charged (was charged for 1 after asking for 3)', async () => {
+      mockPrisma.sparePartOrder.findFirst.mockResolvedValue(null);
+      mockPrisma.sparePartOrder.findMany.mockResolvedValue([{ id: 'old-order' }]);
       const r = await service.createOrder('part-1', 'cust-1', { quantity: 3, ...ship });
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
-        where: { id: 'old-order', status: 'PENDING' },
+        where: { id: { in: ['old-order'] }, status: { in: ['PENDING', 'FAILED'] } },
         data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED' },
       });
       expect(mockGateway.createOrder).toHaveBeenCalledWith(expect.objectContaining({ amountInPaise: 224700 }));
       expect(r.razorpayOrderId).toBe('order_gw_new');
     });
 
-    it('a new delivery address also starts a fresh order', async () => {
-      mockPrisma.sparePartOrder.findFirst.mockResolvedValue(pending(1));
-      await service.createOrder('part-1', 'cust-1', { quantity: 1, ...ship, shippingAddress: '5th Block, Koramangala' });
-      expect(mockGateway.createOrder).toHaveBeenCalled();
-      expect(mockPrisma.sparePartOrder.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ shippingAddress: '5th Block, Koramangala' }) }),
-      );
+    it('sells nothing when the old order is paid at that very moment', async () => {
+      mockPrisma.sparePartOrder.findFirst.mockResolvedValue(null);
+      mockPrisma.sparePartOrder.findMany.mockResolvedValue([{ id: 'old-order' }]);
+      mockPrisma.sparePartOrder.updateMany.mockResolvedValue({ count: 0 }); // the webhook just made it PAID
+      await expect(service.createOrder('part-1', 'cust-1', { quantity: 3, ...ship })).rejects.toMatchObject({ status: 409 });
+      expect(mockPrisma.sparePartOrder.create).not.toHaveBeenCalled();
+    });
+
+    it('sells nothing when the order it was going on with is paid at that very moment', async () => {
+      mockPrisma.sparePartOrder.findFirst.mockResolvedValueOnce(pending(1)).mockResolvedValue(null);
+      mockPrisma.sparePartOrder.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.createOrder('part-1', 'cust-1', { quantity: 1, ...ship })).rejects.toMatchObject({ status: 409 });
+      expect(mockPrisma.sparePartOrder.create).not.toHaveBeenCalled();
     });
   });
 
@@ -342,13 +361,10 @@ describe('SparePartsService order flow', () => {
       },
       sparePartOrder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({
-          id: 'order-1',
-          status: 'PAID',
-          gatewayPaymentId: 'pay_1',
-        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ gatewayPaymentId: 'pay_1' })),
         update: jest.fn().mockResolvedValue({ id: 'order-1', status: 'PAID' }),
       },
+      outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
 
@@ -388,9 +404,10 @@ describe('SparePartsService order flow', () => {
       sparePart: { findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       sparePartOrder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'order-1', status: 'PAID', gatewayPaymentId: 'pay_9' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ gatewayPaymentId: 'pay_9' })),
         update: jest.fn().mockResolvedValue({ id: 'order-1', status: 'PAID' }),
       },
+      outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
 
@@ -473,9 +490,10 @@ describe('SparePartsService order flow', () => {
       },
       sparePartOrder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'order-pkg', status: 'PAID' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'order-pkg' })),
         update: jest.fn().mockResolvedValue({ id: 'order-pkg', status: 'PAID' }),
       },
+      outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
 
@@ -776,14 +794,12 @@ describe('SparePartsService order flow', () => {
         },
         sparePartOrder: {
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-          findUniqueOrThrow: jest.fn().mockResolvedValue({
-            id: 'order-1',
-            status: 'PAID',
-          }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow()),
           update: jest
             .fn()
             .mockResolvedValue({ id: 'order-1', status: 'PAID' }),
         },
+        outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
 
@@ -794,11 +810,9 @@ describe('SparePartsService order flow', () => {
       });
       await flushNotifications();
 
-      // Oubx path: notifications now write to the outbox.
-      const mockOutbox = (service as unknown as { outbox: { enqueue: jest.Mock } }).outbox;
-      const outboxRows = mockOutbox.enqueue.mock.calls.map((c: any[]) => c[2]);
-      expect(outboxRows.length).toBeGreaterThan(0);
-      expect(mockOutbox.enqueue).toHaveBeenCalledTimes(1);
+      expect(tx.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      const alerts = tx.outboxEvent.createMany.mock.calls[0][0].data;
+      expect(alerts.map((a: any) => a.payload.userId)).toEqual(['user-customer', 'user-dealer']);
     });
 
     it('notifies the dealer when a pending order is cancelled', async () => {
@@ -984,7 +998,7 @@ describe('SparePartsService stock + / − buttons (stockDelta)', () => {
         update: jest.fn(),
       },
     };
-    service = new SparePartsService(prisma, {} as PaymentGateway, {} as any, {} as any);
+    service = new SparePartsService(prisma, {} as PaymentGateway, {} as any);
   });
 
   it('adds to the current stock, so a sale in between is not overwritten', async () => {
@@ -1028,7 +1042,7 @@ describe('SparePartsService.updateFulfillment – suspended dealer (BUG-16)', ()
       },
       providerProfile: { findUnique: jest.fn().mockResolvedValue({ verificationStatus: 'SUSPENDED' }) },
     };
-    const service = new SparePartsService(prisma, {} as PaymentGateway, {} as any, {} as any);
+    const service = new SparePartsService(prisma, {} as PaymentGateway, {} as any);
     await expect(
       service.updateFulfillment('o1', { role: 'PROVIDER', providerProfileId: 'prov-1' }, { fulfillmentStatus: 'SHIPPED' } as any),
     ).rejects.toThrow('suspended');
@@ -1063,7 +1077,7 @@ describe('SparePartsService Batch E (audit #16, #26)', () => {
     };
     gateway = { refundPayment: jest.fn().mockResolvedValue({ refundId: 'rfnd_9', status: 'processed' }) };
     notifications = { sendPushNotification: jest.fn().mockResolvedValue(undefined) };
-    service = new SparePartsService(prisma, gateway, notifications, {} as any);
+    service = new SparePartsService(prisma, gateway, notifications);
   });
 
   it('#16: a fulfilment update only lands on the order state it was checked against', async () => {

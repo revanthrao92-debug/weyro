@@ -1,3 +1,4 @@
+import { paidOrderRow } from '../../test/paid-order';
 import { PaymentsService } from './payments.service';
 import { SparePartsService } from '../spare-parts/spare-parts.service';
 import type { PaymentGateway } from './interfaces/payment-gateway.interface';
@@ -37,7 +38,7 @@ function makeHarness(): Harness {
     },
     sparePartOrder: {
       findUnique: jest.fn().mockResolvedValue(null),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'spo_1', status: 'PAID' }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'spo_1' })),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn(),
       findFirst: jest.fn(),
@@ -57,6 +58,7 @@ function makeHarness(): Harness {
     customerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'usr_c' }) },
     providerProfile: { findUnique: jest.fn().mockResolvedValue({ userId: 'usr_p' }) },
     auditLog: { create: jest.fn() },
+    outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     quotation: { findUnique: jest.fn() },
     $transaction: jest.fn((cb: any) => cb(prisma)),
   };
@@ -71,11 +73,9 @@ function makeHarness(): Harness {
   };
 
   const notifications: any = { sendPushNotification: jest.fn().mockResolvedValue({}) };
-  const outbox: any = { enqueue: jest.fn().mockResolvedValue('obx') };
   return {
     payments: new PaymentsService(prisma, gateway, notifications),
-    parts: new SparePartsService(prisma, gateway as unknown as PaymentGateway, notifications, outbox),
-    outbox,
+    parts: new SparePartsService(prisma, gateway as unknown as PaymentGateway, notifications),
     prisma,
     gateway,
   };

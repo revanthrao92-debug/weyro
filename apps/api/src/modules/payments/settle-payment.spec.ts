@@ -1,3 +1,4 @@
+import { paidOrderRow } from '../../test/paid-order';
 import { refundCancelledSpareOrder, settleSparePartOrderPayment } from './settle-payment';
 
 function tx(stockLeft: number) {
@@ -6,8 +7,9 @@ function tx(stockLeft: number) {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }), // the PENDING -> PAID claim
       update: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'o1', status: 'PAID' }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'o1' })),
     },
+    outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     sparePart: {
       findUnique: jest.fn().mockResolvedValue({ kind: 'PART' }),
       // Conditional decrement: succeeds only while enough stock is left.
@@ -27,12 +29,28 @@ describe('settleSparePartOrderPayment: part sold out after the customer paid', (
       where: { id: 'p1', stockQuantity: { gte: 1 } },
       data: { stockQuantity: { decrement: 1 } },
     });
+    // The customer and the dealer are told, in the same transaction.
+    const alerts = t.outboxEvent.createMany.mock.calls[0][0].data;
+    expect(alerts.map((a: any) => [a.type, a.payload.userId, a.payload.title])).toEqual([
+      ['spare-part.paid', 'user-customer', 'Order confirmed'],
+      ['spare-part.paid', 'user-dealer', 'New paid order'],
+    ]);
+  });
+
+  it('a second confirmation of the same payment tells nobody again', async () => {
+    const t = tx(1);
+    t.sparePartOrder.updateMany.mockResolvedValue({ count: 0 });
+    t.sparePartOrder.findUnique.mockResolvedValue({ status: 'PAID' });
+    const r = await settleSparePartOrderPayment(t, { orderId: 'o1', sparePartId: 'p1', quantity: 1 }, { gatewayPaymentId: 'pay_1' });
+    expect(r).toMatchObject({ applied: false, alreadySettled: true });
+    expect(t.outboxEvent.createMany).not.toHaveBeenCalled();
   });
 
   it('cancels the order for a refund instead of throwing (which failed on every retry)', async () => {
     const t = tx(0);
     const r = await settleSparePartOrderPayment(t, { orderId: 'o1', sparePartId: 'p1', quantity: 1 }, { gatewayPaymentId: 'pay_1' });
     expect(r).toMatchObject({ applied: false, outOfStock: true, status: 'CANCELLED' });
+    expect(t.outboxEvent.createMany).not.toHaveBeenCalled(); // no "paid" alert for money that goes back
     expect(t.sparePartOrder.update).toHaveBeenCalledWith({
       where: { id: 'o1' },
       data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED', paidAt: null }, // never counted as a sale

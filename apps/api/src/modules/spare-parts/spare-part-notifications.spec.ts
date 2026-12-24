@@ -1,4 +1,4 @@
-import { notifyOrderPaid, notifyOrderPlaced } from './spare-part-notifications';
+import { notifyOrderPlaced, orderPaidAlerts } from './spare-part-notifications';
 
 describe('parts order alerts carry the reference number', () => {
   const order = {
@@ -15,7 +15,7 @@ describe('parts order alerts carry the reference number', () => {
     const sent: { body: string }[] = [];
     const notifier = { sendPushNotification: jest.fn(async (p: any) => void sent.push(p)) } as any;
     notifyOrderPlaced(notifier, order);
-    notifyOrderPaid(notifier, order);
+    sent.push(...(orderPaidAlerts(order) as { body: string }[]));
     expect(sent).toHaveLength(3);
     for (const m of sent) expect(m.body.endsWith('Ref O-261127-0007-3.')).toBe(true);
   });
