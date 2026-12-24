@@ -126,8 +126,9 @@ compare-and-set on the status it read. Completing increments the business's
   `weyro-checkout-v1`, return URL on an allowlist) to a small page that runs Razorpay. Razorpay posts
   back to `/payments/checkout-callback` (the only CORS-exempt route), which runs the normal checks.
 - **Paid means CAPTURED.** `authorized` is only a hold: `ensureCaptured()` captures it (amount and
-  currency checked) before anything counts as paid. Used by verify, the webhook and the reconcile job.
-- Payment statuses: PENDING → AUTHORIZED/CAPTURED/FAILED; CAPTURED → REFUND_PENDING → REFUNDED (or
+  currency checked) before anything counts as paid. Used by verify and the reconcile job; the webhook
+  acts only on `payment.captured`, with the same amount check.
+- Payment statuses: PENDING → AUTHORIZED/CAPTURED/FAILED; FAILED → CAPTURED (a later attempt); CAPTURED → REFUND_PENDING → REFUNDED (or
   back to CAPTURED if the refund fails); CAPTURED → RELEASED (admin payout).
 - **One refund path:** `payments.refundCapturedBookingPayment` (cancellation and admin refund both).
   It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook or the reconcile job.
@@ -141,8 +142,10 @@ compare-and-set on the status it read. Completing increments the business's
   is refunded once (`refundIfBookingCancelled`): after verify, after the webhook, and every minute by
   the reconcile job. Payments with a failed refund attempt are left for support (never retried).
 - **Reconcile job** (`payment-reconcile`, every minute, advisory lock) fixes payments whose webhook
-  never arrived, including parts orders. Every examined row moves to the back of the queue (parts
-  orders in PENDING, FAILED or CANCELLED alike), so terminal rows can't starve the batch (audit #10).
+  never arrived, including parts orders. FAILED booking payments are checked too (a second try on the
+  same Razorpay order can succeed) while the booking can still be paid or changed in the last week.
+  Every examined row moves to the back of the queue (parts orders in PENDING, FAILED or CANCELLED
+  alike), so terminal rows can't starve the batch (audit #10).
 - Locally `PAYMENT_GATEWAY=mock` (start.sh): the page shows "Simulate successful payment". The
   `.env` Razorpay test keys are rejected by Razorpay; real test keys are still to come.
 - Not built: automatic payouts to businesses (Razorpay Route), Driver Go payments, live keys.
@@ -150,8 +153,12 @@ compare-and-set on the status it read. Completing increments the business's
 ### 4.4 Spare parts shop
 - Public list/detail show only active, non-deleted listings of VERIFIED, non-deleted dealers.
   PACKAGE listings are booked once (no stock); PART listings have stock.
-- **Order:** PENDING with a Razorpay order (reused for an identical retry, replaced if quantity or
-  address changed). **Stock is taken only when the payment settles** (conditional decrement, no
+- **Order:** PENDING with a Razorpay order. Buying the same part again goes on with the unpaid order,
+  PENDING or FAILED, if quantity, address and price are the same and it is under a day old; every other
+  unpaid one is cancelled (and refunded if it still gets paid). Done under a row lock on the customer, so
+  two phones buying at once share one order; if an old order is paid at that very moment, nothing is sold (409).
+  Whoever settles the payment first (app, webhook or reconcile job), `settleSparePartOrderPayment`
+  saves one "paid" alert each for the customer and the dealer in the same transaction. **Stock is taken only when the payment settles** (conditional decrement, no
   oversell) and returned on refund. Customer can cancel only while unpaid, PENDING or FAILED ("Cancel order" on the
   order page, 23 Dec; FAILED since 24 Dec). FAILED orders stay payable, with a Pay button.
 - **Fulfilment** (dealer, `fulfillment-state.ts`): PENDING → PROCESSING → (READY →) SHIPPED → DELIVERED;

@@ -599,20 +599,13 @@ describe('HTTP E2E flows (Postgres)', () => {
       });
       expect(afterDuplicate.stockQuantity).toBe(2);
 
-      // Settlement also drives the shop notification loop for both sides.
-      // Notification dispatch is fire-and-forget by design, so poll briefly
-      // instead of reading once right after the webhook returns.
-      let paidCount = 0;
-      for (let attempt = 0; attempt < 30 && paidCount < 2; attempt++) {
-        const paidNotifications = await prisma.notification.findMany({
-          where: { userId: { in: [customer.userId, dealer.userId] } },
-        });
-        paidCount = paidNotifications.filter(
-          (n) => (n.data as any)?.type === 'SPARE_PART_ORDER_PAID',
-        ).length;
-        if (paidCount < 2) await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      expect(paidCount).toBeGreaterThanOrEqual(2);
+      // Settling saves one alert each for the customer and the dealer, and the retry adds none.
+      const alerts = await prisma.outboxEvent.findMany({
+        where: { type: 'spare-part.paid', payload: { path: ['data', 'orderId'], equals: order.id } },
+      });
+      expect(alerts.map((a) => (a.payload as { userId: string }).userId).sort()).toEqual(
+        [customer.userId, dealer.userId].sort(),
+      );
     });
 
     it('lets the customer cancel a pending order without touching stock', async () => {

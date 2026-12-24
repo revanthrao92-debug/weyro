@@ -1,3 +1,4 @@
+import { paidOrderRow } from '../../test/paid-order';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { AdvisoryLockService } from '../../prisma/advisory-lock.service';
@@ -42,7 +43,7 @@ describe('PaymentReconcileService', () => {
       sparePartOrder: {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'spo_x', status: 'PAID' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(paidOrderRow({ id: 'spo_x' })),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       sparePart: {
@@ -50,6 +51,7 @@ describe('PaymentReconcileService', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
+      outboxEvent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
       $transaction: jest.fn((cb: any) => cb(prisma)),
     };
     advisoryLock = {
@@ -301,7 +303,7 @@ describe('PaymentReconcileService', () => {
     );
     // Not settled: moved to the back of the queue so other rows get a turn.
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay_rec_1', status: { in: ['PENDING', 'AUTHORIZED'] } },
+      where: { id: 'pay_rec_1', status: { in: ['PENDING', 'AUTHORIZED', 'FAILED'] } },
       data: { updatedAt: expect.any(Date) },
     });
   });
@@ -353,7 +355,7 @@ describe('PaymentReconcileService', () => {
     );
     // Not settled: moved to the back of the queue so other rows get a turn.
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay_rec_1', status: { in: ['PENDING', 'AUTHORIZED'] } },
+      where: { id: 'pay_rec_1', status: { in: ['PENDING', 'AUTHORIZED', 'FAILED'] } },
       data: { updatedAt: expect.any(Date) },
     });
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
@@ -404,7 +406,8 @@ describe('PaymentReconcileService', () => {
     );
 
     await withOrderPayments.reconcile();
-    const where = prisma.sparePartOrder.findMany.mock.calls[0][0].where;
+    const { where, orderBy } = prisma.sparePartOrder.findMany.mock.calls[0][0];
+    expect(orderBy).toEqual({ updatedAt: 'asc' }); // longest unchecked first, or the newest never get a turn
     expect(where.createdAt.gt.getTime()).toBeGreaterThan(Date.now() - 7 * 86_400_000 - 5000);
     expect(prisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
       where: { id: 'spo_1', status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },

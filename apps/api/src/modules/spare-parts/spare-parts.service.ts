@@ -13,6 +13,7 @@ import {
   assertProviderNotSuspended,
   isProviderSuspended,
 } from '../../common/guards/verified-provider.guard';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateSparePartDto,
@@ -35,9 +36,7 @@ import {
   notifyOrderPlaced,
   notifyOrderRefunded,
 } from './spare-part-notifications';
-import { enqueueOrderPaid } from './spare-part-notifications';
 import { NotificationsService } from '../notifications/notifications.service';
-import { OutboxService } from '../notifications/outbox.service';
 import { PAYMENT_GATEWAY, PaymentGateway } from '../payments/interfaces/payment-gateway.interface';
 import {
   buildCursorWhere,
@@ -68,7 +67,6 @@ export class SparePartsService {
     private readonly prisma: PrismaService,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
     private readonly notifications: NotificationsService,
-    private readonly outbox: OutboxService,
   ) {}
 
   private async notificationContext(order: {
@@ -434,85 +432,104 @@ export class SparePartsService {
       );
     }
 
-    const totalAmount = Number(part.price) * quantity;
+    // Counted in paise: 10.03 × 3 as a plain number is 30.08999…, which never equals the saved 30.09.
+    const totalAmount = (Math.round(Number(part.price) * 100) * quantity) / 100;
 
-    const existingPending = await this.prisma.sparePartOrder.findFirst({
-      where: {
-        sparePartId: partId,
-        customerId,
-        status: 'PENDING',
-        deletedAt: null,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
+    // FAILED too: it can still be paid, so a second order next to it could charge the customer twice.
+    const unpaid: Prisma.SparePartOrderWhereInput = {
+      sparePartId: partId,
+      customerId,
+      status: { in: ['PENDING', 'FAILED'] },
+      deletedAt: null,
+    };
     // Reuse an open gateway order so retries don't create duplicate charges,
     // but only for the SAME order: a new quantity or address must not be
-    // silently replaced by the old one (charged for 1 after asking for 3).
-    const sameOrder =
-      existingPending &&
-      existingPending.quantity === quantity &&
-      existingPending.shippingName === (dto.shippingName ?? null) &&
-      existingPending.shippingPhone === (dto.shippingPhone ?? null) &&
-      existingPending.shippingAddress === (dto.shippingAddress ?? null) &&
-      existingPending.shippingCity === (dto.shippingCity ?? null) &&
-      existingPending.shippingPincode === (dto.shippingPincode ?? null);
-    if (existingPending && !sameOrder) {
-      // Superseded. If it still gets paid somehow, the captured-payment
-      // webhook refunds CANCELLED orders automatically.
-      await this.prisma.sparePartOrder.updateMany({
-        where: { id: existingPending.id, status: 'PENDING' },
+    // silently replaced by the old one (charged for 1 after asking for 3), nor
+    // may a new price. A day at most: the reconcile job stops looking for a
+    // lost payment when the order is a week old.
+    const same: Prisma.SparePartOrderWhereInput = {
+      ...unpaid,
+      quantity,
+      totalAmount,
+      shippingName: dto.shippingName ?? null,
+      shippingPhone: dto.shippingPhone ?? null,
+      shippingAddress: dto.shippingAddress ?? null,
+      shippingCity: dto.shippingCity ?? null,
+      shippingPincode: dto.shippingPincode ?? null,
+      gatewayOrderId: { not: null },
+      createdAt: { gt: new Date(Date.now() - 24 * 60 * 60_000) },
+    };
+    const newestSame = { where: same, orderBy: { createdAt: 'desc' as const } };
+
+    const unpaidBefore = await this.prisma.sparePartOrder.findMany({ where: unpaid, select: { id: true } });
+    // Asked before the transaction, so no lock is held while Razorpay answers.
+    const gatewayOrder = (await this.prisma.sparePartOrder.findFirst(newestSame))
+      ? null
+      : await this.gateway.createOrder({
+          amountInPaise: Math.round(totalAmount * 100),
+          currency: 'INR',
+          receipt: `rcpt_sp_${partId.substring(0, 8)}`,
+          notes: { sparePartId: partId, customerId },
+        });
+
+    const { order, isNew } = await this.prisma.$transaction(async (tx) => {
+      // One purchase at a time per customer: two phones buying at once must end up on one order.
+      const locked = await tx.$executeRaw`SELECT 1 FROM "customer_profiles" WHERE "id" = ${customerId} AND "deletedAt" IS NULL FOR NO KEY UPDATE`;
+      if (!locked) throw new ConflictException('This account can no longer place orders.');
+      const reused = await tx.sparePartOrder.findFirst(newestSame);
+      const superseded = await tx.sparePartOrder.findMany({
+        where: { ...unpaid, id: { not: reused?.id } },
+        select: { id: true },
+      });
+      // If a cancelled one still gets paid somehow, the captured-payment
+      // webhook refunds it automatically.
+      const cancelled = await tx.sparePartOrder.updateMany({
+        where: { id: { in: superseded.map((o) => o.id) }, status: { in: ['PENDING', 'FAILED'] } },
         data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED' },
       });
-    }
-    if (sameOrder && existingPending?.gatewayOrderId) {
-      return {
-        orderId: existingPending.id,
-        quantity: existingPending.quantity,
-        totalAmount: Number(existingPending.totalAmount),
-        currency: existingPending.currency,
-        razorpayOrderId: existingPending.gatewayOrderId,
-        keyId: env.RAZORPAY_KEY_ID || 'rzp_test_mock',
-      };
-    }
+      const justPaid = await tx.sparePartOrder.count({
+        where: { id: { in: unpaidBefore.map((o) => o.id) }, status: 'PAID' },
+      });
+      // An earlier order was paid or cancelled this very moment: don't sell the part a second time.
+      if (justPaid > 0 || cancelled.count !== superseded.length || (!reused && !gatewayOrder)) {
+        throw new ConflictException('Your earlier order for this part just changed. Check your orders, then try again.');
+      }
+      if (reused) return { order: reused, isNew: false };
 
-    const gatewayOrder = await this.gateway.createOrder({
-      amountInPaise: Math.round(totalAmount * 100),
-      currency: 'INR',
-      receipt: `rcpt_sp_${partId.substring(0, 8)}`,
-      notes: { sparePartId: partId, customerId },
+      const created = await tx.sparePartOrder.create({
+        data: {
+          sparePartId: partId,
+          providerId: part.providerId,
+          customerId,
+          quantity,
+          unitPrice: part.price,
+          totalAmount,
+          currency: 'INR',
+          status: 'PENDING',
+          fulfillmentStatus: 'PENDING',
+          shippingName: dto.shippingName,
+          shippingPhone: dto.shippingPhone,
+          shippingAddress: dto.shippingAddress,
+          shippingCity: dto.shippingCity,
+          shippingPincode: dto.shippingPincode,
+          gatewayOrderId: gatewayOrder!.orderId,
+        },
+      });
+      return { order: created, isNew: true };
     });
 
-    const order = await this.prisma.sparePartOrder.create({
-      data: {
-        sparePartId: partId,
-        providerId: part.providerId,
-        customerId,
-        quantity,
-        unitPrice: part.price,
-        totalAmount,
-        currency: 'INR',
-        status: 'PENDING',
-        fulfillmentStatus: 'PENDING',
-        shippingName: dto.shippingName,
-        shippingPhone: dto.shippingPhone,
-        shippingAddress: dto.shippingAddress,
-        shippingCity: dto.shippingCity,
-        shippingPincode: dto.shippingPincode,
-        gatewayOrderId: gatewayOrder.orderId,
-      },
-    });
-
-    void this.notificationContext(order)
-      .then((context) => notifyOrderPlaced(this.notifications, context))
-      .catch(() => {});
+    if (isNew) {
+      void this.notificationContext(order)
+        .then((context) => notifyOrderPlaced(this.notifications, context))
+        .catch(() => {});
+    }
 
     return {
       orderId: order.id,
       quantity: order.quantity,
       totalAmount: Number(order.totalAmount),
       currency: order.currency,
-      razorpayOrderId: gatewayOrder.orderId,
+      razorpayOrderId: order.gatewayOrderId as string,
       keyId: env.RAZORPAY_KEY_ID || 'rzp_test_mock',
     };
   }
@@ -590,22 +607,13 @@ export class SparePartsService {
     }
 
     // STEP 1: shared idempotent settlement (same fn the webhook uses)
-    const settled = await this.prisma.$transaction(async (tx) => {
-      const result = await settleSparePartOrderPayment(
+    const settled = await this.prisma.$transaction((tx) =>
+      settleSparePartOrderPayment(
         tx,
         { orderId: order.id, sparePartId: order.sparePartId, quantity: order.quantity },
         { gatewayPaymentId: dto.razorpayPaymentId, gatewayOrderId: dto.razorpayOrderId },
-      );
-
-      // STEP 5 — outbox: written in the same tx as the settlement, so a
-      // rollback deletes the notification alongside the work.
-      if (result.applied) {
-        const context = await this.notificationContext(order);
-        await enqueueOrderPaid(this.outbox, tx, context);
-      }
-
-      return result;
-    });
+      ),
+    );
 
     if (settled.outOfStock) {
       await refundCancelledSpareOrder(this.prisma, this.gateway, {

@@ -24,7 +24,6 @@ import {
 } from '../../common/state-machines/state-machines';
 import { NotificationsService } from '../notifications/notifications.service';
 import { refundCancelledSpareOrder, settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
-import { notifyOrderPaid } from '../spare-parts/spare-part-notifications';
 import { env } from '../../config/env.config';
 import { ensureCaptured } from './ensure-captured';
 
@@ -416,16 +415,10 @@ export class PaymentsService {
               where: { gatewayOrderId: orderId },
               select: {
                 id: true,
-                ref: true,
                 sparePartId: true,
                 quantity: true,
                 status: true,
-                customerId: true,
-                providerId: true,
                 totalAmount: true,
-                sparePart: { select: { name: true } },
-                customer: { select: { userId: true } },
-                provider: { select: { userId: true } },
               },
             });
 
@@ -456,18 +449,6 @@ export class PaymentsService {
               if (settled.outOfStock) {
                 await this.refundCancelledSpareOrder(sparePartOrder.id, gatewayPaymentId, sparePartOrder.totalAmount, 'sold_out_after_capture');
               }
-
-              if (settled.applied) {
-                notifyOrderPaid(this.notifications, {
-                  orderId: sparePartOrder.id,
-                  ref: sparePartOrder.ref,
-                  partName: sparePartOrder.sparePart?.name ?? 'your order',
-                  totalAmount: Number(sparePartOrder.totalAmount),
-                  quantity: sparePartOrder.quantity,
-                  customerUserId: sparePartOrder.customer?.userId,
-                  providerUserId: sparePartOrder.provider?.userId,
-                });
-              }
             }
           }
         }
@@ -483,8 +464,9 @@ export class PaymentsService {
 
           if (payment && payment.status === 'PENDING') {
             validatePaymentTransition(payment.status, 'FAILED', 'SYSTEM');
-            await this.prisma.payment.update({
-              where: { id: payment.id },
+            // Only while still PENDING: a second attempt may have been paid since the read above.
+            await this.prisma.payment.updateMany({
+              where: { id: payment.id, status: 'PENDING' },
               data: { status: 'FAILED' },
             });
             this.logger.warn(`Payment ${payment.id} transitioned to FAILED via webhook`);

@@ -15,12 +15,12 @@ import { ensureCaptured } from '../payments/ensure-captured';
  * STEP 2 — Payment reconciliation.
  *
  * Every `PAYMENT_RECONCILE_INTERVAL`-minute window: scan payments stuck in
- * PENDING/AUTHORIZED beyond `PAYMENT_RECONCILE_WINDOW` (default 15 min),
+ * PENDING/AUTHORIZED/FAILED beyond `PAYMENT_RECONCILE_WINDOW` (default 15 min),
  * ask Razorpay for the truth, and converge local state:
  *
  *   captured/authorized → settleBookingPayment (idempotent claim) — for
  *      booking payments; spare-part orders settle to PAID w/ stock claim.
- *   failed/refunded/error → mark FAILED (FAILED never overwritten later).
+ *   failed → mark FAILED (a later attempt that succeeds still settles it).
  *   not found at gateway (never actually opened) → mark FAILED.
  *
  * Every action is logged and appended to the AuditLog. Gated by an
@@ -82,13 +82,26 @@ export class PaymentReconcileService {
     try {
       const stale = await this.prisma.payment.findMany({
         where: {
-          status: { in: ['PENDING', 'AUTHORIZED'] as never },
+          OR: [
+            { status: { in: ['PENDING', 'AUTHORIZED'] } },
+            // FAILED too: a later attempt on the same Razorpay order can still succeed. Only while the
+            // booking can be paid or changed in the last week, so dead rows aren't asked about forever.
+            {
+              status: 'FAILED',
+              booking: {
+                OR: [
+                  { status: { in: ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS'] } },
+                  { updatedAt: { gt: new Date(Date.now() - 7 * 24 * 60 * 60_000) } },
+                ],
+              },
+            },
+          ],
           // No gateway order = the customer never started paying: nothing to
           // check. Without this, unpaid bookings filled every batch forever.
           gatewayOrderId: { not: null },
           updatedAt: { lt: cutoff },
         },
-        orderBy: { createdAt: 'asc' },
+        orderBy: { updatedAt: 'asc' },
         take: batchSize,
         select: {
           id: true,
@@ -121,7 +134,7 @@ export class PaymentReconcileService {
         // the batch rotates through every row instead of the oldest 25 forever.
         await this.prisma.payment
           .updateMany({
-            where: { id: row.id, status: { in: ['PENDING', 'AUTHORIZED'] as never } },
+            where: { id: row.id, status: { in: ['PENDING', 'AUTHORIZED', 'FAILED'] } },
             data: { updatedAt: new Date() },
           })
           .catch(() => undefined);
@@ -285,7 +298,7 @@ export class PaymentReconcileService {
         // a week passes (by the app, the webhook, or an earlier run of this).
         createdAt: { gt: new Date(Date.now() - 7 * 24 * 60 * 60_000) },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { updatedAt: 'asc' },
       take: batchSize,
       select: {
         id: true,
@@ -392,6 +405,7 @@ export class PaymentReconcileService {
   }
 
   private async markFailed(row: { id: string; status: string }, reason: string): Promise<void> {
+    if (row.status === 'FAILED') return; // still failed: nothing new to record
     const claimed = await this.prisma.payment.updateMany({
       where: { id: row.id, status: { in: ['PENDING', 'AUTHORIZED'] as never } },
       data: { status: 'FAILED' as never },

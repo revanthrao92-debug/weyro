@@ -1,5 +1,5 @@
 import type { NotificationsService } from '../notifications/notifications.service';
-import { OutboxService } from '../notifications/outbox.service';
+import type { OutboxPayload } from '../notifications/outbox.service';
 import { formatRupees } from '../../common/utils/money';
 
 type Notifier = Pick<NotificationsService, 'sendPushNotification'>;
@@ -46,48 +46,23 @@ export function notifyOrderPlaced(
   });
 }
 
-export function enqueueOrderPaid(
-  outbox: OutboxService,
-  tx: Parameters<OutboxService['enqueue']>[0],
-  order: OrderNotificationBase,
-) {
-  const params: Parameters<Notifier['sendPushNotification']>[0] = {
-    userId: order.customerUserId ?? '',
-    title: 'Order confirmed',
-    body: withRef(`Your order for ${order.partName} (quantity ${order.quantity}, ${formatRupees(order.totalAmount)}) is confirmed.`, order),
-    data: { type: 'SPARE_PART_ORDER_PAID', orderId: order.orderId },
-  };
-  if (!params.userId) return;
-  return outbox.enqueue(tx as never, 'spare-part.paid', params, 'expo-push');
-}
-
-export function notifyOrderPaid(
-  notifier: Notifier,
-  order: OrderNotificationBase,
-) {
-  if (order.customerUserId) {
-    notify(notifier, {
-      userId: order.customerUserId,
-      title: 'Payment received',
-      body: withRef(`We received your payment of ${formatRupees(order.totalAmount)} for ${order.partName}.`, order),
-      data: {
-        type: 'SPARE_PART_ORDER_PAID',
-        orderId: order.orderId,
-      },
-    });
-  }
-
-  if (order.providerUserId) {
-    notify(notifier, {
-      userId: order.providerUserId,
+/** What the customer and the dealer are told once an order is paid. Saved by the settlement itself. */
+export function orderPaidAlerts(order: OrderNotificationBase): OutboxPayload[] {
+  const data = { type: 'SPARE_PART_ORDER_PAID', orderId: order.orderId };
+  return [
+    {
+      userId: order.customerUserId ?? undefined,
+      title: 'Order confirmed',
+      body: withRef(`Your order for ${order.partName} (quantity ${order.quantity}, ${formatRupees(order.totalAmount)}) is confirmed.`, order),
+      data,
+    },
+    {
+      userId: order.providerUserId ?? undefined,
       title: 'New paid order',
       body: withRef(`${order.partName}, quantity ${order.quantity}, ${formatRupees(order.totalAmount)}. Please pack and send it.`, order),
-      data: {
-        type: 'SPARE_PART_ORDER_PAID',
-        orderId: order.orderId,
-      },
-    });
-  }
+      data,
+    },
+  ].filter((alert) => alert.userId);
 }
 
 export function notifyOrderCancelled(
