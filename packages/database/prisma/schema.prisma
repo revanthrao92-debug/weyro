@@ -276,6 +276,8 @@ model ProviderProfile {
   userId                String                                 @unique
   user                  User                                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   businessName          String
+  /// The person behind the business, for the admin's ID check. Never returned to customers or logged.
+  ownerName             String?
   providerType          ProviderType
   description           String
   phone                 String

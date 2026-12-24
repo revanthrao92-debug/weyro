@@ -132,6 +132,7 @@ export class AccountDeletionService {
           where: { id: providerId },
           data: {
             businessName: 'Deleted business',
+            ownerName: null,
             description: '',
             phone: '',
             address: 'Deleted',

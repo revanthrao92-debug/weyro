@@ -76,6 +76,8 @@ export type AdminOverview = {
 };
 
 export type AdminProviderDetail = ProviderVerificationRecord & {
+  /** Missing on older servers and for businesses that signed up before 24 Dec 2026. */
+  ownerName?: string | null;
   email: string;
   verificationDocuments?: Record<string, string> | null;
   /** Fingerprint of the documents shown; sent back when approving. */

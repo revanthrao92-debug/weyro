@@ -14,6 +14,12 @@ describe('documents by WhatsApp', () => {
     );
   });
 
+  it('fills in the owner name when it is saved', () => {
+    const url = documentsWhatsAppUrl({ businessName: 'B', phone: '1', ownerName: 'Asha Rao' });
+    expect(textOf(url)).toMatch(/\nOwner name: Asha Rao$/);
+    expect(textOf(documentsWhatsAppUrl({ businessName: 'B', phone: '1', ownerName: null }))).toMatch(/\nOwner name:$/);
+  });
+
   it('keeps a business name with & whole', () => {
     expect(textOf(documentsWhatsAppUrl({ businessName: 'A & R #1 Towing', phone: '1' }))).toContain(
       'Business: A & R #1 Towing\n',

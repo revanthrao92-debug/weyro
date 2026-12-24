@@ -243,7 +243,8 @@ export class QuotationsService {
         .catch(() => {});
     }
 
-    return quote;
+    // The business gets its public details back, not its raw row (that holds the admin's private note).
+    return { ...quote, provider: quote.provider ? toPublicProvider(quote.provider) : quote.provider };
   }
 
   async findByRequest(
@@ -267,6 +268,9 @@ export class QuotationsService {
     const cursorTuple = cursor ? decodeCursor(cursor) : null;
 
     // If customer: can see all quotes on their own request
+    const publicProviders = <T extends { provider: Parameters<typeof toPublicProvider>[0] | null }>(items: T[]) =>
+      items.map((item) => ({ ...item, provider: item.provider ? toPublicProvider(item.provider) : item.provider }));
+
     if (isCustomerOwner || isAdmin) {
       const items = await this.prisma.quotation.findMany({
         where: {
@@ -278,14 +282,7 @@ export class QuotationsService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
       return {
-        items: isAdmin
-          ? items
-          : items.map((item) => ({
-              ...item,
-              provider: item.provider
-                ? toPublicProvider(item.provider)
-                : item.provider,
-            })),
+        items: isAdmin ? items : publicProviders(items),
         nextCursor: nextPageCursor(items, boundedLimit),
       };
     }
@@ -303,7 +300,7 @@ export class QuotationsService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
       return {
-        items,
+        items: publicProviders(items),
         nextCursor: nextPageCursor(items, boundedLimit),
       };
     }

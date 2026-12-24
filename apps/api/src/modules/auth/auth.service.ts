@@ -72,6 +72,12 @@ export function otpRequester(ip?: string): string {
 
 /** Login failure counters: per identifier on one network, and per identifier overall. */
 type LoginLock = { pair: string; id: string };
+/** "First Last" for the admin's ID check; null when a name is missing (RegisterSchema then fills in Customer / User). */
+function ownerNameOf({ firstName, lastName }: Pick<RegisterDto, 'firstName' | 'lastName'>): string | null {
+  const [first, last] = [firstName?.trim(), lastName?.trim()];
+  return !first || !last || first === 'Customer' || last === 'User' ? null : `${first} ${last}`;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -231,6 +237,7 @@ export class AuthService {
             ? {
                 create: {
                   businessName: dto.businessName as string, // required for providers by RegisterSchema
+                  ownerName: ownerNameOf(dto),
                   providerType: dto.providerType || 'MECHANIC',
                   description:
                     dto.description || 'Automotive service & parts specialist',

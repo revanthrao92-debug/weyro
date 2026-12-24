@@ -44,7 +44,7 @@ export default function VerificationDocumentsScreen() {
     );
   }
 
-  const { verificationStatus: status, businessName, phone, accountPhone } = profile.data;
+  const { verificationStatus: status, businessName, ownerName, phone, accountPhone } = profile.data;
 
   if (status === 'VERIFIED') {
     return (
@@ -71,7 +71,7 @@ export default function VerificationDocumentsScreen() {
 
   async function openWhatsApp() {
     try {
-      await Linking.openURL(documentsWhatsAppUrl({ businessName, phone: accountPhone ?? phone }));
+      await Linking.openURL(documentsWhatsAppUrl({ businessName, ownerName, phone: accountPhone ?? phone }));
     } catch {
       notice(`Could not open WhatsApp. Send your documents to ${formatPhone(SUPPORT_WHATSAPP)}.`);
     }

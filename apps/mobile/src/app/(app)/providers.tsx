@@ -224,6 +224,7 @@ function ProviderRow({
           ) : detail.data ? (
             <>
               <View style={styles.detailGrid}>
+                <Detail label="Owner" value={detail.data.ownerName || 'Not given'} />
                 <Detail label="Email" value={detail.data.email} />
                 <Detail label="Address" value={detail.data.address} />
                 <Detail

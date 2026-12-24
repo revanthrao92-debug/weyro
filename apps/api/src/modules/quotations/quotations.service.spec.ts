@@ -247,7 +247,7 @@ describe('QuotationsService authorization and state regressions', () => {
       const createdQuote = {
         id: 'quote-1',
         totalCost: 160,
-        provider: { id: 'prov-1', verificationStatus: 'VERIFIED' },
+        provider: { id: 'prov-1', verificationStatus: 'VERIFIED', auditorNotes: 'private' },
       };
       const tx = setupTransaction('OPEN', createdQuote);
 
@@ -257,7 +257,8 @@ describe('QuotationsService authorization and state regressions', () => {
         shippingCost: 10,
       } as any);
 
-      expect(result).toBe(createdQuote);
+      expect(result).toMatchObject({ id: 'quote-1', totalCost: 160, provider: { id: 'prov-1', verificationStatus: 'VERIFIED' } });
+      expect(result.provider).not.toHaveProperty('auditorNotes'); // the admin's private note
       expect(tx.serviceRequest.updateMany).toHaveBeenCalledWith({
         where: { id: 'req-1', status: 'OPEN' },
         data: { status: 'QUOTES_RECEIVED' },

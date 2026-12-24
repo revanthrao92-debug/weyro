@@ -36,6 +36,8 @@ export type ProviderProfile = {
   id: string;
   userId: string;
   businessName: string;
+  /** Own profile only, never on a public one. Missing on older servers. */
+  ownerName?: string | null;
   providerType: string;
   description: string;
   phone: string;

@@ -159,6 +159,7 @@ export function ProviderProfileScreen() {
         ) : null}
 
         <SectionHead title="Business details" />
+        {profile.ownerName ? <Row label="Owner" value={profile.ownerName} /> : null}
         <Row label="Phone" value={formatPhone(profile.phone)} />
         <Row label="Address" value={profile.address} />
         <Row label="Service area" value={`${profile.serviceRadiusKm} km around you`} />

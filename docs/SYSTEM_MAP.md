@@ -261,7 +261,7 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   booking is open, a payment is AUTHORIZED/CAPTURED/REFUND_PENDING, a PAID parts order isn't
   delivered/cancelled, or a Driver Go trip is open. Otherwise, in one transaction: personal data is
   erased (email null, phone `deleted:<id>` so the number can sign up again, names "Deleted user",
-  addresses, vehicle registration, chat text, KYC documents, push tokens, notifications; on every
+  the business owner's name, addresses, vehicle registration, chat text, KYC documents, push tokens, notifications; on every
   request the title and description too, coordinates set to 0,0 and drop-off point cleared; booking
   `completionNotes` cleared, lifecycle #9), open requests are cancelled, unpaid (PENDING/FAILED) parts
   orders cancelled so an old payment link can't settle them (#15), pending quotes withdrawn, parts
@@ -374,6 +374,11 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   the dashboard or Profile. The admin still approves in the app, with nothing uploaded; **the admin's
   note is the record of what was checked**. The upload endpoint and `useSubmitVerificationDocuments`
   stay unused so uploading can come back; files uploaded before still show for the admin.
+- **The provider's name is saved** (user, 2026-12-24) as `ProviderProfile.ownerName` ("First Last" from
+  sign-up; null when a name was missing and for businesses from before) so the admin can check the ID.
+  Only the admin and the business itself see it: never return it to customers (`toPublicProvider` is an
+  allow-list) and never log it. Quote replies to a business use the same list; the raw row, with the
+  admin's private note, used to go back to it.
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
