@@ -383,6 +383,7 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   alert in the same transaction as the decision (`decisionAlert`, admin.service), only when the status
   really changes, and opens `/verification`, which always loads the latest status. The admin's note is
   never in it. Suspending tells the business nothing (its customers are still told).
+  The row is locked while deciding, so two admins at once send one alert; the last decision stands.
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject

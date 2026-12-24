@@ -64,6 +64,7 @@ describe('AdminService.verifyProvider', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -80,6 +81,7 @@ describe('AdminService.verifyProvider', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'provider-1', verificationStatus: 'REJECTED', createdAt: new Date() }),
       },
+      $queryRaw: jest.fn().mockResolvedValue([{ verificationStatus: 'PENDING' }]),
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -173,6 +175,20 @@ describe('AdminService.verifyProvider', () => {
     const sent = prisma.outboxEvent.createMany.mock.calls[0][0].data;
     expect(sent.map((e: any) => e.payload.userId)).toEqual(['c1', 'c2']);
     expect(sent[0].payload.title).toBe('Deccan Auto Care is paused on Weyro');
+  });
+
+  it('suspending what another admin suspended a moment ago tells nobody twice', async () => {
+    const row = { id: 'provider-1', userId: 'usr-p', verificationStatus: 'VERIFIED', createdAt: new Date() };
+    prisma.providerProfile.findFirst.mockResolvedValue(row);
+    prisma.$queryRaw.mockResolvedValue([{ verificationStatus: 'SUSPENDED' }]);
+    prisma.providerProfile.findUniqueOrThrow.mockResolvedValue({ ...row, verificationStatus: 'SUSPENDED' });
+    const revocation = { revokeUser: jest.fn() };
+    service = new AdminService(prisma, {} as PaymentsService, undefined, revocation as any);
+
+    await service.verifyProvider('provider-1', { status: 'SUSPENDED' }, 'admin-1');
+
+    expect(revocation.revokeUser).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create.mock.calls[0][0].data.oldValues).toEqual({ status: 'SUSPENDED' });
   });
 
   it('rejects a missing provider', async () => {

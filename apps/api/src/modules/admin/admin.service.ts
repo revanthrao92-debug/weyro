@@ -311,7 +311,11 @@ export class AdminService {
     // Only an approval is tied to the documents: a suspend or reject must land even if the business
     // is re-uploading at that moment.
     // The decision and its audit row commit together (audit 23 Dec #12): no decision without a record.
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { updated, oldStatus } = await this.prisma.$transaction(async (tx) => {
+      // Locked, so two admins deciding at once go one after the other: one alert, and a true old status.
+      const [locked] = await tx.$queryRaw<{ verificationStatus: string }[]>`
+        SELECT "verificationStatus" FROM "provider_profiles" WHERE "id" = ${id} FOR UPDATE`;
+      const oldStatus = locked?.verificationStatus ?? provider.verificationStatus;
       const { count } = await tx.providerProfile.updateMany({
         where:
           dto.status === 'VERIFIED'
@@ -335,14 +339,14 @@ export class AdminService {
           action: 'provider.verify',
           entityType: 'ProviderProfile',
           entityId: id,
-          oldValues: { status: provider.verificationStatus },
+          oldValues: { status: oldStatus },
           newValues: {
             status: row.verificationStatus,
             auditorNotes: dto.auditorNotes ?? null,
           },
         },
       });
-      const alert = row.verificationStatus === provider.verificationStatus ? null : decisionAlert(provider.verificationStatus, row.verificationStatus);
+      const alert = row.verificationStatus === oldStatus ? null : decisionAlert(oldStatus, row.verificationStatus);
       if (alert) {
         await tx.outboxEvent.create({
           data: {
@@ -356,14 +360,14 @@ export class AdminService {
           },
         });
       }
-      return row;
+      return { updated: row, oldStatus };
     });
 
     // Customers must see the new status (badge, suspension) now, not after the 5-minute cache.
     await this.cache?.del(`provider:public:${id}`);
 
     // M10: suspension must take effect NOW, not when the access token expires.
-    if (dto.status === 'SUSPENDED' && provider.verificationStatus !== 'SUSPENDED') {
+    if (dto.status === 'SUSPENDED' && oldStatus !== 'SUSPENDED') {
       await this.revocation?.revokeUser(provider.userId);
       await this.notifyCustomersOfSuspension(provider.id, provider.businessName);
     }

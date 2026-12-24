@@ -18,6 +18,8 @@ describe('Provider approval (Postgres)', () => {
   const API = '/api/v1';
   const OWNER = 'Ownerfirst Ownerlast';
   const NOTE = 'PRIVATE-ADMIN-NOTE';
+  const REVIEWER = 'PRIVATE-REVIEWER';
+  const DOCUMENT = 'PRIVATE-DOCUMENT';
   const suffix = String(Date.now()).slice(-7);
   let seq = 0;
   let app: INestApplication;
@@ -105,7 +107,7 @@ describe('Provider approval (Postgres)', () => {
       const driver = await signUp('PROVIDER', { providerType: 'DRIVER' });
       await prisma.providerProfile.updateMany({
         where: { id: { in: [garage.profileId, dealer.profileId, driver.profileId] } },
-        data: { verificationStatus: 'VERIFIED', auditorNotes: NOTE },
+        data: { verificationStatus: 'VERIFIED', auditorNotes: NOTE, verifiedBy: REVIEWER, verificationDocuments: { file: DOCUMENT } },
       });
       const all = Array.from({ length: 7 }, (_, weekday) => ({ weekday, startMinute: 0, endMinute: 1440 }));
       const driverProfile = { isOnline: true, hourlyRate: 200, dailyRate: 1500, availability: { create: all } };
@@ -142,6 +144,9 @@ describe('Provider approval (Postgres)', () => {
       await get('booking', `/bookings/${job.id}`);
       await get('bookings', '/bookings');
       await get('chats', '/chat/threads');
+      for (const path of [`/damage-requests/${req.body.id}`, `/bookings/${job.id}`, '/auth/me', '/providers/me']) {
+        keep(forBusiness, path, await http().get(`${API}${path}`).set(as(garage)));
+      }
       keep(forCustomer, 'open chat', await http().post(`${API}/chat/threads`).set(as(customer)).send({ providerId: garage.profileId }));
       await get('public profile', `/providers/${garage.profileId}`);
       await get('reviews', `/providers/${garage.profileId}/reviews`);
@@ -169,8 +174,10 @@ describe('Provider approval (Postgres)', () => {
       const showing = (from: Record<string, unknown>, text: string) =>
         Object.entries(from).filter(([, body]) => JSON.stringify(body).includes(text)).map(([name]) => name);
       expect(showing(forCustomer, 'Ownerfirst')).toEqual([]);
-      expect(showing(forCustomer, NOTE)).toEqual([]);
-      expect(showing(forBusiness, NOTE)).toEqual([]);
+      for (const secret of [NOTE, REVIEWER, DOCUMENT]) {
+        expect(showing(forCustomer, secret)).toEqual([]);
+        expect(showing(forBusiness, secret)).toEqual([]);
+      }
     });
 
     it('is cleared when the business deletes its account', async () => {
@@ -221,6 +228,21 @@ describe('Provider approval (Postgres)', () => {
       // Deciding the same thing again tells nobody anything new.
       expect((await decide(garage, to)).status).toBe(200);
       expect(await alerts(garage)).toHaveLength(1);
+    });
+
+    it('two admins deciding at the same moment send one alert, and the record shows the real old status', async () => {
+      const garage = await garageWith('PENDING');
+      const both = await prisma.$transaction(async (tx) => {
+        // Holding the row makes both decisions start before either is saved.
+        await tx.$executeRaw`SELECT 1 FROM "provider_profiles" WHERE "id" = ${garage.profileId} FOR UPDATE`;
+        const decisions = [decide(garage, 'VERIFIED'), decide(garage, 'VERIFIED')];
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return { decisions };
+      }, { timeout: 10_000 });
+      expect((await Promise.all(both.decisions)).map((res) => res.status)).toEqual([200, 200]);
+      expect(await alerts(garage)).toHaveLength(1);
+      const records = await prisma.auditLog.findMany({ where: { entityId: garage.profileId, action: 'provider.verify' } });
+      expect(records.map((row) => (row.oldValues as { status: string }).status).sort()).toEqual(['PENDING', 'VERIFIED']);
     });
 
     it('suspending sends the business nothing', async () => {
