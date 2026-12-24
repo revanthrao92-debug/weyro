@@ -160,7 +160,8 @@ describe('Provider approval (Postgres)', () => {
       await get('order page', `/spare-parts/orders/${order.orderId}`);
       await get('orders', '/spare-parts/orders/my');
 
-      const startAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+      // Noon in India, at least a day ahead: a trip must fit inside one day, so "now" fails late in the evening.
+      const startAt = `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T06:30:00.000Z`;
       const drivers = await get('drivers', `/driver-go/drivers?startAt=${startAt}&durationHours=2`);
       expect(JSON.stringify(drivers)).toContain(driver.profileId); // the list really had our driver in it
       const trip = keep(forCustomer, 'book driver', await http().post(`${API}/driver-go/bookings`).set(as(customer)).send({
