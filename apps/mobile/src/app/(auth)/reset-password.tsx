@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import {
-  View,
-  Text,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-} from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Input, Button, BackButton } from '@/components/ui';
-import { palette, spacing, typography } from '@/theme';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  AuthBottom,
+  AuthButton,
+  AuthField,
+  AuthFooter,
+  AuthScreen,
+  AuthTitle,
+  authText,
+} from '@/components/AuthForm';
+import { spacing } from '@/theme';
 import { notice } from '@/lib/confirm';
 
 export default function ResetPasswordScreen() {
@@ -19,10 +19,10 @@ export default function ResetPasswordScreen() {
   const [phone, setPhone] = useState(phoneParam ?? '');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const { resetPassword } = useAuth();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
 
   async function handleReset() {
     if (!phone || !code || !newPassword) {
@@ -45,60 +45,55 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={[styles.backRow, { paddingTop: insets.top }]}>
-          <BackButton />
-        </View>
-        <View style={styles.header}>
-          <Text style={styles.title}>Reset password</Text>
-          <Text style={styles.subtitle}>
-            Enter your OTP and choose a new password
-          </Text>
-        </View>
-
-        <View>
-          <Input
-            label="Phone number"
-            placeholder="+91 98765 43210"
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-          />
-          <Input
-            label="Verification code"
-            placeholder="123456"
-            value={code}
-            onChangeText={setCode}
-            keyboardType="number-pad"
-            maxLength={6}
-          />
-          <Input
-            label="New password"
-            placeholder="••••••••"
-            value={newPassword}
-            onChangeText={setNewPassword}
-            secureTextEntry
-          />
-        </View>
-
-        <Button title="Reset password" onPress={handleReset} loading={loading} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <AuthScreen back>
+      <AuthTitle
+        title="Set a new password"
+        line="If this number has a Weyro account, you will get a 6-digit code by text."
+      />
+      <AuthField
+        label="Phone"
+        placeholder="+91 98765 43210"
+        value={phone}
+        onChangeText={setPhone}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+      />
+      <AuthField
+        label="Verification code"
+        placeholder="6-digit code"
+        value={code}
+        onChangeText={setCode}
+        keyboardType="number-pad"
+        autoComplete="sms-otp"
+        maxLength={6}
+      />
+      <AuthField
+        label="New password"
+        placeholder="Choose a password"
+        value={newPassword}
+        onChangeText={setNewPassword}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="new-password"
+        secureTextEntry={!showPassword}
+        action={{
+          label: showPassword ? 'Hide' : 'Show',
+          accessibilityLabel: showPassword ? 'Hide password' : 'Show password',
+          onPress: () => setShowPassword((value) => !value),
+        }}
+      />
+      <Text style={[authText.help, styles.help]}>At least 8 characters.</Text>
+      <AuthBottom>
+        <AuthButton
+          title={loading ? 'Saving…' : 'Save new password'}
+          onPress={() => void handleReset()}
+          disabled={loading}
+          busy={loading}
+        />
+        <AuthFooter text="No code?" link="Go back and resend" onPress={() => router.back()} />
+      </AuthBottom>
+    </AuthScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
-  backRow: { paddingHorizontal: spacing.xl, paddingBottom: spacing.md },
-  scrollContent: { flexGrow: 1, padding: spacing.xl, justifyContent: 'center' },
-  header: { marginBottom: spacing.xl },
-  title: { ...typography.display, color: palette.textPrimary, marginBottom: spacing.xs },
-  subtitle: { ...typography.body, color: palette.textSecondary },
-});
+const styles = StyleSheet.create({ help: { marginTop: spacing.sm } });

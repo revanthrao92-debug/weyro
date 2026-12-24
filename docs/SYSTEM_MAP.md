@@ -367,6 +367,7 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   pills, fields and button live in `components/AuthForm.tsx`, for these screens only.
   Create account offers **Customer or Provider only** (24 Dec): "Both" is no longer offered, but the
   BOTH role stays everywhere else and existing Both accounts keep working.
+  The password reset screens say "If this number has a Weyro account": never reveal who has one.
 - UI: open "lined rows" style, no rounded boxes (except the white sign-in screens); status tags are coloured text only. The Home top
   photo is the user's car-parts picture shown clean (no dark shade, no tap spots), text below it.
 - Home "What do you need?": six tiles, 3 across (6 across on wide screens), no frames. Each subject
