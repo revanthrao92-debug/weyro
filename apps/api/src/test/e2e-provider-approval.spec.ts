@@ -10,6 +10,7 @@ import { AppModule } from '../app.module';
 import { env } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../modules/auth/auth.service';
+import { RegisterDto } from '../modules/auth/dto/auth.dto';
 import { seedRegisterOtp } from './otp-helper';
 
 type Session = { token: string; userId: string; profileId: string };
@@ -30,21 +31,19 @@ describe('Provider approval (Postgres)', () => {
   const as = (s: Session) => ({ Authorization: `Bearer ${s.token}` });
   const newPhone = () => `+9174${suffix.slice(-6)}${String(seq++).padStart(2, '0')}`;
 
-  /** Through the real sign-up route, so the shared validation (and its default names) runs. */
+  /** The real validation (with its default names) and service, not the route: that allows only 10 sign-ups a minute. */
   const signUp = async (role: 'CUSTOMER' | 'PROVIDER' | 'BOTH', extra: object = {}): Promise<Session> => {
     const phone = newPhone();
-    const res = await http().post(`${API}/auth/register`).send({
+    const { user, accessToken } = (await app.get(AuthService).register(RegisterDto.schema.parse({
       email: `e2e-approval-${suffix}-${seq}@example.com`, phone, otpCode: await seedRegisterOtp(prisma, phone),
       password: 'Approve12345!', role, firstName: ' Ownerfirst ', lastName: 'Ownerlast ',
       ...(role === 'CUSTOMER'
         ? { firstName: 'Priya', lastName: 'Rao' }
         : { providerType: 'GARAGE', businessName: `Approval Garage ${seq}`, address: 'Madhapur', latitude: 17.44, longitude: 78.39 }),
       ...extra,
-    });
-    expect(res.status).toBe(201);
-    users.push(res.body.user.id);
-    const profileId = role === 'CUSTOMER' ? res.body.user.customerProfile.id : res.body.user.providerProfile.id;
-    return { token: res.body.accessToken, userId: res.body.user.id, profileId };
+    }) as RegisterDto)) as { accessToken: string; user: any };
+    users.push(user.id);
+    return { token: accessToken, userId: user.id, profileId: (role === 'CUSTOMER' ? user.customerProfile : user.providerProfile).id };
   };
   const savedName = async (s: Session) =>
     (await prisma.providerProfile.findUniqueOrThrow({ where: { id: s.profileId } })).ownerName;
@@ -188,18 +187,10 @@ describe('Provider approval (Postgres)', () => {
   });
 
   describe('the alert when the admin decides', () => {
-    /** Straight to the service: the route allows only a few sign-ups a minute from one address. */
     const garageWith = async (verificationStatus: string): Promise<Session> => {
-      const phone = newPhone();
-      const { user, accessToken } = (await app.get(AuthService).register({
-        email: `e2e-approval-${suffix}-${seq}@example.com`, phone, otpCode: await seedRegisterOtp(prisma, phone),
-        password: 'Approve12345!', role: 'PROVIDER', firstName: 'Ownerfirst', lastName: 'Ownerlast',
-        providerType: 'GARAGE', businessName: `Approval Garage ${seq}`, address: 'Madhapur', latitude: 17.44, longitude: 78.39,
-      } as never)) as { accessToken: string; user: any };
-      users.push(user.id);
-      const profileId = user.providerProfile.id;
-      await prisma.providerProfile.update({ where: { id: profileId }, data: { verificationStatus: verificationStatus as never } });
-      return { token: accessToken, userId: user.id, profileId };
+      const garage = await signUp('PROVIDER');
+      await prisma.providerProfile.update({ where: { id: garage.profileId }, data: { verificationStatus: verificationStatus as never } });
+      return garage;
     };
     const decide = async (garage: Session, status: string) => {
       const detail = await http().get(`${API}/admin/providers/${garage.profileId}`).set(admin);
