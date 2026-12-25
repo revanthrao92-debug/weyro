@@ -18,7 +18,7 @@ import {
   displayFamily,
   fontFamilyMono,
 } from '@/theme';
-import { formatDate, labelize } from '@/utils/format';
+import { formatDate, fuelLabel } from '@/utils/format';
 import { isNotFound } from '@/services/api-client';
 
 export default function VehicleDetailScreen() {
@@ -73,7 +73,7 @@ export default function VehicleDetailScreen() {
           {[
             ['Year', String(vehicle.year)],
             ['Registration', vehicle.registrationNumber],
-            ['Fuel', labelize(vehicle.fuelType)],
+            ['Fuel', fuelLabel(vehicle.fuelType)],
             ...(vehicle.vinNumber ? [['VIN', vehicle.vinNumber] as [string, string]] : []),
             ['Added', formatDate(vehicle.createdAt)],
           ].map(([label, value], i) => (

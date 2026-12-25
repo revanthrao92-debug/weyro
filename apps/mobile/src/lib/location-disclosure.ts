@@ -57,3 +57,18 @@ export async function requestBackgroundLocation(): Promise<Location.LocationPerm
   if (!(await disclose('Share your location during jobs?', BACKGROUND_DISCLOSURE))) return current;
   return Location.requestBackgroundPermissionsAsync();
 }
+
+/** Where the phone is now. Fails after 20 seconds: some phones never answer when they can't get a fix. */
+export async function currentPosition(): Promise<Location.LocationObject> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Location timed out')), 20_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

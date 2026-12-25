@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PopupPage } from './PopupPage';
 import { Check, ChevronDown, PenLine, Search, X } from 'lucide-react-native';
 import { palette, radii, spacing, typography } from '@/theme';
 
@@ -98,7 +99,7 @@ export function PickerField({
         </Text>
       ) : null}
 
-      <Modal visible={open} animationType="slide" onRequestClose={close} presentationStyle="pageSheet">
+      <PopupPage visible={open} onRequestClose={close} presentationStyle="pageSheet">
         {/* iPhone: the list does it itself, because this sheet starts below the top of the screen. */}
         <KeyboardAvoidingView
           behavior="padding"
@@ -155,7 +156,7 @@ export function PickerField({
             }
           />
         </KeyboardAvoidingView>
-      </Modal>
+      </PopupPage>
     </View>
   );
 }

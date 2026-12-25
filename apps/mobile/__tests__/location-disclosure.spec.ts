@@ -4,11 +4,14 @@ import * as Location from 'expo-location';
 import {
   BACKGROUND_DISCLOSURE,
   LOCATION_PURPOSE,
+  currentPosition,
   requestBackgroundLocation,
   requestForegroundLocation,
 } from '../src/lib/location-disclosure';
 
 jest.mock('expo-location', () => ({
+  Accuracy: { Balanced: 3 },
+  getCurrentPositionAsync: jest.fn(),
   getForegroundPermissionsAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   getBackgroundPermissionsAsync: jest.fn(),
@@ -62,5 +65,23 @@ describe('location prominent disclosure (Google Play)', () => {
     expect(alert).toHaveBeenCalledWith('Share your location during jobs?', BACKGROUND_DISCLOSURE, expect.any(Array), expect.anything());
     expect(BACKGROUND_DISCLOSURE).toMatch(/even when the app is closed or not in use/);
     expect(loc.requestBackgroundPermissionsAsync).toHaveBeenCalled();
+  });
+});
+
+describe('currentPosition', () => {
+  const position = { coords: { latitude: 17.4, longitude: 78.4 } };
+
+  it('gives the position when the phone finds it', async () => {
+    loc.getCurrentPositionAsync.mockResolvedValue(position);
+    await expect(currentPosition()).resolves.toBe(position);
+  });
+
+  it('gives up when the phone never answers', async () => {
+    jest.useFakeTimers();
+    loc.getCurrentPositionAsync.mockReturnValue(new Promise(() => {}));
+    const result = expect(currentPosition()).rejects.toThrow();
+    jest.advanceTimersByTime(20_000);
+    await result;
+    jest.useRealTimers();
   });
 });

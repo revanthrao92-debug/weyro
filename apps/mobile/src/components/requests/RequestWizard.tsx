@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { BackHandler, Keyboard, Pressable, ScrollView, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { AuthButton } from '@/components/AuthForm';
 import { Button, ScreenContainer } from '@/components/ui';
@@ -186,6 +186,7 @@ export function RequestWizard() {
 
   const goNext = () => {
     if (!config) return;
+    Keyboard.dismiss(); // or it covers the message about a wrong answer
     const { errors: found } = validateDraft(config, ctx);
     const visible =
       step === 1
@@ -215,6 +216,20 @@ export function RequestWizard() {
     }
     router.back();
   };
+
+  // The phone's own Back button goes one step back too, instead of throwing the request away.
+  useFocusEffect(
+    useCallback(() => {
+      if (step < 2 || submitted) return;
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (submitting) return true;
+        setStep((step - 1) as Step);
+        setFormError(null);
+        return true;
+      });
+      return () => listener.remove();
+    }, [step, submitted, submitting]),
+  );
 
   const submit = async () => {
     if (!config) return;

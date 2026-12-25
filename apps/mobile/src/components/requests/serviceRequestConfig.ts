@@ -807,7 +807,7 @@ export function validateField(
   }
 
   if (field.type === 'date') {
-    if (!isValidISODate(raw)) return 'Use the format DD/MM/YYYY.';
+    if (!isValidISODate(raw)) return 'Enter a real date, like 30/12/2026.';
     if (field.future && raw < todayISO()) return 'Choose today or a later date.';
     if (field.past && raw > todayISO()) return 'Choose today or an earlier date.';
   }

@@ -573,9 +573,10 @@ describe('typed dates', () => {
     expect(dateToText('30/12/20')).toBe('30/12/20');
     expect(dateToText('')).toBe('');
   });
-  it('says the format to use, and does not add "is required" to a question', () => {
+  it('shows a date to copy, and does not add "is required" to a question', () => {
     const date = { key: 'd', label: 'Preferred date', type: 'date', required: true } as const;
-    expect(validateField(date, '30/12/20')).toBe('Use the format DD/MM/YYYY.');
+    expect(validateField(date, '30/12/20')).toBe('Enter a real date, like 30/12/2026.');
+    expect(validateField(date, '45/13/2026')).toBe('Enter a real date, like 30/12/2026.');
     expect(validateField(date, '')).toBe('Preferred date is required.');
     expect(validateField({ ...date, label: 'Is the vehicle drivable?', type: 'chips' }, '')).toBe('Answer this question.');
   });

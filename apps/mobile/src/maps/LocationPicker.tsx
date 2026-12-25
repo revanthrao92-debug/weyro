@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +20,7 @@ import {
   Search,
   X,
 } from 'lucide-react-native';
-import { Button, PressableScale } from '@/components/ui';
+import { Button, PopupPage, PressableScale } from '@/components/ui';
 import { useAddresses } from '@/hooks/useProfile';
 import { MapSurface } from './MapSurface';
 import {
@@ -344,13 +343,12 @@ export function LocationPicker({
   };
 
   const permissionMessage =
-    gps.status === 'denied' || gps.status === 'error' ? gps.message : null;
+    mustChoose && (gps.status === 'denied' || gps.status === 'error') ? gps.message : null;
   const mapVisible = visible;
 
   return (
-    <Modal
+    <PopupPage
       visible={visible}
-      animationType="slide"
       onRequestClose={onClose}
       statusBarTranslucent
       presentationStyle="fullScreen"
@@ -470,7 +468,7 @@ export function LocationPicker({
                           <Text style={styles.resultName} numberOfLines={1}>
                             {place.name}
                           </Text>
-                          <Text style={styles.resultAddress} numberOfLines={1}>
+                          <Text style={styles.resultAddress} numberOfLines={2}>
                             {place.address}
                           </Text>
                         </View>
@@ -657,7 +655,7 @@ export function LocationPicker({
           </KeyboardAvoidingView>
         </View>
       ) : null}
-    </Modal>
+    </PopupPage>
   );
 }
 

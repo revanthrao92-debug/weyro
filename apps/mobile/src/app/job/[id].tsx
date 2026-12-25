@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter, useIsFocused } from 'expo-router';
 import * as Location from 'expo-location';
+import { currentPosition } from '@/lib/location-disclosure';
 import {
   getActiveJobId,
   isJobLocationRunning,
@@ -212,10 +213,8 @@ export default function MechanicJobDetailScreen() {
           })
           .catch(() => {});
       };
-      const current = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      send(current.coords);
+      // Not waited for: sharing has started, and some phones never answer this.
+      void currentPosition().then((position) => send(position.coords)).catch(() => {});
       if (!started) {
         // Background permission not granted: share while Weyro is open only.
         watcher.current = await Location.watchPositionAsync(
@@ -499,11 +498,11 @@ export default function MechanicJobDetailScreen() {
           <Row
             label="Status"
             value={
-              payment?.status
-                ? payment.status.toLowerCase()
-                : booking.status === 'COMPLETED'
-                  ? 'released on completion'
-                  : 'held until completion'
+              !payment
+                ? 'No payment in the app yet'
+                : payment.status === 'CAPTURED'
+                  ? 'Paid, held by Weyro'
+                  : titleize(payment.status)
             }
           />
           <Text style={styles.meta}>

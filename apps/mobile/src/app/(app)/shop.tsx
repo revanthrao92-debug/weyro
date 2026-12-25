@@ -1,6 +1,6 @@
 import { FEATURES } from '@/config/features';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Text, View, Pressable, StyleSheet } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Text, View, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { type SparePart } from '@/hooks/useParts';
 import { usePagedList } from '@/hooks/usePagedList';
@@ -14,7 +14,7 @@ import {
   Filter,
   ClipboardCheck,
 } from 'lucide-react-native';
-import { Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale, ErrorState } from '@/components/ui';
+import { Button, Input, ScreenContainer, Card, StatusPill, EmptyState, Skeleton, FilterBar, AdBanner, FadeSlideIn, PressableScale, ErrorState } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { Image } from 'expo-image';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
@@ -32,6 +32,7 @@ const CATEGORIES = [
 export default function ShopScreen() {
   const [search, setSearch] = useState('');
   const [make, setMake] = useState('');
+  const [typing, setTyping] = useState(false);
   const router = useRouter();
   // Search after typing pauses, not on every keystroke.
   const [query, setQuery] = useState({ search, make });
@@ -48,6 +49,21 @@ export default function ShopScreen() {
   );
   const refreshControl = useRefreshControl(refetch);
 
+  // While searching only the boxes and the parts show, so the results fit above the keyboard.
+  const searching = typing || Boolean(search || make);
+  const listRef = useRef<FlatList>(null);
+  useEffect(() => {
+    if (!typing) return;
+    // Android's Back hides the keyboard but leaves the box focused, so don't wait for the box to blur.
+    const listener = Keyboard.addListener('keyboardDidHide', () => {
+      Keyboard.dismiss();
+      setTyping(false);
+    });
+    return () => listener.remove();
+  }, [typing]);
+  useEffect(() => {
+    if (searching) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [searching]);
 
   if (isLoading) {
     return (
@@ -70,49 +86,53 @@ export default function ShopScreen() {
   // Scrolls with the parts, so the search boxes can move above the keyboard on a small phone.
   const header = (
     <View>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Spare parts</Text>
-        <Text style={styles.title}>Find the right part</Text>
-        <Text style={styles.subtitle}>Genuine parts from verified dealers.</Text>
-      </View>
+      {searching ? null : (
+        <>
+          <View style={styles.header}>
+            <Text style={styles.eyebrow}>Spare parts</Text>
+            <Text style={styles.title}>Find the right part</Text>
+            <Text style={styles.subtitle}>Genuine parts from verified dealers.</Text>
+          </View>
 
-      {/* Category tiles */}
-      <View style={styles.catGrid}>
-        {CATEGORIES.map((c) => (
+          {/* Category tiles */}
+          <View style={styles.catGrid}>
+            {CATEGORIES.map((c) => (
+              <Pressable
+                key={c.label}
+                onPress={() => router.push(`/requests/create?category=SPARE_PART`)}
+                accessibilityRole="button"
+                accessibilityLabel={c.label}
+                className="active:opacity-70"
+                style={styles.catTile}
+              >
+                <View style={styles.catIconWrap}>
+                  <c.Icon size={20} color={palette.textSecondary} strokeWidth={1.7} />
+                </View>
+                <Text style={styles.catLabel} maxFontSizeMultiplier={1.7}>
+                  {c.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {/* Rare-part request banner */}
           <Pressable
-            key={c.label}
-            onPress={() => router.push(`/requests/create?category=SPARE_PART`)}
+            onPress={() => router.push('/requests/create?category=SPARE_PART')}
             accessibilityRole="button"
-            accessibilityLabel={c.label}
-            className="active:opacity-70"
-            style={styles.catTile}
+            accessibilityLabel="Can't find what you need? Upload a photo"
+            className="active:opacity-90"
+            style={styles.rareBanner}
           >
-            <View style={styles.catIconWrap}>
-              <c.Icon size={20} color={palette.textSecondary} strokeWidth={1.7} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rareTitle} maxFontSizeMultiplier={2}>Can&apos;t find what you need?</Text>
+              <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
+                Upload a photo and let dealers find it for you.
+              </Text>
+              <Text style={styles.rareCtaText}>Upload a photo</Text>
             </View>
-            <Text style={styles.catLabel} maxFontSizeMultiplier={2}>
-              {c.label}
-            </Text>
           </Pressable>
-        ))}
-      </View>
-
-      {/* Rare-part request banner */}
-      <Pressable
-        onPress={() => router.push('/requests/create?category=SPARE_PART')}
-        accessibilityRole="button"
-        accessibilityLabel="Can't find what you need? Upload a photo"
-        className="active:opacity-90"
-        style={styles.rareBanner}
-      >
-        <View style={{ flex: 1 }}>
-          <Text style={styles.rareTitle} maxFontSizeMultiplier={2}>Can&apos;t find what you need?</Text>
-          <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
-            Upload a photo and let dealers find it for you.
-          </Text>
-          <Text style={styles.rareCtaText}>Upload a photo</Text>
-        </View>
-      </Pressable>
+        </>
+      )}
 
       <FilterBar>
         <View style={styles.filterBar}>
@@ -122,6 +142,7 @@ export default function ShopScreen() {
           value={search}
           onChangeText={setSearch}
           autoCapitalize="words"
+          onFocus={() => setTyping(true)}
           containerStyle={styles.filterField}
         />
         <Input
@@ -130,6 +151,7 @@ export default function ShopScreen() {
           value={make}
           onChangeText={setMake}
           autoCapitalize="characters"
+          onFocus={() => setTyping(true)}
           containerStyle={styles.filterField}
         />
         </View>
@@ -140,6 +162,7 @@ export default function ShopScreen() {
   return (
     <ScreenContainer chrome="dark" padded={false}>
       <FlatList
+        ref={listRef}
         refreshControl={refreshControl}
         data={parts}
         keyExtractor={(item) => item.id}
@@ -155,7 +178,10 @@ export default function ShopScreen() {
             <EmptyState
               icon={<Package size={28} color={palette.textMuted} />}
               title="No parts found"
-              message="Adjust your search or filters."
+              message="Try other words, or let dealers find it for you."
+              action={
+                <Button title="Upload a photo" onPress={() => router.push('/requests/create?category=SPARE_PART')} />
+              }
             />
           )
         }

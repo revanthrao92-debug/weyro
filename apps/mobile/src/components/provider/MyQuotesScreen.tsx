@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -30,6 +30,7 @@ const FILTERS = ['ALL', 'PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN
 export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const listRef = useRef<FlatList>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const { data, isLoading, refetch } = useMyQuotations({
     status: statusFilter === 'ALL' ? undefined : statusFilter,
@@ -75,6 +76,7 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   return (
     <ScreenContainer chrome="dark" safeBottom={pushed}>
       <FlatList
+        ref={listRef}
         data={quotes}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
@@ -118,7 +120,7 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
             }
           />
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const request = item.request;
           const isEditing = editingId === item.id;
           return (
@@ -180,7 +182,14 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
                     ) : null}
                     {item.status === 'PENDING' ? (
                       <>
-                        <Button title="Edit" onPress={() => setEditingId(item.id)} />
+                        <Button
+                          title="Edit"
+                          onPress={() => {
+                            setEditingId(item.id);
+                            // Once the form is there (and any other one has closed), bring it into view.
+                            setTimeout(() => listRef.current?.scrollToIndex({ index }), 100);
+                          }}
+                        />
                         <Button
                           title="Withdraw"
                           variant="destructive"

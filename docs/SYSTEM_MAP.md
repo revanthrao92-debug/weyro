@@ -409,15 +409,18 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - **Keyboard and bottom bar (26 Dec 2026, found by the test phones):** `ScreenContainer` ends every page
   above the keyboard on both systems (Android draws edge to edge, so the window no longer shrinks by
   itself). Screens don't add their own `KeyboardAvoidingView`; only pop-ups (`Modal`) need one, with
-  `behavior="padding"`. `safeBottom` is for pages **without** the tab bar, because the bar already holds the
-  phone's bottom space. Android 11 keeps white Back/Home icons, so `app/_layout.tsx` puts a dark strip behind them.
+  `behavior="padding"`. Full-page pop-ups use `PopupPage`, not `Modal`: on Android a pop-up is its own window, and
+  without it the map can't be dragged and the clock and Back/Home icons are white on white. `safeBottom` is for pages **without** the tab bar, because the bar already holds the
+  phone's bottom space. Android 11 keeps white Back/Home icons, so `NavStrip` puts a dark strip behind them.
 - **Map picker (26 Dec 2026):** when "Use my current location" fails, the place still on screen (often
   Home) can't be confirmed until the person picks one again, so roadside help isn't sent there by mistake.
   The same holds while the phone is still being located. Moving the pin clears the old address, because the
   business navigates by the address text ("Pickup in maps"): Confirm waits for the lookup or a typed address.
 - **Test phone fixes (26 Dec 2026):** request dates are typed and shown DD/MM/YYYY (`dateFromText`,
   `dateToText`) but stored and sent as YYYY-MM-DD. A disputed or cancelled job shows the steps it really
-  finished (`reachedStatus`, job and booking pages). "Requests near you" on the dashboards counts the same feed the
+  finished (`reachedStatus`, job and booking pages). Finding the phone gives up after 20 seconds
+  (`currentPosition`). The phone's Back button goes one step back in a request. The Shop shows only the search
+  boxes and the parts while someone searches, so results fit above the keyboard. "Requests near you" on the dashboards counts the same feed the
   Requests tab lists (`nearbyCount`); the API's `counts.openRequests` counts every open request in the
   business's categories, everywhere, so the app no longer shows it. Phones only: the app stays portrait, so a
   tablet on its side shows a narrow column.

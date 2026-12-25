@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import * as Location from 'expo-location';
-import { LOCATION_PURPOSE, requestForegroundLocation } from '@/lib/location-disclosure';
+import { LOCATION_PURPOSE, currentPosition, requestForegroundLocation } from '@/lib/location-disclosure';
 import type { LatLng } from './geo';
 
 export type DeviceLocationStatus =
@@ -43,9 +42,7 @@ export function useDeviceLocation() {
         return null;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const position = await currentPosition();
 
       const coords = {
         latitude: position.coords.latitude,

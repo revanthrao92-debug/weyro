@@ -28,6 +28,9 @@ export function titleize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
+/** 'PETROL' → 'Petrol', but 'CNG' stays as it is. */
+export const fuelLabel = (fuel: string): string => (fuel === 'CNG' ? fuel : titleize(fuel));
+
 /** 'SPARE_PART' → 'Spare_part' (original listings variant: case only, keeps underscores) */
 export function plainTitleize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();

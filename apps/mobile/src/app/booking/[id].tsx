@@ -532,7 +532,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.statusDoneSoftBg,
   },
   confirmedText: { ...typography.bodyMedium, color: palette.textPrimary, flexShrink: 1 },
-  providerValue: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+  providerValue: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flex: 1 },
   specMuted: { color: palette.textSecondary, fontWeight: '400' },
   body: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
   metaRow: {

@@ -4,6 +4,7 @@ import { PickerField, PressableScale, Skeleton } from '@/components/ui';
 import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
 import type { Vehicle } from '@/hooks/useProfile';
 import type { ManualVehicle, RequestErrorMap } from './serviceRequestConfig';
+import { fuelLabel } from '@/utils/format';
 import { palette, spacing, typography } from '@/theme';
 
 const YEARS = carYears();
@@ -22,7 +23,7 @@ export type VehicleSelectorProps = {
 };
 
 function vehicleLine(vehicle: Vehicle) {
-  return [vehicle.year, vehicle.fuelType?.toLowerCase()].filter(Boolean).join(' · ');
+  return [vehicle.year, vehicle.fuelType && fuelLabel(vehicle.fuelType)].filter(Boolean).join(' · ');
 }
 
 export function VehicleSelector({

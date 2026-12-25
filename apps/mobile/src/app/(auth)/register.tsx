@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiClient } from '@/services/api-client';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
-import { LOCATION_PURPOSE, requestForegroundLocation } from '@/lib/location-disclosure';
+import { LOCATION_PURPOSE, currentPosition, requestForegroundLocation } from '@/lib/location-disclosure';
 import {
   AuthBottom,
   AuthButton,
@@ -114,9 +114,7 @@ export default function RegisterScreen() {
         );
         return;
       }
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const position = await currentPosition();
       const { latitude, longitude } = position.coords;
       let address = '';
       try {

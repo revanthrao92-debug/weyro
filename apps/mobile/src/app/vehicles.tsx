@@ -5,7 +5,6 @@ import {
   Text,
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   ScrollView,
   StyleSheet,
 } from 'react-native';
@@ -27,6 +26,7 @@ import {
   ButtonRow,
   Chip,
   BackButton,
+  PopupPage,
   PressableScale,
   VehiclePhoto,
   PageHeader,
@@ -37,7 +37,7 @@ import {
   typography,
 } from '@/theme';
 import { ChevronRight, Pencil, Trash2 } from 'lucide-react-native';
-import { titleize as labelize } from '@/utils/format';
+import { fuelLabel } from '@/utils/format';
 import { confirmAction, notice } from '@/lib/confirm';
 import { CAR_MAKES, carYears, modelsFor } from '@/data/indianCars';
 
@@ -163,15 +163,15 @@ export default function VehiclesScreen() {
       )}
 
       {/* Full screen, so the list behind it can't be tapped and the form uses the whole height. */}
-      <Modal visible={showForm} animationType="slide" onRequestClose={saving ? undefined : () => setShowForm(false)}>
+      <PopupPage visible={showForm} onRequestClose={saving ? undefined : () => setShowForm(false)}>
         <KeyboardAvoidingView
           behavior="padding"
-          style={styles.container}
+          style={[styles.container, { paddingTop: insets.top }]}
         >
           <ScrollView
             contentContainerStyle={[
               styles.form,
-              { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xxl },
+              { paddingTop: spacing.lg, paddingBottom: insets.bottom + spacing.xxl },
             ]}
             keyboardShouldPersistTaps="handled"
           >
@@ -228,7 +228,7 @@ export default function VehiclesScreen() {
               {FUEL_TYPES.map((f) => (
                 <Chip
                   key={f}
-                  label={labelize(f)}
+                  label={fuelLabel(f)}
                   selected={fuel === f}
                   onPress={() => setFuel(f as any)}
                 />
@@ -256,7 +256,7 @@ export default function VehiclesScreen() {
             </ButtonRow>
           </ScrollView>
         </KeyboardAvoidingView>
-      </Modal>
+      </PopupPage>
     </ScreenContainer>
   );
 }
@@ -295,12 +295,12 @@ function VehicleItem({
       >
         <VehiclePhoto make={item.make} model={item.model} style={styles.thumb} />
         <View style={styles.itemContent}>
-          <Text style={styles.itemTitle} numberOfLines={1}>
+          <Text style={styles.itemTitle} numberOfLines={2}>
             {item.make} {item.model}
           </Text>
           <Text style={styles.itemReg}>{item.registrationNumber}</Text>
           <Text style={styles.itemMeta}>
-            {item.year} · {labelize(item.fuelType)}
+            {item.year} · {fuelLabel(item.fuelType)}
             {item.color ? ` · ${item.color}` : ''}
           </Text>
         </View>

@@ -39,8 +39,9 @@ export function OptionBoxes({ options, value, onChange, perRow, wrong = false }:
               style={[styles.box, wrong && styles.wrong, isChosen(option) && styles.chosen]}
             >
               <Text style={styles.text} maxFontSizeMultiplier={MAX_SCALE}>
-                {/* U+2060 around the dash: "Evening (4–7)" stays on one line. */}
-                {option.label.replace(/–/g, '\u2060–\u2060')}
+                {/* U+2060 around the dash: "Evening (4–7)" stays on one line. U+200B after a hyphen:
+                    "Pre-purchase" breaks there when it doesn't fit, not inside the word. */}
+                {option.label.replace(/–/g, '\u2060–\u2060').replace(/-/g, '-\u200B')}
               </Text>
             </Pressable>
           ))}

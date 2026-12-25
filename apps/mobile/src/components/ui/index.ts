@@ -7,6 +7,9 @@
 export { ScreenContainer, Card } from './ScreenContainer';
 export type { ScreenContainerProps, CardProps } from './ScreenContainer';
 
+export { NavStrip } from './NavStrip';
+export { PopupPage } from './PopupPage';
+
 export { Button } from './Button';
 export type { ButtonProps } from './Button';
 

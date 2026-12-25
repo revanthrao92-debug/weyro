@@ -6,8 +6,8 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, AppState, Platform, StyleSheet, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PortalHost } from '@rn-primitives/portal';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth , AuthProvider } from '@/hooks/useAuth';
+import { NavStrip } from '@/components/ui/NavStrip';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { ThemeProvider, NAV_THEME } from '@/lib/theme';
 import { colorSchemeName, palette } from '@/theme';
@@ -88,7 +88,6 @@ function NotificationTapRouter() {
 }
 
 function AuthRouter() {
-  const insets = useSafeAreaInsets();
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
   const segments = useSegments();
@@ -143,16 +142,12 @@ function AuthRouter() {
       {Platform.OS !== 'web' ? <NotificationTapRouter /> : null}
       {/* RNR portal host — must stay the last child of the providers. */}
       <PortalHost />
-      {/* Android 11 keeps white Back/Home icons whatever we ask for, so they get a dark strip to show on. */}
-      {Platform.OS === 'android' && Platform.Version === 30 ? (
-        <View pointerEvents="none" style={[styles.navStrip, { height: insets.bottom }]} />
-      ) : null}
+      <NavStrip />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  navStrip: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)' },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.canvas },
 });
