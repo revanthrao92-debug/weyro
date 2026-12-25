@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -71,6 +72,7 @@ export function LocationPicker({
   onConfirm,
 }: LocationPickerProps) {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const { data: savedData } = useAddresses();
   const saved = savedData?.addresses ?? [];
 
@@ -91,7 +93,7 @@ export function LocationPicker({
   const [editingAddress, setEditingAddress] = useState(false);
   // They asked for where they are now and we couldn't find it: the place still on screen (often Home)
   // must be chosen again, or roadside help could be sent there.
-  const [gpsFailed, setGpsFailed] = useState(false);
+  const [mustChoose, setMustChoose] = useState(false);
 
   const gps = useDeviceLocation();
   const skipReverse = useRef(false);
@@ -124,9 +126,10 @@ export function LocationPicker({
           }
         : null);
 
+    // A new object each time: locateMe compares it to see whether the pin has moved since.
     const coords = start
       ? { latitude: start.latitude, longitude: start.longitude }
-      : FALLBACK_CENTER;
+      : { ...FALLBACK_CENTER };
 
     activeCoordinate.current = coords;
     setCenter(coords);
@@ -141,7 +144,8 @@ export function LocationPicker({
     setResolving(false);
     setResolveError(null);
     setShowManual(!hasMapAccess);
-    setGpsFailed(false);
+    setMustChoose(false);
+    setEditingAddress(false);
     skipReverse.current = Boolean(start);
     lastResolved.current = start
       ? `${start.latitude.toFixed(5)},${start.longitude.toFixed(5)}`
@@ -180,7 +184,7 @@ export function LocationPicker({
         setSearchError(
           error instanceof MapRequestError
             ? error.message
-            : 'Search is unavailable. Type the address instead.',
+            : 'Search is unavailable. Move the map instead.',
         );
       } finally {
         if (!controller.signal.aborted) setSearching(false);
@@ -219,16 +223,20 @@ export function LocationPicker({
       setResolving(true);
       try {
         const place = await reverseGeocode(coordinate, controller.signal);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeCoordinate.current !== coordinate) return;
         lastResolved.current = key;
         if (place) {
           setAddress(place.address);
           setLabel(place.name);
           setResolveError(null);
+        } else {
+          setShowManual(true);
+          setResolveError('No address found here. Type the address.');
         }
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeCoordinate.current !== coordinate) return;
         if (error instanceof MapRequestError && error.aborted) return;
+        setShowManual(true);
         setResolveError(
           'Address lookup failed. Check your connection or type the address.',
         );
@@ -240,11 +248,19 @@ export function LocationPicker({
     return () => {
       clearTimeout(timer);
       controller.abort();
+      setResolving(false);
     };
   }, [coordinate, visible]);
 
+  /** The pin moved: the old address must not go out with it. The lookup or the person fills it again. */
+  const clearAddress = () => {
+    setAddress('');
+    lastResolved.current = null;
+  };
+
   const handleCenterChange = (next: LatLng) => {
-    setGpsFailed(false);
+    clearAddress();
+    setMustChoose(false);
     proximity.current = next;
     activeCoordinate.current = next;
     setCenter(next);
@@ -254,7 +270,7 @@ export function LocationPicker({
   };
 
   const selectPlace = (place: Place) => {
-    setGpsFailed(false);
+    setMustChoose(false);
     skipReverse.current = true;
     skipSearch.current = true;
     const next = { latitude: place.latitude, longitude: place.longitude };
@@ -278,7 +294,7 @@ export function LocationPicker({
     latitude: number;
     longitude: number;
   }) => {
-    setGpsFailed(false);
+    setMustChoose(false);
     skipReverse.current = true;
     skipSearch.current = true;
     const next = { latitude: item.latitude, longitude: item.longitude };
@@ -296,9 +312,12 @@ export function LocationPicker({
   };
 
   const locateMe = async () => {
+    const before = activeCoordinate.current;
+    setMustChoose(true); // until the phone is found or a place is chosen
     const coords = await gps.request();
-    setGpsFailed(!coords);
-    if (!coords) return;
+    // A place chosen while we were still looking stands.
+    if (!coords || activeCoordinate.current !== before) return;
+    setMustChoose(false);
     skipReverse.current = false;
     proximity.current = coords;
     activeCoordinate.current = coords;
@@ -307,11 +326,11 @@ export function LocationPicker({
     setZoom(17);
     setResolveError(null);
     setLabel('Current location');
-    setAddress((current) => current.trim() || 'Current location');
+    clearAddress();
   };
 
   const addressUsable = address.trim().length >= 3;
-  const canConfirm = Boolean(coordinate) && addressUsable && !resolving && !gpsFailed;
+  const canConfirm = Boolean(coordinate) && addressUsable && !resolving && !mustChoose;
   const resultsOpen = showResults && (query.trim().length >= 3 || Boolean(searchError));
 
   const confirm = () => {
@@ -411,7 +430,7 @@ export function LocationPicker({
 
               {resultsOpen ? (
                 <ScrollView
-                  style={styles.results}
+                  style={[styles.results, { maxHeight: Math.min(296, height * 0.32) }]}
                   keyboardShouldPersistTaps="handled"
                   contentContainerStyle={styles.resultsContent}
                 >
@@ -427,8 +446,7 @@ export function LocationPicker({
                   ) : results.length === 0 && !searching ? (
                     <View style={styles.resultEmpty}>
                       <Text style={styles.resultEmptyText}>
-                        No matches. Try a nearby landmark, or enter the address
-                        below.
+                        No matches. Try a nearby landmark.
                       </Text>
                     </View>
                   ) : (
@@ -522,7 +540,8 @@ export function LocationPicker({
                     value={address}
                     onChangeText={(value) => {
                       setAddress(value);
-                      setGpsFailed(false);
+                      // Typed words don't move the pin, so they can't stand in for a place on the map.
+                      if (!hasMapAccess) setMustChoose(false);
                       setLabel('');
                     }}
                     placeholder="House / street / landmark"
@@ -626,8 +645,10 @@ export function LocationPicker({
                 disabled={!canConfirm}
               />
               <Text style={styles.footnote}>
-                {gpsFailed
-                  ? 'Search, move the map, or tap a saved place to continue.'
+                {mustChoose
+                  ? hasMapAccess
+                    ? 'Search, move the map, or tap a saved place to continue.'
+                    : 'Type the address to continue.'
                   : coordinate
                   ? 'Used to match nearby providers and price the trip.'
                   : 'Choose a location to continue.'}
@@ -695,7 +716,6 @@ const styles = StyleSheet.create({
   },
   results: {
     marginTop: 6,
-    maxHeight: 296,
     borderRadius: radii.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.borderStrong,

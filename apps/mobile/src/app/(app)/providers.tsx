@@ -94,6 +94,7 @@ export default function ProvidersScreen() {
   return (
     <ScreenContainer chrome="dark" padded={false}>
       <FlatList
+        keyboardShouldPersistTaps="handled"
         refreshControl={refreshControl}
         data={isLoading ? [] : providers}
         keyExtractor={(item) => item.id}

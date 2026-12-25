@@ -37,8 +37,8 @@ export function useDeviceLocation() {
         setState({
           status: 'denied',
           message: permission.canAskAgain
-            ? 'Location permission was denied. Pick a point on the map or type the address.'
-            : 'Location is turned off for Weyro. Pick a point on the map or type the address.',
+            ? 'Location permission was denied.'
+            : 'Location is turned off for Weyro.',
         });
         return null;
       }

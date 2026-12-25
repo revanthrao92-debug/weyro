@@ -4,6 +4,8 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSparePart, useCreateSparePartOrder } from '@/hooks/useParts';
 import { usePay } from '@/hooks/usePayment';
+import { useAuth } from '@/hooks/useAuth';
+import { useAddresses } from '@/hooks/useProfile';
 import {
   ScreenContainer,
   BackButton,
@@ -37,11 +39,18 @@ export default function PartDetailScreen() {
   const createOrder = useCreateSparePartOrder();
   const pay = usePay();
   const [ordering, setOrdering] = useState(false);
-  const [shippingName, setShippingName] = useState('');
-  const [shippingPhone, setShippingPhone] = useState('');
-  const [shippingAddress, setShippingAddress] = useState('');
+  const { user, customerProfile } = useAuth();
+  const home = useAddresses(Boolean(customerProfile)).data?.addresses?.[0]?.address ?? '';
+  // Null until typed in: the box shows the saved profile and address.
+  const [typedName, setShippingName] = useState<string | null>(null);
+  const [typedPhone, setShippingPhone] = useState<string | null>(null);
+  const [typedAddress, setShippingAddress] = useState<string | null>(null);
+  const [typedPincode, setShippingPincode] = useState<string | null>(null);
+  const shippingName = typedName ?? [customerProfile?.firstName, customerProfile?.lastName].filter(Boolean).join(' ');
+  const shippingPhone = typedPhone ?? user?.phone ?? '';
+  const shippingAddress = typedAddress ?? home;
+  const shippingPincode = typedPincode ?? /\b\d{6}\b/.exec(shippingAddress)?.[0] ?? '';
   const [shippingCity, setShippingCity] = useState('');
-  const [shippingPincode, setShippingPincode] = useState('');
   const [quantity, setQuantity] = useState(1);
 
   if (isLoading) {

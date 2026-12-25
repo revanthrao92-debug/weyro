@@ -252,6 +252,12 @@ export function useRequestQuotations(requestId: string, poll = false) {
   });
 }
 
+/** How many requests the "Requests" tab lists, for the dashboards: the same list, so the same number. */
+export function nearbyCount(feed?: { items: unknown[]; nextCursor?: string | null }): string {
+  if (!feed) return '–'; // not known yet
+  return `${feed.items.length}${feed.nextCursor ? '+' : ''}`;
+}
+
 export function useCreateQuotation() {
   const queryClient = useQueryClient();
 
@@ -277,6 +283,7 @@ export function useCreateQuotation() {
       });
       // The request screen decides "form or your quote" from myQuotations.
       queryClient.invalidateQueries({ queryKey: ['myQuotations'] });
+      queryClient.invalidateQueries({ queryKey: ['broadcastFeed'] }); // "Be the first to quote"
       queryClient.invalidateQueries({ queryKey: ['providerDashboard'] });
     },
   });
@@ -345,6 +352,7 @@ export function useUpdateQuotation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['myQuotations'] });
+      queryClient.invalidateQueries({ queryKey: ['broadcastFeed'] }); // "Be the first to quote"
       queryClient.invalidateQueries({ queryKey: ['providerDashboard'] });
     },
   });
@@ -361,6 +369,7 @@ export function useWithdrawQuotation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['myQuotations'] });
+      queryClient.invalidateQueries({ queryKey: ['broadcastFeed'] });
     },
   });
 }

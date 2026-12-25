@@ -163,8 +163,11 @@ export default function HomeScreen() {
           <CarHero
             router={router}
             vehicle={vehicle}
+            loading={vehiclesQuery.isLoading}
             scrollY={scrollY}
-            locationLabel={address?.title === 'Home' ? address.address : address?.title || address?.address}
+            locationLabel={
+              addressesQuery.isLoading ? 'Loading…' : address?.title === 'Home' ? address.address : address?.title || address?.address
+            }
             onLocationPress={() => setLocationOpen(true)}
           />
         </FadeSlideIn>

@@ -14,6 +14,8 @@ import {
   initialValues,
   toggleChip,
   validateField,
+  dateFromText,
+  dateToText,
   initialUrgency,
   resolveUrgency,
   validateDraft,
@@ -535,7 +537,7 @@ describe('Detail Studio (car detailing)', () => {
   it('accepts only listed services and shows them readably', () => {
     expect(validateField(services, 'Foam wash, PPF')).toBeNull();
     expect(validateField(services, 'Foam wash, Free car')).toMatch(/Choose/);
-    expect(validateField(services, '')).toMatch(/required/);
+    expect(validateField(services, '')).toBe('Answer this question.');
     expect(displayFieldValue(services, 'Foam wash, PPF')).toBe('Foam wash, PPF');
   });
 
@@ -551,5 +553,30 @@ describe('Detail Studio (car detailing)', () => {
     expect(buildPayload(SERVICE_CONFIGS.DETAILING, atStudio, { photos: [] }).fulfillmentType).toBe(
       'WORKSHOP_VISIT',
     );
+  });
+});
+
+describe('typed dates', () => {
+  it('reads a date the Indian way and keeps it as YYYY-MM-DD', () => {
+    expect(dateFromText('30/12/2026')).toBe('2026-12-30');
+    expect(dateFromText(' 5-1-2027 ')).toBe('2027-01-05');
+    expect(dateFromText('05.01.2027')).toBe('2027-01-05');
+    expect(dateFromText('2026-12-30')).toBe('2026-12-30');
+  });
+  it('leaves half-typed and impossible dates as typed, so they are refused', () => {
+    expect(dateFromText('30/12/20')).toBe('30/12/20');
+    expect(dateFromText('31/02/2027')).toBe('31/02/2027');
+    expect(dateFromText('12/30/2026')).toBe('12/30/2026');
+  });
+  it('shows a real date day first, anything else as typed', () => {
+    expect(dateToText('2026-12-30')).toBe('30/12/2026');
+    expect(dateToText('30/12/20')).toBe('30/12/20');
+    expect(dateToText('')).toBe('');
+  });
+  it('says the format to use, and does not add "is required" to a question', () => {
+    const date = { key: 'd', label: 'Preferred date', type: 'date', required: true } as const;
+    expect(validateField(date, '30/12/20')).toBe('Use the format DD/MM/YYYY.');
+    expect(validateField(date, '')).toBe('Preferred date is required.');
+    expect(validateField({ ...date, label: 'Is the vehicle drivable?', type: 'chips' }, '')).toBe('Answer this question.');
   });
 });

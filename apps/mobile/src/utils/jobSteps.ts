@@ -39,3 +39,17 @@ export function nextJobStep(job: JobLike): JobStep | null {
       return null;
   }
 }
+
+/** The furthest step a job reached. A disputed or cancelled job keeps the steps it really finished. */
+export function reachedStatus(job: {
+  status: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  /** The only trace of "on the way"; empty when the business never shared its location. */
+  providerLocationUpdatedAt?: string | null;
+}): string {
+  if (job.status !== 'DISPUTED' && job.status !== 'CANCELLED') return job.status;
+  if (job.completedAt) return 'COMPLETED';
+  if (job.startedAt) return 'IN_PROGRESS';
+  return job.providerLocationUpdatedAt ? 'PROVIDER_EN_ROUTE' : 'CONFIRMED';
+}

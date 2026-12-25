@@ -84,6 +84,7 @@ export function RequestWizard() {
   const createRequest = useCreateServiceRequest();
   const { user, customerProfile } = useAuth();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const fieldTops = useRef<Record<string, number>>({});
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -195,6 +196,9 @@ export function RequestWizard() {
     setErrors(visible);
     if (Object.keys(visible).length > 0) {
       setFormError('Check the highlighted fields before continuing.');
+      // To the first wrong question; on step 2 the message at the top says enough.
+      const wrong = config.fields.find(({ key }) => visible[key]);
+      scrollRef.current?.scrollTo({ y: wrong ? fieldTops.current[wrong.key] ?? 0 : 0, animated: true });
       return;
     }
     setFormError(null);
@@ -345,6 +349,9 @@ export function RequestWizard() {
             values={values}
             errors={errors}
             setValue={setValue}
+            onFieldTop={(key, y) => {
+              fieldTops.current[key] = y;
+            }}
             photos={photos}
             setPhotos={setPhotos}
             uploading={uploading}

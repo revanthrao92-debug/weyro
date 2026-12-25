@@ -28,6 +28,7 @@ import { ActionRow } from '@/components/dashboard/ActionRow';
 import { useAuth } from '@/hooks/useAuth';
 import { useChatUnreadCount, useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
+import { nearbyCount, useBroadcastFeed } from '@/hooks/useRequests';
 import { useProviderDashboard } from '@/hooks/useProviderDashboard';
 import { useUpdateProviderProfile } from '@/hooks/useProfile';
 import { displayFamily, palette, spacing, typography } from '@/theme';
@@ -57,6 +58,7 @@ export function DealerDashboard() {
   const { user, providerProfile } = useAuth();
   const query = useProviderDashboard();
   const analytics = useProviderAnalytics(30);
+  const nearby = nearbyCount(useBroadcastFeed().data);
   const { unreadCount } = useNotifications();
   const unreadChats = useChatUnreadCount().data?.unreadCount ?? 0;
   const updateProfile = useUpdateProviderProfile();
@@ -101,8 +103,8 @@ export function DealerDashboard() {
     },
     {
       key: 'requests',
-      show: data.counts.openRequests > 0,
-      label: `${data.counts.openRequests} open request${data.counts.openRequests === 1 ? '' : 's'} near you`,
+      show: nearby !== '0' && nearby !== '–',
+      label: `${nearby} open request${nearby === '1' ? '' : 's'} near you`,
       onPress: () => router.push('/opportunities'),
     },
     {
@@ -235,7 +237,7 @@ export function DealerDashboard() {
               />
               <StatBlock
                 label="Open requests"
-                value={data.counts.openRequests}
+                value={nearby}
                 onPress={() => router.push('/opportunities')}
               />
               <StatBlock label="Quotes" value={data.counts.pendingQuotes} onPress={() => router.push('/my-quotes')} />

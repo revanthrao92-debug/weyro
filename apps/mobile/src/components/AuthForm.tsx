@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -135,6 +135,7 @@ export function AuthField({
   onBlur,
   ...input
 }: Omit<TextInputProps, 'style'> & {
+  ref?: Ref<ComponentRef<typeof TextInput>>;
   label: string;
   /** Text button inside the box, such as Show or Send code. */
   action?: { label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean };

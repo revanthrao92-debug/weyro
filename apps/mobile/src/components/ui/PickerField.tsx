@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, PenLine, Search, X } from 'lucide-react-native';
 import { palette, radii, spacing, typography } from '@/theme';
@@ -99,7 +99,12 @@ export function PickerField({
       ) : null}
 
       <Modal visible={open} animationType="slide" onRequestClose={close} presentationStyle="pageSheet">
-        <View style={[styles.sheet, { paddingTop: Math.max(insets.top, spacing.md) }]}>
+        {/* iPhone: the list does it itself, because this sheet starts below the top of the screen. */}
+        <KeyboardAvoidingView
+          behavior="padding"
+          enabled={Platform.OS === 'android'}
+          style={[styles.sheet, { paddingTop: Math.max(insets.top, spacing.md) }]}
+        >
           <View style={styles.sheetHead}>
             <Text style={styles.sheetTitle}>{title ?? label}</Text>
             <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
@@ -127,6 +132,7 @@ export function PickerField({
             data={matches}
             keyExtractor={(item) => item}
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}
             // "Use …" goes under the matches (so a match is never mis-tapped), or on top when nothing matches.
             ListHeaderComponent={matches.length === 0 ? customRow : undefined}
@@ -148,7 +154,7 @@ export function PickerField({
               !typed ? <Text style={styles.empty}>Type it in the box above.</Text> : undefined
             }
           />
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

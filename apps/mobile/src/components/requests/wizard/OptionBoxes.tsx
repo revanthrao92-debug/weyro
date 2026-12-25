@@ -5,11 +5,13 @@ import type { FieldOption } from '../serviceRequestConfig';
 const MAX_SCALE = 1.4;
 
 /** Answers as rounded boxes in rows. What is chosen is orange; `value` is a list when several can be. */
-export function OptionBoxes({ options, value, onChange, perRow }: {
+export function OptionBoxes({ options, value, onChange, perRow, wrong = false }: {
   options: FieldOption[];
   value: string | string[];
   onChange: (value: string) => void;
   perRow: 2 | 3;
+  /** The answer is missing: red boxes. */
+  wrong?: boolean;
 }) {
   const { width, fontScale } = useWindowDimensions();
   // Fewer per row when a word would break in the middle. The space beside the words (page sides, gaps, box
@@ -34,7 +36,7 @@ export function OptionBoxes({ options, value, onChange, perRow }: {
               accessibilityLabel={option.label}
               onPress={() => onChange(option.value)}
               className="active:opacity-80"
-              style={[styles.box, isChosen(option) && styles.chosen]}
+              style={[styles.box, wrong && styles.wrong, isChosen(option) && styles.chosen]}
             >
               <Text style={styles.text} maxFontSizeMultiplier={MAX_SCALE}>
                 {/* U+2060 around the dash: "Evening (4–7)" stays on one line. */}
@@ -68,6 +70,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
   },
   chosen: { borderColor: palette.primaryButton, backgroundColor: palette.accentSoftBg },
+  wrong: { borderColor: palette.danger },
   text: {
     fontFamily: fontFamilyMedium,
     fontSize: 15,

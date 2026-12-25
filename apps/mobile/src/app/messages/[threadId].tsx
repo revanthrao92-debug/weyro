@@ -130,8 +130,8 @@ export default function MessagesThreadScreen() {
           onPress={openMenu}
           accessibilityRole="button"
           accessibilityLabel={`Report or block ${title}`}
-          hitSlop={10}
           scaleTo={0.9}
+          style={styles.menu}
         >
           <Ellipsis size={22} color={palette.textSecondary} strokeWidth={1.8} />
         </PressableScale>
@@ -216,6 +216,7 @@ const styles = StyleSheet.create({
     borderBottomColor: palette.border,
   },
   topText: { flex: 1 },
+  menu: { width: 48, height: 48, alignItems: 'flex-end', justifyContent: 'center' },
   topLabel: { ...typography.label, color: palette.textMuted },
   topTitle: { ...typography.bodyMedium, color: palette.textPrimary, marginTop: 1 },
   spacer: { width: 0 },

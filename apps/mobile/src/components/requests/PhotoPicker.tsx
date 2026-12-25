@@ -94,7 +94,7 @@ export function PhotoPicker({
       { text: 'Take photo', onPress: () => void takePhoto() },
       { text: 'Choose from library', onPress: () => void pickFromLibrary() },
       { text: 'Cancel', style: 'cancel' },
-    ]);
+    ], { cancelable: true }); // Android: Back closes it
   }
 
   return (
@@ -106,10 +106,11 @@ export function PhotoPicker({
             onPress={() => onChange(images.filter((_, i) => i !== index))}
             accessibilityRole="button"
             accessibilityLabel={`Remove photo ${index + 1}`}
-            hitSlop={8}
-            style={styles.removeBtn}
+            style={styles.removeTarget}
           >
-            <X size={14} color={palette.white} strokeWidth={2.5} />
+            <View style={styles.removeBtn}>
+              <X size={14} color={palette.white} strokeWidth={2.5} />
+            </View>
           </Pressable>
         </View>
       ))}
@@ -128,7 +129,7 @@ export function PhotoPicker({
           ) : (
             <>
               <Plus size={22} color={palette.textSecondary} strokeWidth={2} />
-              <Text style={styles.addLabel} maxFontSizeMultiplier={2}>
+              <Text style={styles.addLabel} maxFontSizeMultiplier={1.4}>
                 Add photo
               </Text>
             </>
@@ -163,10 +164,8 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surfaceAlt,
   },
   thumb: { width: '100%', height: '100%' },
+  removeTarget: { position: 'absolute', top: 0, right: 0, width: 48, height: 48, padding: 4, alignItems: 'flex-end' },
   removeBtn: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
     width: 24,
     height: 24,
     borderRadius: 12,

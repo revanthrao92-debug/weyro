@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { View, Text, TextInput, StyleSheet, Pressable } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'expo-router';
 import { fontFamily, palette, spacing } from '@/theme';
@@ -60,6 +60,8 @@ export default function LoginScreen() {
       mounted.current = false;
     };
   }, []);
+
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   // "Provider" only groups the three business roles; it is never a role itself.
   const isProvider = role !== 'CUSTOMER';
@@ -147,9 +149,12 @@ export default function LoginScreen() {
         textContentType="username"
         keyboardType="email-address"
         returnKeyType="next"
+        submitBehavior="submit" // keeps the keyboard open on the way to the password
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
 
       <AuthField
+        ref={passwordRef}
         label="Password"
         placeholder="Your password"
         value={password}

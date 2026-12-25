@@ -413,6 +413,14 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   phone's bottom space. Android 11 keeps white Back/Home icons, so `app/_layout.tsx` puts a dark strip behind them.
 - **Map picker (26 Dec 2026):** when "Use my current location" fails, the place still on screen (often
   Home) can't be confirmed until the person picks one again, so roadside help isn't sent there by mistake.
+  The same holds while the phone is still being located. Moving the pin clears the old address, because the
+  business navigates by the address text ("Pickup in maps"): Confirm waits for the lookup or a typed address.
+- **Test phone fixes (26 Dec 2026):** request dates are typed and shown DD/MM/YYYY (`dateFromText`,
+  `dateToText`) but stored and sent as YYYY-MM-DD. A disputed or cancelled job shows the steps it really
+  finished (`reachedStatus`, job and booking pages). "Requests near you" on the dashboards counts the same feed the
+  Requests tab lists (`nearbyCount`); the API's `counts.openRequests` counts every open request in the
+  business's categories, everywhere, so the app no longer shows it. Phones only: the app stays portrait, so a
+  tablet on its side shows a narrow column.
 - Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"; 2026-12-04: "There is
   no railway… there's just the AWS"). Railway and Supabase are being removed entirely; don't plan,
   test or wait for them. Railway config and `docker-compose.prod.yml` are removed from the code. The AWS

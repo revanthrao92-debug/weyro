@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
   tile: {
     flexBasis: '48%',
     flexGrow: 1,
-    paddingVertical: spacing.md,
+    padding: spacing.md,
     minHeight: 130,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.border,

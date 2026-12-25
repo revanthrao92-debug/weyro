@@ -59,7 +59,7 @@ export default function ProviderRequestsScreen() {
           ? `Open ${kind} near you`
           : requests.length === 0
             ? `No open ${kind} near you`
-            : `${requests.length} open ${kind} near you`
+            : `${requests.length} open ${requests.length === 1 ? kind.replace(/s$/, '') : kind} near you`
       }
     />
   );
@@ -166,7 +166,7 @@ function RequestCard({
         </Text>
         {item.description ? (
           <Text style={styles.description} numberOfLines={2}>
-            {String(item.description).replace(/\s*\n+\s*/g, ' ')}
+            {String(item.description).replace(/\s*\n+\s*/g, ', ')}
           </Text>
         ) : null}
 

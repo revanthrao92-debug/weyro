@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   useMyQuotations,
@@ -10,7 +10,7 @@ import {
   ScreenContainer,
   PageHeader,
   Card,
-  Chip,
+  FilterChips,
   Button,
   StatusPill,
   EmptyState,
@@ -22,7 +22,10 @@ import { palette, spacing, typography } from '@/theme';
 import { formatDate, titleize as labelize, quotationStatusTone as statusTone, formatRupees } from '@/utils/format';
 import { confirmAction, notice } from '@/lib/confirm';
 
-const FILTERS = ['ALL', 'PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'];
+const FILTERS = ['ALL', 'PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'].map((value) => ({
+  value,
+  label: labelize(value),
+}));
 
 export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   const router = useRouter();
@@ -71,133 +74,132 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
 
   return (
     <ScreenContainer chrome="dark" safeBottom={pushed}>
-      <PageHeader
-        back={pushed}
-        title="My quotes"
-        subtitle={quotes.length > 0 && statusFilter === 'ALL' ? `${quotes.length} sent` : 'Quotes you have sent'}
-      />
-
-      {showFilters ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterRow}>
-          {FILTERS.map((s) => (
-            <Chip
-              key={s}
-              label={labelize(s)}
-              selected={statusFilter === s}
-              onPress={() => {
-                setStatusFilter(s);
-                setEditingId(null);
-              }}
+      <FlatList
+        data={quotes}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        // Scrolls with the quotes, so the form has room above the keyboard.
+        ListHeaderComponent={
+          <View>
+            <PageHeader
+              back={pushed}
+              title="My quotes"
+              subtitle={quotes.length > 0 && statusFilter === 'ALL' ? `${quotes.length} sent` : 'Quotes you have sent'}
             />
-          ))}
-        </ScrollView>
-      ) : null}
 
-      {quotes.length === 0 ? (
-        <EmptyState
-          title={statusFilter === 'ALL' ? 'No quotes yet' : 'No quotes match this filter'}
-          message={
-            statusFilter === 'ALL'
-              ? 'Quotations you send will appear here.'
-              : 'Try a different status.'
-          }
-          action={
-            statusFilter === 'ALL' ? (
-              <Button title="Browse requests" onPress={() => router.push('/opportunities')} />
-            ) : undefined
-          }
-        />
-      ) : (
-        <FlatList
-          data={quotes}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => {
-            const request = item.request;
-            const isEditing = editingId === item.id;
-            return (
-              <Card style={styles.card}>
-                <View style={styles.info}>
-                  <Text style={styles.quoteTitle} numberOfLines={1}>
-                    {request?.title ?? 'Service request'}
+            {showFilters ? (
+              <View style={styles.filters}>
+                <FilterChips
+                  options={FILTERS}
+                  value={statusFilter}
+                  onChange={(next) => {
+                    setStatusFilter(next);
+                    setEditingId(null);
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={
+          <EmptyState
+            title={statusFilter === 'ALL' ? 'No quotes yet' : 'No quotes match this filter'}
+            message={
+              statusFilter === 'ALL'
+                ? 'Quotations you send will appear here.'
+                : 'Try a different status.'
+            }
+            action={
+              statusFilter === 'ALL' ? (
+                <Button title="Browse requests" onPress={() => router.push('/opportunities')} />
+              ) : undefined
+            }
+          />
+        }
+        renderItem={({ item }) => {
+          const request = item.request;
+          const isEditing = editingId === item.id;
+          return (
+            <Card style={styles.card}>
+              <View style={styles.info}>
+                <Text style={styles.quoteTitle} numberOfLines={1}>
+                  {request?.title ?? 'Service request'}
+                </Text>
+                <Text style={styles.quoteMeta} numberOfLines={1}>
+                  {[request?.vehicle ? `${request.vehicle.make} ${request.vehicle.model}` : null, `sent ${formatDate(item.createdAt)}`]
+                    .filter(Boolean)
+                    .join(', ')}
+                </Text>
+                <View style={styles.metaRow}>
+                  <Text style={styles.quoteAmount}>
+                    {formatRupees(item.totalCost)}
                   </Text>
-                  <Text style={styles.quoteMeta} numberOfLines={1}>
-                    {[request?.vehicle ? `${request.vehicle.make} ${request.vehicle.model}` : null, `sent ${formatDate(item.createdAt)}`]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </Text>
-                  <View style={styles.metaRow}>
-                    <Text style={styles.quoteAmount}>
-                      {formatRupees(item.totalCost)}
-                    </Text>
-                    <StatusPill label={labelize(item.status)} tone={statusTone(item.status)} />
-                  </View>
-                  {quoteTimeText(item) ? <Text style={styles.quoteETA}>{quoteTimeText(item)}</Text> : null}
+                  <StatusPill label={labelize(item.status)} tone={statusTone(item.status)} />
                 </View>
+                {quoteTimeText(item) ? <Text style={styles.quoteETA}>{quoteTimeText(item)}</Text> : null}
+              </View>
 
-                {isEditing ? (
-                  <View style={styles.editor}>
-                    <QuoteComposer
-                      mode={quoteModeFor(item.request?.category)}
-                      estimate={
-                        item.request?.category === 'TOWING'
-                          ? Number(item.totalCost)
-                          : undefined
+              {isEditing ? (
+                <View style={styles.editor}>
+                  <QuoteComposer
+                    mode={quoteModeFor(item.request?.category)}
+                    estimate={
+                      item.request?.category === 'TOWING'
+                        ? Number(item.totalCost)
+                        : undefined
+                    }
+                    initial={item}
+                    submitLabel="Save changes"
+                    submitting={updateQuotation.isPending}
+                    onSubmit={async (data) => {
+                      try {
+                        await updateQuotation.mutateAsync({ id: item.id, data });
+                        setEditingId(null);
+                        await refetch();
+                      } catch (e: any) {
+                        notice('Failed', e.message || 'Unable to update quote');
                       }
-                      initial={item}
-                      submitLabel="Save changes"
-                      submitting={updateQuotation.isPending}
-                      onSubmit={async (data) => {
-                        try {
-                          await updateQuotation.mutateAsync({ id: item.id, data });
-                          setEditingId(null);
-                          await refetch();
-                        } catch (e: any) {
-                          notice('Failed', e.message || 'Unable to update quote');
-                        }
-                      }}
-                    />
-                    <Button
-                      title="Cancel edit"
-                      variant="secondary"
-                      onPress={() => setEditingId(null)}
-                    />
-                  </View>
-                ) : (
-                  <View style={styles.actions}>
-                      {request ? (
+                    }}
+                  />
+                  <Button
+                    title="Cancel edit"
+                    variant="secondary"
+                    onPress={() => setEditingId(null)}
+                  />
+                </View>
+              ) : (
+                <View style={styles.actions}>
+                    {request ? (
+                      <Button
+                        title="Open request"
+                        variant="secondary"
+                        onPress={() => router.push(`/requests/${request.id}`)}
+                      />
+                    ) : null}
+                    {item.status === 'PENDING' ? (
+                      <>
+                        <Button title="Edit" onPress={() => setEditingId(item.id)} />
                         <Button
-                          title="Open request"
-                          variant="secondary"
-                          onPress={() => router.push(`/requests/${request.id}`)}
+                          title="Withdraw"
+                          variant="destructive"
+                          onPress={() => void handleWithdraw(item.id)}
                         />
-                      ) : null}
-                      {item.status === 'PENDING' ? (
-                        <>
-                          <Button title="Edit" onPress={() => setEditingId(item.id)} />
-                          <Button
-                            title="Withdraw"
-                            variant="destructive"
-                            onPress={() => void handleWithdraw(item.id)}
-                          />
-                        </>
-                      ) : null}
-                  </View>
-                )}
-              </Card>
-            );
-          }}
-        />
-      )}
+                      </>
+                    ) : null}
+                </View>
+              )}
+            </Card>
+          );
+        }}
+      />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  filterScroll: { flexGrow: 0, marginBottom: spacing.md },
-  filterRow: { flexDirection: 'row', gap: spacing.sm },
+  filters: { marginBottom: spacing.md },
   list: { paddingBottom: spacing.xxl },
   skeletonCard: { marginBottom: spacing.md },
   card: { marginBottom: spacing.md, gap: spacing.sm },

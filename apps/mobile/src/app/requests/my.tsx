@@ -7,7 +7,7 @@ import {
   BackButton,
   ScreenContainer,
   PressableScale,
-  Chip,
+  FilterChips,
   StatusPill,
   EmptyState,
   Skeleton,
@@ -24,7 +24,10 @@ import {
 import { formatDate, labelize, plural } from '@/utils/format';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
 
-const FILTERS = ['OPEN', 'QUOTES_RECEIVED', 'ACCEPTED', 'CANCELLED', 'COMPLETED'];
+const FILTERS = ['ALL', 'OPEN', 'QUOTES_RECEIVED', 'ACCEPTED', 'CANCELLED', 'COMPLETED'].map((value) => ({
+  value,
+  label: labelize(value),
+}));
 
 function statusTone(status: string): StatusTone {
   switch (status) {
@@ -78,16 +81,14 @@ function RequestRow({
 }
 
 export default function MyRequestsScreen() {
-  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const router = useRouter();
   // Every request, page by page (the API sends 20 at a time).
   const { items: all, isLoading, isError, refetch, hasMore, loadMore, isLoadingMore } =
     usePagedList<ServiceRequest>(['myRequests'], '/damage-requests/my');
   const refreshControl = useRefreshControl(refetch);
 
-  const requests = statusFilter
-    ? all.filter((r) => r.status === statusFilter)
-    : all;
+  const requests = statusFilter === 'ALL' ? all : all.filter((r) => r.status === statusFilter);
   const openCount = all.filter((r) =>
     ['OPEN', 'QUOTES_RECEIVED'].includes(r.status)
   ).length;
@@ -137,33 +138,20 @@ export default function MyRequestsScreen() {
           </View>
         ) : (
           <>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-            >
-              {FILTERS.map((s) => (
-                <Chip
-                  key={s}
-                  label={labelize(s)}
-                  selected={statusFilter === s}
-                  onPress={() =>
-                    setStatusFilter((prev) => (prev === s ? undefined : s))
-                  }
-                />
-              ))}
-            </ScrollView>
+            <View style={styles.filters}>
+              <FilterChips options={FILTERS} value={statusFilter} onChange={setStatusFilter} />
+            </View>
 
             {requests.length === 0 ? (
               <View style={styles.empty}>
                 <EmptyState
-                  title={`No ${labelize(statusFilter ?? '').toLowerCase()} requests`}
+                  title={`No ${labelize(statusFilter).toLowerCase()} requests`}
                   message="Clear the filter to see your other requests."
                   action={
                     <Button
                       title="Clear filter"
                       variant="secondary"
-                      onPress={() => setStatusFilter(undefined)}
+                      onPress={() => setStatusFilter('ALL')}
                     />
                   }
                 />
@@ -209,11 +197,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
-  },
+  filters: { marginBottom: spacing.lg },
   loading: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.border,

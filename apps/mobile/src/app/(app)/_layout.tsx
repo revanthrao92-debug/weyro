@@ -1,5 +1,5 @@
 import { ReactElement, useEffect } from 'react';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import {
   Activity,
@@ -81,6 +81,9 @@ export default function AppLayout() {
     providerProfile?.providerType ?? '',
   );
   const insets = useSafeAreaInsets();
+  // Android labels grow with the phone's text size, up to 1.4x here; iPhone labels never grow.
+  const { fontScale } = useWindowDimensions();
+  const labelScale = Platform.OS === 'ios' ? 1 : Math.min(1, 1.4 / fontScale);
 
   const hiddenDriverScreens = [
     <Tabs.Screen key="driver-jobs" name="driver-jobs" options={{ href: null }} />,
@@ -221,11 +224,8 @@ export default function AppLayout() {
           paddingBottom: insets.bottom,
           paddingTop: 6,
         },
-        tabBarLabelStyle: {
-          fontFamily: fontFamilyMedium,
-          fontSize: 10,
-          lineHeight: 12,
-        },
+        // Five names share the width: past 1.4 they would be cut.
+        tabBarLabelStyle: { fontFamily: fontFamilyMedium, fontSize: 10 * labelScale, lineHeight: 12 * labelScale },
       }}
     >
       {screens}

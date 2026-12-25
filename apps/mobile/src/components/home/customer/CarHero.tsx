@@ -8,7 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { ArrowRight, ChevronRight, MapPin } from 'lucide-react-native';
 import type { useRouter } from 'expo-router';
-import { PressableScale } from '@/components/ui';
+import { PressableScale, Skeleton } from '@/components/ui';
 import { haptics } from '@/lib/haptics';
 import { palette, radii, spacing, typography, displayFamily } from '@/theme';
 import type { Vehicle } from '@/hooks/useProfile';
@@ -22,14 +22,17 @@ const HERO_MAX_HEIGHT = 420;
  * "Your car": the customer's own car first, with the one main action. The
  * photo drifts slower than the page and stretches on pull-down.
  */
-export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrollY }: {
+export function CarHero({ router, vehicle, loading, locationLabel, onLocationPress, scrollY }: {
   router: ReturnType<typeof useRouter>;
   vehicle?: Vehicle;
+  /** Cars not known yet: don't ask someone who has one to add it. */
+  loading: boolean;
   locationLabel?: string;
   onLocationPress: () => void;
   scrollY: SharedValue<number>;
 }) {
   const { width } = useWindowDimensions();
+  const hasCar = Boolean(vehicle) || loading;
   const height = Math.min(Math.round(width * HERO_RATIO), HERO_MAX_HEIGHT);
   const image = useAnimatedStyle(() => ({
     transform: [
@@ -49,10 +52,14 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
 
       {/* Below the photo, not on it: no shade needed, so the picture shows every detail. */}
       <View>
-        <Text style={styles.kicker}>{vehicle ? 'Your car' : 'Add your car to get started'}</Text>
-        <Text style={styles.name} numberOfLines={1}>
-          {vehicle ? `${vehicle.make} ${vehicle.model}` : 'Your vehicle'}
-        </Text>
+        <Text style={styles.kicker}>{hasCar ? 'Your car' : 'Add your car to get started'}</Text>
+        {loading ? (
+          <Skeleton width="65%" height={34} style={{ marginTop: 2 }} />
+        ) : (
+          <Text style={styles.name} numberOfLines={2}>
+            {vehicle ? `${vehicle.make} ${vehicle.model}` : 'Your vehicle'}
+          </Text>
+        )}
         {vehicle ? <Text style={styles.plate}>{vehicle.registrationNumber}</Text> : null}
       </View>
 
@@ -64,7 +71,7 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
         style={styles.location}
       >
         <MapPin size={16} color={palette.textMuted} strokeWidth={1.8} />
-        <Text style={styles.locationText} numberOfLines={1}>
+        <Text style={styles.locationText} numberOfLines={2}>
           {locationLabel || 'Set your location'}
         </Text>
         <ChevronRight size={16} color={palette.textMuted} strokeWidth={1.8} />
@@ -73,14 +80,14 @@ export function CarHero({ router, vehicle, locationLabel, onLocationPress, scrol
       <PressableScale
         onPress={() => {
           haptics.tap();
-          router.push(vehicle ? '/requests/create' : '/vehicles');
+          router.push(hasCar ? '/requests/create' : '/vehicles');
         }}
         accessibilityRole="button"
-        accessibilityLabel={vehicle ? 'Get help with your car' : 'Add your car'}
+        accessibilityLabel={hasCar ? 'Get help with your car' : 'Add your car'}
         scaleTo={0.97}
         style={styles.cta}
       >
-        <Text style={styles.ctaText}>{vehicle ? 'Get help with your car' : 'Add your car'}</Text>
+        <Text style={styles.ctaText}>{hasCar ? 'Get help with your car' : 'Add your car'}</Text>
         <ArrowRight size={18} color={palette.onPrimaryButton} strokeWidth={2} />
       </PressableScale>
     </View>

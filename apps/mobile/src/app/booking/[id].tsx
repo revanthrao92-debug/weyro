@@ -8,6 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
+import { reachedStatus } from '@/utils/jobSteps';
 import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
@@ -331,7 +332,7 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
   }));
   // "done" = everything before the current status index in the flow order
   const flowOrder = ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS', 'COMPLETED'];
-  const currentIndex = flowOrder.indexOf(booking.status as string);
+  const currentIndex = flowOrder.indexOf(reachedStatus(booking));
   const doneMap = flowOrder.reduce<Record<string, boolean>>((acc, key, i) => {
     acc[key] = currentIndex >= i && currentIndex >= 0;
     return acc;

@@ -282,7 +282,7 @@ export default function RequestDetailScreen() {
                 .join(' ') || '—'
             }
           />
-          <DetailRow label="Description" value={request.description} />
+          <DetailRow label="Description" value={request.description} stacked />
           <DetailRow label="Address" value={request.address} last />
         </Card>
 
@@ -295,7 +295,7 @@ export default function RequestDetailScreen() {
             <Card>
               <DetailRow label="Parts" value={formatRupees(myQuote.partsCost)} />
               <DetailRow label="Labour" value={formatRupees(myQuote.labourCost)} />
-              <DetailRow label="Shipping" value={formatRupees(myQuote.shippingCost ?? 0)} />
+              <DetailRow label={EXTRA_COST[quoteMode]} value={formatRupees(myQuote.shippingCost ?? 0)} />
               {warrantyLabel(myQuote.warrantyDays, request.category) ? (
                 <DetailRow label="Warranty" value={myQuote.warrantyDays > 0 ? `${myQuote.warrantyDays} days` : 'None'} />
               ) : null}
@@ -358,11 +358,15 @@ export default function RequestDetailScreen() {
   );
 }
 
-function DetailRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
+/** Same words as in the quote form (QuoteComposer). */
+const EXTRA_COST = { parts: 'Shipping', roadside: 'Callout', service: 'Callout / travel', towing: 'Callout / travel' };
+
+/** `stacked`: long text goes under its label, full width. */
+function DetailRow({ label, value, last, stacked }: { label: string; value: string; last?: boolean; stacked?: boolean }) {
   return (
-    <View style={[styles.detailRow, last && styles.detailRowLast]}>
+    <View style={[styles.detailRow, stacked && styles.detailRowStacked, last && styles.detailRowLast]}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+      <Text style={[styles.detailValue, stacked && styles.detailValueStacked]}>{value}</Text>
     </View>
   );
 }
@@ -506,6 +510,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   detailRowLast: { borderBottomWidth: 0 },
+  detailRowStacked: { flexDirection: 'column', gap: spacing.xs },
+  detailValueStacked: { flex: 0, textAlign: 'left' },
   detailLabel: { ...typography.caption, color: palette.textSecondary },
   detailValue: {
     ...typography.captionMedium,

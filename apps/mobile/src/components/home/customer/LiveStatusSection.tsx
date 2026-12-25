@@ -38,7 +38,7 @@ export function LiveStatusSection({ router, requests, nextBooking }: {
           style={styles.statusRow}
         >
           <View style={styles.statusText}>
-            <Text style={styles.statusTitle} numberOfLines={1}>
+            <Text style={styles.statusTitle} numberOfLines={2}>
               {openRequest.title}
             </Text>
             <Text style={styles.statusMeta}>
@@ -70,7 +70,7 @@ function BookingCard({ router, booking }: { router: ReturnType<typeof useRouter>
     >
       <View style={local.top}>
         <View style={styles.statusText}>
-          <Text style={styles.statusTitle} numberOfLines={1}>
+          <Text style={styles.statusTitle} numberOfLines={2}>
             {booking.quotation?.request?.title ?? 'Your booking'}
           </Text>
           <Text style={styles.statusMeta} numberOfLines={1}>

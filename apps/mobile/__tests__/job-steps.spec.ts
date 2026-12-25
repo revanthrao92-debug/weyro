@@ -1,4 +1,4 @@
-import { nextJobStep } from '../src/utils/jobSteps';
+import { nextJobStep, reachedStatus } from '../src/utils/jobSteps';
 
 const job = (status: string, category = 'REPAIR', deliveryMethod: string | null = null) => ({
   status,
@@ -26,5 +26,18 @@ describe('nextJobStep', () => {
   it('a part request sold by a dealer: start packing, then mark delivered (opens the job)', () => {
     expect(nextJobStep(job('CONFIRMED', 'SPARE_PART'))).toEqual({ label: 'To pack', title: 'Start packing', next: 'IN_PROGRESS' });
     expect(nextJobStep(job('IN_PROGRESS', 'SPARE_PART'))).toEqual({ label: 'Packing', title: 'Mark delivered' });
+  });
+});
+
+describe('reachedStatus', () => {
+  it('is the status itself while the job is running or finished', () => {
+    expect(reachedStatus({ status: 'PROVIDER_EN_ROUTE' })).toBe('PROVIDER_EN_ROUTE');
+    expect(reachedStatus({ status: 'COMPLETED', startedAt: 'x', completedAt: 'x' })).toBe('COMPLETED');
+  });
+  it('a disputed or cancelled job keeps the steps it really finished', () => {
+    expect(reachedStatus({ status: 'DISPUTED', startedAt: 'x', completedAt: 'x' })).toBe('COMPLETED');
+    expect(reachedStatus({ status: 'DISPUTED', startedAt: 'x', completedAt: null })).toBe('IN_PROGRESS');
+    expect(reachedStatus({ status: 'CANCELLED' })).toBe('CONFIRMED');
+    expect(reachedStatus({ status: 'CANCELLED', providerLocationUpdatedAt: 'x' })).toBe('PROVIDER_EN_ROUTE');
   });
 });

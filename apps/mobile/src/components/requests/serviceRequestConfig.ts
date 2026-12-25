@@ -552,9 +552,10 @@ const SERVICE_LIST: ServiceConfig[] = [
     ],
     locationMode: 'required',
     requiresExplicitLocation: true,
-    locationLabel: 'Inspection location',
-    locationHelp: 'Where should the inspector meet the vehicle?',
-    locationError: 'Confirm the inspection location.',
+    // Fits both answers, at a garage and at the customer's place.
+    locationLabel: 'Vehicle location',
+    locationHelp: 'Garages near here get your request. If you chose your location, the inspector comes here.',
+    locationError: 'Confirm where the vehicle is.',
     urgencyMode: 'none',
     defaults: { serviceMode: 'WORKSHOP_VISIT' },
     titleFor: (ctx) =>
@@ -693,6 +694,19 @@ export function isValidISODate(value: string): boolean {
   );
 }
 
+/** A typed date ("30/12/2026", also with - or .) as YYYY-MM-DD; anything else stays as typed. */
+export function dateFromText(text: string): string {
+  const match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(text.trim());
+  if (!match) return text;
+  const iso = `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+  return isValidISODate(iso) ? iso : text;
+}
+
+/** What the date box shows: day first, as people write it here. */
+export function dateToText(value: string): string {
+  return isValidISODate(value) ? value.split('-').reverse().join('/') : value;
+}
+
 export function prettyDate(value: string): string {
   if (!isValidISODate(value)) return value;
   const [year, month, day] = value.split('-').map(Number);
@@ -771,7 +785,8 @@ export function validateField(
 ): string | null {
   const raw = (value ?? '').trim();
   if (!raw) {
-    return field.required ? `${field.label} is required.` : null;
+    if (!field.required) return null;
+    return field.label.endsWith('?') ? 'Answer this question.' : `${field.label} is required.`;
   }
 
   if (field.type === 'chips') {
@@ -792,7 +807,7 @@ export function validateField(
   }
 
   if (field.type === 'date') {
-    if (!isValidISODate(raw)) return 'Use the format YYYY-MM-DD.';
+    if (!isValidISODate(raw)) return 'Use the format DD/MM/YYYY.';
     if (field.future && raw < todayISO()) return 'Choose today or a later date.';
     if (field.past && raw > todayISO()) return 'Choose today or an earlier date.';
   }

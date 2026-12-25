@@ -89,10 +89,10 @@ export function VehicleSelector({
                   />
                 </View>
                 <View style={styles.rowText}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
+                  <Text style={styles.rowTitle}>
                     {vehicle.make} {vehicle.model}
                   </Text>
-                  <Text style={styles.rowMeta} numberOfLines={1}>
+                  <Text style={styles.rowMeta}>
                     {vehicle.registrationNumber} · {vehicleLine(vehicle)}
                   </Text>
                 </View>

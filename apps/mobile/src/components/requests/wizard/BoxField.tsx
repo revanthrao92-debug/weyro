@@ -1,20 +1,21 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View, type ViewProps } from 'react-native';
 import { fontFamily, palette, spacing } from '@/theme';
-import { addDaysISO, chipValues, prettyDate, toggleChip, type FieldConfig } from '../serviceRequestConfig';
+import { addDaysISO, chipValues, dateFromText, dateToText, isValidISODate, prettyDate, toggleChip, type FieldConfig } from '../serviceRequestConfig';
 import { CarAreaPicker } from './CarAreaPicker';
 import { OptionBoxes } from './OptionBoxes';
 import { styles as shared } from './wizardStyles';
 
 /** One question of a request: bold label, the answer, then what is wrong with it. */
-export function Question({ label, required, error, children }: {
+export function Question({ label, required, error, onLayout, children }: {
   label: string;
   required?: boolean;
   error?: string;
+  onLayout?: ViewProps['onLayout'];
   children: ReactNode;
 }) {
   return (
-    <View style={shared.question}>
+    <View style={shared.question} onLayout={onLayout}>
       <Text style={shared.questionLabel}>
         {label}
         {required ? <Text style={shared.required}> *</Text> : null}
@@ -33,19 +34,22 @@ const QUICK_DATES = [
 ];
 
 /** Any step 1 question of a request form: choices as boxes (or the car), anything else as a white text box. */
-export function BoxField({ field, value, error, onChange }: {
+export function BoxField({ field, value, error, onChange, onLayout }: {
   field: FieldConfig;
   value: string;
   error?: string;
   onChange: (value: string) => void;
+  onLayout?: ViewProps['onLayout'];
 }) {
   const [focused, setFocused] = useState(false);
+  // A date stays exactly as typed until they leave the box, so correcting one digit doesn't move the text.
+  const [typedDate, setTypedDate] = useState<string | null>(null);
   const { options } = field;
   const isDate = field.type === 'date';
   const multiline = field.type === 'textarea';
   const name = isDate ? `${field.label}, enter a date` : field.label;
   return (
-    <Question label={field.label} required={field.required} error={error}>
+    <Question label={field.label} required={field.required} error={error} onLayout={onLayout}>
       {options && field.display === 'car' ? (
         <CarAreaPicker options={options} value={value} onChange={onChange} />
       ) : options ? (
@@ -54,6 +58,7 @@ export function BoxField({ field, value, error, onChange }: {
           value={field.multiple ? chipValues(value) : value}
           onChange={(next) => onChange(field.multiple ? toggleChip(field, value, next) : next)}
           // A few long answers go two per row, so most stay on one line.
+          wrong={Boolean(error)}
           perRow={options.length < 5 && options.some(({ label }) => label.length > 8) ? 2 : 3}
         />
       ) : (
@@ -62,17 +67,23 @@ export function BoxField({ field, value, error, onChange }: {
             <OptionBoxes
               options={QUICK_DATES.map(({ label, days }) => ({ label, value: addDaysISO(days) }))}
               value={value}
-              onChange={onChange}
+              onChange={(next) => {
+                setTypedDate(null);
+                onChange(next);
+              }}
               perRow={2}
             />
           ) : null}
-          {isDate && value ? <Text style={shared.dateSummary}>Selected: {prettyDate(value)}</Text> : null}
+          {isDate && isValidISODate(value) ? <Text style={shared.dateSummary}>Selected: {prettyDate(value)}</Text> : null}
           {isDate ? <Text style={shared.help}>Or enter a date</Text> : null}
           <TextInput
             accessibilityLabel={field.required ? `${name}, required` : name}
-            value={value}
-            onChangeText={onChange}
-            placeholder={isDate ? 'YYYY-MM-DD' : field.placeholder}
+            value={isDate ? typedDate ?? dateToText(value) : value}
+            onChangeText={(text) => {
+              if (isDate) setTypedDate(text);
+              onChange(isDate ? dateFromText(text) : text);
+            }}
+            placeholder={isDate ? 'DD/MM/YYYY' : field.placeholder}
             placeholderTextColor={palette.textMuted}
             maxLength={field.maxLength}
             multiline={multiline}
@@ -80,7 +91,10 @@ export function BoxField({ field, value, error, onChange }: {
             autoCapitalize={field.type === 'number' || isDate ? 'none' : 'sentences'}
             autoCorrect={isDate ? false : undefined}
             onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false);
+              setTypedDate(null);
+            }}
             style={[styles.box, multiline && styles.tall, focused && styles.focused, error ? styles.wrong : null]}
           />
         </>

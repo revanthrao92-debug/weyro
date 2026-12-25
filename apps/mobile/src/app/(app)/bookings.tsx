@@ -20,7 +20,7 @@ import {
 import { bookingStatusTone, formatDate, labelize, formatRupees } from '@/utils/format';
 
 /**
- * Bookings — transactional list. Grouped Upcoming / Past, job-sheet rows,
+ * Bookings — transactional list. Grouped Active / Past, job-sheet rows,
  * no advertising (money and service state live here; an ad would undercut it).
  */
 
@@ -142,7 +142,7 @@ export default function BookingsScreen() {
         ) : (
           <>
             {upcoming.length > 0 ? (
-              <SectionHead title="Upcoming" />
+              <SectionHead title="Active" />
             ) : null}
             {upcoming.length > 0 ? (
               <View style={styles.list}>

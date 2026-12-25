@@ -36,6 +36,7 @@ import {
 } from '@/components/ui';
 import { Check } from 'lucide-react-native';
 import { formatDate, titleize, bookingStatusTone, formatRupees, refOf } from '@/utils/format';
+import { reachedStatus } from '@/utils/jobSteps';
 import {
   palette,
   spacing,
@@ -159,7 +160,8 @@ export default function MechanicJobDetailScreen() {
     booking.status === 'IN_PROGRESS';
   const waitingForPayment = nextNeedsPayment && !paid;
   const steps = isDropOff ? STEPS.filter((s) => s !== 'PROVIDER_EN_ROUTE') : STEPS;
-  const stepIndex = steps.indexOf(booking.status);
+  const stepIndex = steps.indexOf(reachedStatus(booking));
+  const stopped = booking.status === 'DISPUTED' || booking.status === 'CANCELLED';
   const STEP_LABEL = isParts
     ? ['Order confirmed', 'Packing', 'Delivered']
     : isTowing
@@ -319,7 +321,7 @@ export default function MechanicJobDetailScreen() {
           <View>
             {steps.map((step, index) => {
               const done = stepIndex >= 0 && index <= stepIndex;
-              const next = index === stepIndex + 1 && booking.status !== 'COMPLETED';
+              const next = index === stepIndex + 1 && !stopped;
               return (
                 <View
                   key={step}
@@ -425,13 +427,20 @@ export default function MechanicJobDetailScreen() {
             <Text style={styles.sectionTitle}>Job cancelled</Text>
             <Text style={styles.meta}>This job is no longer active.</Text>
           </Card>
+        ) : booking.status === 'DISPUTED' ? (
+          <Card style={styles.card}>
+            <Text style={styles.sectionTitle}>Job disputed</Text>
+            <Text style={styles.meta}>
+              {`There is a problem with this job and Weyro is checking it.${payment?.status === 'CAPTURED' ? ' The payment is held until it is settled.' : ''}`}
+            </Text>
+          </Card>
         ) : null}
 
         <Card style={styles.card}>
           <Text style={styles.sectionTitle}>Customer</Text>
           <Row label="Name" value={who} />
           <Row label="Vehicle" value={vehicle} />
-          <Row label="Service" value={booking.quotation?.etaDescription ?? '—'} />
+          <Row label="Time" value={booking.quotation?.etaDescription ?? '—'} />
           {isRoadside && request?.roadsideKind ? (
             <Row label="Assistance" value={titleize(request.roadsideKind)} />
           ) : null}

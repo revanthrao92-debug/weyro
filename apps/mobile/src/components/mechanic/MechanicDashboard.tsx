@@ -20,7 +20,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useChatUnreadCount, useNotifications } from '@/hooks/useNotifications';
 import { useProviderAnalytics } from '@/hooks/useProviderAnalytics';
 import { useProviderDashboard } from '@/hooks/useProviderDashboard';
-import { useBroadcastFeed } from '@/hooks/useRequests';
+import { nearbyCount, useBroadcastFeed } from '@/hooks/useRequests';
 import { useProviderProfile, useUpdateProviderProfile } from '@/hooks/useProfile';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 import { compactRupees } from '@/utils/earningsChart';
@@ -223,7 +223,7 @@ export function MechanicDashboard() {
             <View style={styles.stats}>
               <StatBlock label="In progress" value={data.jobs.active} onPress={() => router.push('/jobs')} />
               <StatBlock label="Booked today" value={data.jobs.today} onPress={() => router.push('/jobs')} />
-              <StatBlock label="Requests near you" value={data.counts.openRequests} onPress={() => router.push('/opportunities')} />
+              <StatBlock label="Requests near you" value={nearbyCount(feedQuery.data)} onPress={() => router.push('/opportunities')} />
               <StatBlock label="Quotes waiting" value={data.counts.pendingQuotes} onPress={() => router.push('/my-quotes')} />
             </View>
           </FadeSlideIn>
