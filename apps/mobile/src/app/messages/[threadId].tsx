@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { haptics } from '@/lib/haptics';
 import {
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -13,7 +11,6 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { Ellipsis, Send } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ScreenContainer,
   BackButton,
@@ -45,7 +42,6 @@ const time = (iso: string) =>
 
 export default function MessagesThreadScreen() {
   const { threadId } = useLocalSearchParams<{ threadId: string }>();
-  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const id = threadId ?? '';
 
@@ -121,74 +117,69 @@ export default function MessagesThreadScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.root}
-    >
-      <ScreenContainer chrome="dark" padded={false} safeBottom>
-        <View style={styles.topBar}>
-          <BackButton />
-          <View style={styles.topText}>
-            <Text style={styles.topLabel}>{context}</Text>
-            <Text style={styles.topTitle} numberOfLines={1}>
-              {title}
-            </Text>
-          </View>
-          <PressableScale
-            onPress={openMenu}
-            accessibilityRole="button"
-            accessibilityLabel={`Report or block ${title}`}
-            hitSlop={10}
-            scaleTo={0.9}
-          >
-            <Ellipsis size={22} color={palette.textSecondary} strokeWidth={1.8} />
-          </PressableScale>
+    <ScreenContainer chrome="dark" padded={false} safeBottom>
+      <View style={styles.topBar}>
+        <BackButton />
+        <View style={styles.topText}>
+          <Text style={styles.topLabel}>{context}</Text>
+          <Text style={styles.topTitle} numberOfLines={1}>
+            {title}
+          </Text>
         </View>
+        <PressableScale
+          onPress={openMenu}
+          accessibilityRole="button"
+          accessibilityLabel={`Report or block ${title}`}
+          hitSlop={10}
+          scaleTo={0.9}
+        >
+          <Ellipsis size={22} color={palette.textSecondary} strokeWidth={1.8} />
+        </PressableScale>
+      </View>
 
-        {isLoading ? (
-          <View style={styles.body}>
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} width={i % 2 ? '55%' : '70%'} height={40} style={{ marginTop: 12 }} />
-            ))}
-          </View>
-        ) : isError && !data ? (
-          <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
-        ) : (
-          <FlatList
-            ref={listRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.list}
-            keyboardShouldPersistTaps="handled"
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-            ListEmptyComponent={
-              <EmptyState
-                title="No messages yet"
-                message="Send the first message to start the conversation."
-              />
-            }
-            renderItem={({ item }) => {
-              const mine = item.senderId === user?.id;
-              return (
-                <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
-                  <Pressable
-                    onLongPress={mine ? undefined : () => reportMessage(item.id)}
-                    accessibilityHint={mine ? undefined : 'Press and hold to report this message'}
-                    style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}
-                  >
-                    <Text style={styles.messageText}>{item.content}</Text>
-                    <Text style={styles.time}>{time(item.createdAt)}</Text>
-                  </Pressable>
-                </View>
-              );
-            }}
-          />
-        )}
-      </ScreenContainer>
+      {isLoading ? (
+        <View style={styles.body}>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} width={i % 2 ? '55%' : '70%'} height={40} style={{ marginTop: 12 }} />
+          ))}
+        </View>
+      ) : isError && !data ? (
+        <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
+      ) : (
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          // The list gets shorter when the keyboard opens: keep the last message in view.
+          onLayout={() => listRef.current?.scrollToEnd({ animated: false })}
+          ListEmptyComponent={
+            <EmptyState
+              title="No messages yet"
+              message="Send the first message to start the conversation."
+            />
+          }
+          renderItem={({ item }) => {
+            const mine = item.senderId === user?.id;
+            return (
+              <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
+                <Pressable
+                  onLongPress={mine ? undefined : () => reportMessage(item.id)}
+                  accessibilityHint={mine ? undefined : 'Press and hold to report this message'}
+                  style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}
+                >
+                  <Text style={styles.messageText}>{item.content}</Text>
+                  <Text style={styles.time}>{time(item.createdAt)}</Text>
+                </Pressable>
+              </View>
+            );
+          }}
+        />
+      )}
 
-      <View
-        style={[styles.composer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}
-      >
+      <View style={styles.composer}>
         <TextInput
           value={text}
           onChangeText={setText}
@@ -209,12 +200,11 @@ export default function MessagesThreadScreen() {
           <Send size={18} color={palette.onPrimaryButton} strokeWidth={2} />
         </PressableScale>
       </View>
-    </KeyboardAvoidingView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: palette.canvas },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -257,11 +247,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
   },
   composer: {
+    marginTop: 'auto', // at the bottom while the messages load too
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
+    paddingVertical: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.border,
     backgroundColor: palette.canvas,

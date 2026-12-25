@@ -39,7 +39,7 @@ export function AdminProfileScreen() {
   const email = user?.email ?? 'Not given';
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <PageHeader title="Profile" />
 

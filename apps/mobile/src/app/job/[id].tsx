@@ -273,7 +273,7 @@ export default function MechanicJobDetailScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom padded={false}>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <PageHeader back title={request?.title ?? 'Service job'}>
           <View style={styles.metaRow}>
             <StatusPill

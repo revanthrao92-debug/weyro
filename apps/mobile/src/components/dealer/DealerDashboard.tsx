@@ -64,7 +64,7 @@ export function DealerDashboard() {
 
   if (query.isLoading) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <View style={styles.loading}>
           <Skeleton width="70%" height={34} />
           <Skeleton width="100%" height={72} style={{ marginTop: spacing.lg }} />
@@ -76,7 +76,7 @@ export function DealerDashboard() {
 
   if (query.isError || !query.data) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <ErrorState
           title="Dashboard unavailable"
           message="Check your connection and try again."
@@ -137,7 +137,7 @@ export function DealerDashboard() {
   const forecast = sales?.forecast.available ? sales.forecast : null;
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         <TopBar router={router} user={user} unreadCount={unreadCount} initial={name[0]} />
 

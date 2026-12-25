@@ -74,7 +74,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <ScreenContainer chrome="dark" safeBottom>
+    <ScreenContainer chrome="dark">
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <Text style={styles.eyebrow}>Account</Text>
         <Text style={styles.title}>Profile</Text>

@@ -2,8 +2,6 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
@@ -130,90 +128,84 @@ function ListingForm({ part }: { part: SparePart }) {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
-      <ScreenContainer chrome="dark" safeBottom padded={false}>
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-          <PageHeader back title="Edit listing" subtitle={part.name} />
-          <View>
-            <Input
-              label="Part name"
-              placeholder="Part name"
-              value={form.name}
-              onChangeText={(t) => setForm({ ...form, name: t })}
-            />
-            <Input
-              label="Part number"
-              placeholder="Part number"
-              value={form.partNumber}
-              onChangeText={(t) => setForm({ ...form, partNumber: t })}
-              autoCapitalize="characters"
-            />
+    <ScreenContainer chrome="dark" safeBottom padded={false}>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <PageHeader back title="Edit listing" subtitle={part.name} />
+        <View>
+          <Input
+            label="Part name"
+            placeholder="Part name"
+            value={form.name}
+            onChangeText={(t) => setForm({ ...form, name: t })}
+          />
+          <Input
+            label="Part number"
+            placeholder="Part number"
+            value={form.partNumber}
+            onChangeText={(t) => setForm({ ...form, partNumber: t })}
+            autoCapitalize="characters"
+          />
 
-            <Text style={styles.label}>Condition</Text>
-            <View style={styles.chipWrap}>
-              {CONDITIONS.map((c) => (
-                <Chip
-                  key={c}
-                  label={c === 'OEM' ? 'OEM' : labelize(c)}
-                  selected={form.condition === c}
-                  onPress={() => setForm({ ...form, condition: c })}
-                />
-              ))}
-            </View>
-
-            <Input
-              label="Price (₹)"
-              placeholder="Price"
-              value={form.price}
-              onChangeText={(t) => setForm({ ...form, price: t })}
-              keyboardType="numeric"
-            />
-            <Input
-              label="Stock quantity"
-              placeholder="Quantity"
-              value={form.stockQuantity}
-              onChangeText={(t) => setForm({ ...form, stockQuantity: t })}
-              keyboardType="numeric"
-            />
-            <Text style={styles.label}>Part photo</Text>
-            <PhotoPicker
-              images={images}
-              onChange={setImages}
-              max={1}
-              folder="spare-parts"
-              onUploadingChange={setUploading}
-              helper="A clear photo helps customers buy the right part."
-            />
-            <Input
-              label="Description"
-              placeholder="Description"
-              value={form.description}
-              onChangeText={(t) => setForm({ ...form, description: t })}
-              multiline
-              style={styles.textarea}
-            />
-
-            <SwitchRow
-              title="Show in the shop"
-              detail={form.isActive ? 'Customers can see and buy this part.' : 'Hidden: customers cannot see it.'}
-              value={form.isActive}
-              onToggle={() => setForm({ ...form, isActive: !form.isActive })}
-            />
+          <Text style={styles.label}>Condition</Text>
+          <View style={styles.chipWrap}>
+            {CONDITIONS.map((c) => (
+              <Chip
+                key={c}
+                label={c === 'OEM' ? 'OEM' : labelize(c)}
+                selected={form.condition === c}
+                onPress={() => setForm({ ...form, condition: c })}
+              />
+            ))}
           </View>
 
-          <Button title="Save changes" onPress={handleSave} disabled={submitting} loading={submitting} />
-          <Button title="Delete listing" variant="destructive" onPress={handleDelete} style={styles.deleteBtn} />
-        </ScrollView>
-      </ScreenContainer>
-    </KeyboardAvoidingView>
+          <Input
+            label="Price (₹)"
+            placeholder="Price"
+            value={form.price}
+            onChangeText={(t) => setForm({ ...form, price: t })}
+            keyboardType="numeric"
+          />
+          <Input
+            label="Stock quantity"
+            placeholder="Quantity"
+            value={form.stockQuantity}
+            onChangeText={(t) => setForm({ ...form, stockQuantity: t })}
+            keyboardType="numeric"
+          />
+          <Text style={styles.label}>Part photo</Text>
+          <PhotoPicker
+            images={images}
+            onChange={setImages}
+            max={1}
+            folder="spare-parts"
+            onUploadingChange={setUploading}
+            helper="A clear photo helps customers buy the right part."
+          />
+          <Input
+            label="Description"
+            placeholder="Description"
+            value={form.description}
+            onChangeText={(t) => setForm({ ...form, description: t })}
+            multiline
+            style={styles.textarea}
+          />
+
+          <SwitchRow
+            title="Show in the shop"
+            detail={form.isActive ? 'Customers can see and buy this part.' : 'Hidden: customers cannot see it.'}
+            value={form.isActive}
+            onToggle={() => setForm({ ...form, isActive: !form.isActive })}
+          />
+        </View>
+
+        <Button title="Save changes" onPress={handleSave} disabled={submitting} loading={submitting} />
+        <Button title="Delete listing" variant="destructive" onPress={handleDelete} style={styles.deleteBtn} />
+      </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
   skeletonCard: { marginBottom: spacing.md },
   label: { ...typography.captionMedium, color: palette.textSecondary, marginBottom: spacing.xs },

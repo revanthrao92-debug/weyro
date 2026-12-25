@@ -2,13 +2,10 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCreateSparePart } from '@/hooks/useParts';
 import { PhotoPicker } from '@/components/requests/PhotoPicker';
 import type { UploadedImage } from '@/services/uploads';
@@ -17,6 +14,7 @@ import {
   Button,
   Chip,
   PageHeader,
+  ScreenContainer,
 } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { plainTitleize as labelize } from '@/utils/format';
@@ -52,7 +50,6 @@ export default function CreateListingScreen() {
   const [uploading, setUploading] = useState(false);
   const createPart = useCreateSparePart();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
 
   const handleSubmit = async () => {
     const { name, partNumber, compatibleMakes, compatibleModels, condition, price, stockQuantity, description } = form;
@@ -84,10 +81,7 @@ export default function CreateListingScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.container, { paddingTop: insets.top }]}
-    >
+    <ScreenContainer padded={false} safeBottom>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <PageHeader back title="Add a part" subtitle="It shows in the shop as soon as you save." />
         <View>
@@ -169,12 +163,11 @@ export default function CreateListingScreen() {
           loading={submitting}
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
   scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
   label: { ...typography.captionMedium, color: palette.textSecondary, marginBottom: spacing.xs },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },

@@ -154,7 +154,7 @@ export default function OrderDetailScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom padded={false}>
-      <ScrollView contentContainerStyle={styles.dealerBody} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.dealerBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <PageHeader back title={order.sparePart?.name ?? 'Spare part'}>
           <View style={styles.metaRow}>
             <StatusPill

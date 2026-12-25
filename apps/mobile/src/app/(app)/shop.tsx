@@ -67,8 +67,9 @@ export default function ShopScreen() {
     );
   }
 
-  return (
-    <ScreenContainer chrome="dark">
+  // Scrolls with the parts, so the search boxes can move above the keyboard on a small phone.
+  const header = (
+    <View>
       <View style={styles.header}>
         <Text style={styles.eyebrow}>Spare parts</Text>
         <Text style={styles.title}>Find the right part</Text>
@@ -133,36 +134,45 @@ export default function ShopScreen() {
         />
         </View>
       </FilterBar>
+    </View>
+  );
 
-      {isError && !data ? (
-        <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
-      ) : parts.length === 0 ? (
-        <EmptyState
-          icon={<Package size={28} color={palette.textMuted} />}
-          title="No parts found"
-          message="Adjust your search or filters."
-        />
-      ) : (
-        <FlatList
-          refreshControl={refreshControl}
-          data={parts}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={
+  return (
+    <ScreenContainer chrome="dark" padded={false}>
+      <FlatList
+        refreshControl={refreshControl}
+        data={parts}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          isError && !data ? (
+            <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
+          ) : (
+            <EmptyState
+              icon={<Package size={28} color={palette.textMuted} />}
+              title="No parts found"
+              message="Adjust your search or filters."
+            />
+          )
+        }
+        ListFooterComponent={
+          parts.length > 0 ? (
             <View style={{ marginTop: spacing.md }}>
               {isLoadingMore ? <ActivityIndicator color={palette.textMuted} style={{ marginBottom: spacing.md }} /> : null}
               {FEATURES.ads ? <AdBanner placement="shop-section" /> : null}
             </View>
-          }
-          renderItem={({ item, index }) => (
-            <FadeSlideIn delay={Math.min(index, 6) * 50}>
-              <PartCard part={item} onPress={() => router.push(`/shop/${item.id}`)} />
-            </FadeSlideIn>
-          )}
-        />
-      )}
+          ) : undefined
+        }
+        renderItem={({ item, index }) => (
+          <FadeSlideIn delay={Math.min(index, 6) * 50}>
+            <PartCard part={item} onPress={() => router.push(`/shop/${item.id}`)} />
+          </FadeSlideIn>
+        )}
+      />
     </ScreenContainer>
   );
 }
@@ -282,7 +292,7 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: palette.accent,
   },
-  list: { paddingBottom: spacing.xxl },
+  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
   skeletonCard: { marginBottom: spacing.md },
   card: {
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -147,6 +147,7 @@ export function DriverBookingScreen() {
   return (
     <ScreenContainer chrome="dark" safeBottom padded={false}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
       >

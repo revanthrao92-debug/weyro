@@ -149,7 +149,7 @@ export default function HomeScreen() {
   }
 
   return (
-    <ScreenContainer chrome="dark" padded={false} safeBottom>
+    <ScreenContainer chrome="dark" padded={false}>
       <Animated.ScrollView
         onScroll={onScroll}
         scrollEventThrottle={16}

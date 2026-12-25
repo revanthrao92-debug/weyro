@@ -38,7 +38,7 @@ export default function NotificationsScreen({ pushed = false }: { pushed?: boole
   } = useNotifications();
 
   return (
-    <ScreenContainer chrome="dark" safeBottom>
+    <ScreenContainer chrome="dark" safeBottom={pushed}>
       <FlatList
         data={notifications}
         keyExtractor={(item) => item.id}

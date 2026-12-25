@@ -54,7 +54,7 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
 
   if (isLoading) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark" safeBottom={pushed}>
         <PageHeader back={pushed} title="My quotes" subtitle="Quotes you have sent" />
         <View style={styles.list}>
           {[0, 1, 2].map((i) => (
@@ -70,7 +70,7 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
   }
 
   return (
-    <ScreenContainer chrome="dark" safeBottom>
+    <ScreenContainer chrome="dark" safeBottom={pushed}>
       <PageHeader
         back={pushed}
         title="My quotes"
@@ -112,6 +112,7 @@ export function MyQuotesScreen({ pushed = false }: { pushed?: boolean } = {}) {
           data={quotes}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
             const request = item.request;

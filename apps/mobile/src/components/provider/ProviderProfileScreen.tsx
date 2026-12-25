@@ -98,7 +98,7 @@ export function ProviderProfileScreen() {
 
   if (profileQuery.isLoading) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <PageHeader title="Profile" />
         <Skeleton width="100%" height={96} />
         <Skeleton width="100%" height={180} style={{ marginTop: spacing.md }} />
@@ -108,7 +108,7 @@ export function ProviderProfileScreen() {
 
   if (profileQuery.isError || !profile) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <PageHeader title="Profile" />
         <ErrorState title="Profile unavailable" message="Check your connection and try again." onRetry={() => void profileQuery.refetch()} />
       </ScreenContainer>
@@ -126,7 +126,7 @@ export function ProviderProfileScreen() {
   const verification = VERIFICATION[profile.verificationStatus] ?? VERIFICATION.PENDING;
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <PageHeader title="Profile" />
 

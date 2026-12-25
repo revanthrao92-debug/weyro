@@ -1,7 +1,6 @@
 import {
   View,
   Text,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -68,78 +67,76 @@ export default function ProviderProfilePublicScreen() {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
-      <ScreenContainer chrome="dark" safeBottom padded={false}>
-        <AppHeader left={<BackButton />} title={provider.businessName} subtitle={provider.providerType} />
-        <ScrollView contentContainerStyle={styles.body}>
-          <Card style={styles.headerCard}>
-            <View style={styles.headerRow}>
-              <Avatar name={provider.businessName} size={64} />
-              <View style={styles.info}>
-                <Text style={styles.businessName}>{provider.businessName}</Text>
-                <Text style={styles.providerType}>{provider.providerType}</Text>
-                {provider.badge && (
-                  <StatusPill label={provider.badge} tone="neutral" />
-                )}
-              </View>
+    <ScreenContainer chrome="dark" safeBottom padded={false}>
+      <AppHeader left={<BackButton />} title={provider.businessName} subtitle={provider.providerType} />
+      <ScrollView contentContainerStyle={styles.body}>
+        <Card style={styles.headerCard}>
+          <View style={styles.headerRow}>
+            <Avatar name={provider.businessName} size={64} />
+            <View style={styles.info}>
+              <Text style={styles.businessName}>{provider.businessName}</Text>
+              <Text style={styles.providerType}>{provider.providerType}</Text>
+              {provider.badge && (
+                <StatusPill label={provider.badge} tone="neutral" />
+              )}
             </View>
-          </Card>
-
-          <View style={styles.stats}>
-            <StatItem value={provider.avgRating.toFixed(1)} label="Rating" />
-            <StatItem value={provider.totalReviews.toString()} label="Reviews" />
-            <StatItem value={provider.completedJobs.toString()} label="Jobs Completed" />
           </View>
+        </Card>
 
-          <Card style={styles.card}>
-            <Text style={styles.sectionTitle}>Description</Text>
-            <Text style={styles.description}>{provider.description}</Text>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Service Radius</Text>
-              <Text style={styles.metaValue}>{provider.serviceRadiusKm} km</Text>
+        <View style={styles.stats}>
+          <StatItem value={provider.avgRating.toFixed(1)} label="Rating" />
+          <StatItem value={provider.totalReviews.toString()} label="Reviews" />
+          <StatItem value={provider.completedJobs.toString()} label="Jobs Completed" />
+        </View>
+
+        <Card style={styles.card}>
+          <Text style={styles.sectionTitle}>Description</Text>
+          <Text style={styles.description}>{provider.description}</Text>
+          <View style={styles.metaRow}>
+            <Text style={styles.metaLabel}>Service Radius</Text>
+            <Text style={styles.metaValue}>{provider.serviceRadiusKm} km</Text>
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={styles.metaLabel}>Availability</Text>
+            <Text style={styles.metaValue}>
+              {provider.isAvailable ? 'Available' : 'Not Available'}
+            </Text>
+          </View>
+        </Card>
+
+        <Card style={styles.card}>
+          <Text style={styles.sectionTitle}>Customer Reviews ({reviews.length})</Text>
+          {reviews.length === 0 ? (
+            <EmptyState title="No reviews yet" message="Customer reviews will appear here." />
+          ) : (
+            <View style={styles.reviewsList}>
+              {reviews.map((r: any) => (
+                <View key={r.id} style={styles.reviewItem}>
+                  <Text style={styles.reviewCustomer}>{r.customerName}</Text>
+                  <Text style={styles.reviewRating}>★ {r.rating}</Text>
+                  <Text style={styles.reviewComment}>{r.comment || ''}</Text>
+                  <Text
+                    style={styles.reviewReport}
+                    onPress={() => router.push({ pathname: '/report', params: { targetType: 'REVIEW', targetId: r.id } })}
+                    accessibilityRole="link"
+                    accessibilityLabel="Report this review"
+                    suppressHighlighting
+                  >
+                    Report
+                  </Text>
+                </View>
+              ))}
             </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Availability</Text>
-              <Text style={styles.metaValue}>
-                {provider.isAvailable ? 'Available' : 'Not Available'}
-              </Text>
-            </View>
-          </Card>
+          )}
+        </Card>
 
-          <Card style={styles.card}>
-            <Text style={styles.sectionTitle}>Customer Reviews ({reviews.length})</Text>
-            {reviews.length === 0 ? (
-              <EmptyState title="No reviews yet" message="Customer reviews will appear here." />
-            ) : (
-              <View style={styles.reviewsList}>
-                {reviews.map((r: any) => (
-                  <View key={r.id} style={styles.reviewItem}>
-                    <Text style={styles.reviewCustomer}>{r.customerName}</Text>
-                    <Text style={styles.reviewRating}>★ {r.rating}</Text>
-                    <Text style={styles.reviewComment}>{r.comment || ''}</Text>
-                    <Text
-                      style={styles.reviewReport}
-                      onPress={() => router.push({ pathname: '/report', params: { targetType: 'REVIEW', targetId: r.id } })}
-                      accessibilityRole="link"
-                      accessibilityLabel="Report this review"
-                      suppressHighlighting
-                    >
-                      Report
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </Card>
-
-          <Button
-            title="Start Chat"
-            onPress={handleStartChat}
-            accessibilityLabel="Start chat with provider"
-          />
-        </ScrollView>
-      </ScreenContainer>
-    </KeyboardAvoidingView>
+        <Button
+          title="Start Chat"
+          onPress={handleStartChat}
+          accessibilityLabel="Start chat with provider"
+        />
+      </ScrollView>
+    </ScreenContainer>
   );
 }
 
@@ -153,7 +150,6 @@ function StatItem({ value, label }: { value: string; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
   body: { padding: spacing.lg, paddingBottom: spacing.xxl },
   skeletonCard: { marginBottom: spacing.md },
   headerCard: { marginBottom: spacing.md },

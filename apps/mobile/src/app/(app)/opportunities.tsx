@@ -65,7 +65,7 @@ export default function ProviderRequestsScreen() {
   );
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         data={isLoading ? [] : requests}
         keyExtractor={(item) => item.id}

@@ -51,7 +51,7 @@ export default function OperationsScreen() {
   const loadingRows = [0, 1, 2].map((i) => <Skeleton key={i} width="100%" height={64} style={{ marginBottom: spacing.sm }} />);
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <View style={styles.headerPad}>
         <PageHeader title="Operations" subtitle="Orders, jobs, refunds and disputes. Tap one for everything about it." />
       </View>

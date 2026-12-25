@@ -62,7 +62,7 @@ export default function EscrowScreen() {
   }, [entries]);
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         refreshControl={refreshControl}
         data={isLoading ? [] : visible}

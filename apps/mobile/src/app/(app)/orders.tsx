@@ -142,7 +142,7 @@ export function CustomerOrders({ pushed = false }: { pushed?: boolean } = {}) {
   const open = orders.filter((o) => isUnpaid(o.status)).length;
 
   return (
-    <ScreenContainer chrome="dark" safeBottom>
+    <ScreenContainer chrome="dark" safeBottom={pushed}>
       <FlatList
         refreshControl={refreshControl}
         data={isLoading ? [] : orders}
@@ -353,7 +353,7 @@ function DealerOrders() {
           .join(', ');
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         refreshControl={refreshControl}
         data={isLoading ? [] : items}

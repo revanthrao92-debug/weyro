@@ -92,7 +92,7 @@ export default function ProvidersScreen() {
   const providers = data?.items ?? [];
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         refreshControl={refreshControl}
         data={isLoading ? [] : providers}

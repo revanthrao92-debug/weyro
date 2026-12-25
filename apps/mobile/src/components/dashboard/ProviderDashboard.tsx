@@ -90,7 +90,7 @@ export default function ProviderDashboard() {
       ];
 
   return (
-    <ScreenContainer chrome="dark" padded={false} safeBottom>
+    <ScreenContainer chrome="dark" padded={false}>
       <View style={styles.hero}>
         <AppHeader
           logo={require('../../../assets/images/weyro-logo.png')}

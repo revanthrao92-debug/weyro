@@ -34,7 +34,7 @@ export function AdminDashboard() {
 
   if (overview.isLoading) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <View style={styles.loading}>
           <Skeleton width="60%" height={34} />
           <Skeleton width="100%" height={110} style={{ marginTop: spacing.lg }} />
@@ -46,7 +46,7 @@ export function AdminDashboard() {
 
   if (overview.isError || !overview.data) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <ErrorState title="Overview unavailable" message="Check your connection and try again." onRetry={() => void overview.refetch()} />
       </ScreenContainer>
     );
@@ -60,7 +60,7 @@ export function AdminDashboard() {
   const logs = activity.data?.items ?? [];
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
         <TopBar router={router} user={user} unreadCount={unreadCount} initial="W" />
 

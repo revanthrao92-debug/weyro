@@ -4,7 +4,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -89,6 +88,10 @@ export function LocationPicker({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [showResults, setShowResults] = useState(false);
   const [showManual, setShowManual] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(false);
+  // They asked for where they are now and we couldn't find it: the place still on screen (often Home)
+  // must be chosen again, or roadside help could be sent there.
+  const [gpsFailed, setGpsFailed] = useState(false);
 
   const gps = useDeviceLocation();
   const skipReverse = useRef(false);
@@ -138,6 +141,7 @@ export function LocationPicker({
     setResolving(false);
     setResolveError(null);
     setShowManual(!hasMapAccess);
+    setGpsFailed(false);
     skipReverse.current = Boolean(start);
     lastResolved.current = start
       ? `${start.latitude.toFixed(5)},${start.longitude.toFixed(5)}`
@@ -240,6 +244,7 @@ export function LocationPicker({
   }, [coordinate, visible]);
 
   const handleCenterChange = (next: LatLng) => {
+    setGpsFailed(false);
     proximity.current = next;
     activeCoordinate.current = next;
     setCenter(next);
@@ -249,6 +254,7 @@ export function LocationPicker({
   };
 
   const selectPlace = (place: Place) => {
+    setGpsFailed(false);
     skipReverse.current = true;
     skipSearch.current = true;
     const next = { latitude: place.latitude, longitude: place.longitude };
@@ -272,6 +278,7 @@ export function LocationPicker({
     latitude: number;
     longitude: number;
   }) => {
+    setGpsFailed(false);
     skipReverse.current = true;
     skipSearch.current = true;
     const next = { latitude: item.latitude, longitude: item.longitude };
@@ -290,6 +297,7 @@ export function LocationPicker({
 
   const locateMe = async () => {
     const coords = await gps.request();
+    setGpsFailed(!coords);
     if (!coords) return;
     skipReverse.current = false;
     proximity.current = coords;
@@ -303,7 +311,8 @@ export function LocationPicker({
   };
 
   const addressUsable = address.trim().length >= 3;
-  const canConfirm = Boolean(coordinate) && addressUsable && !resolving;
+  const canConfirm = Boolean(coordinate) && addressUsable && !resolving && !gpsFailed;
+  const resultsOpen = showResults && (query.trim().length >= 3 || Boolean(searchError));
 
   const confirm = () => {
     if (!canConfirm || !coordinate) return;
@@ -340,136 +349,143 @@ export function LocationPicker({
             style={styles.map}
           />
 
-          <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-            <PressableScale
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close location picker"
-              style={styles.closeButton}
-              scaleTo={0.92}
-            >
-              <X size={18} color={palette.textPrimary} strokeWidth={2} />
-            </PressableScale>
-            <View style={styles.headerText}>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {title}
-              </Text>
-              {hint ? (
-                <Text style={styles.headerHint} numberOfLines={1}>
-                  {hint}
+          <View pointerEvents="box-none" style={styles.top}>
+            <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+              <PressableScale
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close location picker"
+                style={styles.closeButton}
+                scaleTo={0.92}
+              >
+                <X size={18} color={palette.textPrimary} strokeWidth={2} />
+              </PressableScale>
+              <View style={styles.headerText}>
+                <Text style={styles.headerTitle} numberOfLines={2}>
+                  {title}
                 </Text>
+                {hint ? (
+                  <Text style={styles.headerHint}>
+                    {hint}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={styles.headerSpacer} />
+            </View>
+
+            <View style={styles.searchWrap}>
+              <View style={styles.searchField}>
+                <Search size={16} color={palette.textMuted} strokeWidth={2} />
+                <TextInput
+                  value={query}
+                  onChangeText={(value) => {
+                    setQuery(value);
+                    if (showResults) setShowResults(true);
+                  }}
+                  onFocus={() => setShowResults(results.length > 0)}
+                  placeholder="Search area, landmark or address"
+                  placeholderTextColor={palette.textMuted}
+                  style={styles.searchInput}
+                  accessibilityLabel="Search for an address or landmark"
+                  returnKeyType="search"
+                  autoCorrect={false}
+                />
+                {searching ? (
+                  <ActivityIndicator size="small" color={palette.textMuted} />
+                ) : closeOnEmpty(query) ? null : (
+                  <Pressable
+                    onPress={() => {
+                      setQuery('');
+                      setResults([]);
+                      setShowResults(false);
+                      setSearchError(null);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                    style={styles.clearSearch}
+                  >
+                    <X size={15} color={palette.textMuted} strokeWidth={2} />
+                  </Pressable>
+                )}
+              </View>
+
+              {resultsOpen ? (
+                <ScrollView
+                  style={styles.results}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.resultsContent}
+                >
+                  {searchError ? (
+                    <View style={styles.resultEmpty}>
+                      <AlertTriangle
+                        size={15}
+                        color={palette.warning}
+                        strokeWidth={2}
+                      />
+                      <Text style={styles.resultEmptyText}>{searchError}</Text>
+                    </View>
+                  ) : results.length === 0 && !searching ? (
+                    <View style={styles.resultEmpty}>
+                      <Text style={styles.resultEmptyText}>
+                        No matches. Try a nearby landmark, or enter the address
+                        below.
+                      </Text>
+                    </View>
+                  ) : (
+                    results.map((place, index) => (
+                      <Pressable
+                        key={place.id}
+                        onPress={() => selectPlace(place)}
+                        style={[
+                          styles.resultRow,
+                          index > 0 && styles.resultDivider,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${place.name}, ${place.address}`}
+                      >
+                        <MapPin
+                          size={15}
+                          color={palette.accent}
+                          strokeWidth={1.8}
+                        />
+                        <View style={styles.resultText}>
+                          <Text style={styles.resultName} numberOfLines={1}>
+                            {place.name}
+                          </Text>
+                          <Text style={styles.resultAddress} numberOfLines={1}>
+                            {place.address}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    ))
+                  )}
+                </ScrollView>
               ) : null}
             </View>
-            <View style={styles.headerSpacer} />
-          </View>
 
-          <View style={[styles.searchWrap, { top: insets.top + 68 }]}>
-            <View style={styles.searchField}>
-              <Search size={16} color={palette.textMuted} strokeWidth={2} />
-              <TextInput
-                value={query}
-                onChangeText={(value) => {
-                  setQuery(value);
-                  if (showResults) setShowResults(true);
-                }}
-                onFocus={() => setShowResults(results.length > 0)}
-                placeholder="Search area, landmark or address"
-                placeholderTextColor={palette.textMuted}
-                style={styles.searchInput}
-                accessibilityLabel="Search for an address or landmark"
-                returnKeyType="search"
-                autoCorrect={false}
-              />
-              {searching ? (
-                <ActivityIndicator size="small" color={palette.textMuted} />
-              ) : closeOnEmpty(query) ? null : (
-                <Pressable
-                  onPress={() => {
-                    setQuery('');
-                    setResults([]);
-                    setShowResults(false);
-                    setSearchError(null);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                  hitSlop={8}
-                >
-                  <X size={15} color={palette.textMuted} strokeWidth={2} />
-                </Pressable>
-              )}
-            </View>
-
-            {showResults && (query.trim().length >= 3 || searchError) ? (
-              <ScrollView
-                style={styles.results}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.resultsContent}
+            {/* Out of the way while the results are open. */}
+            {resultsOpen ? null : (
+              <PressableScale
+                onPress={() => void locateMe()}
+                disabled={gps.status === 'requesting'}
+                accessibilityRole="button"
+                accessibilityLabel="Use my current location"
+                scaleTo={0.94}
+                style={styles.locate}
               >
-                {searchError ? (
-                  <View style={styles.resultEmpty}>
-                    <AlertTriangle
-                      size={15}
-                      color={palette.warning}
-                      strokeWidth={2}
-                    />
-                    <Text style={styles.resultEmptyText}>{searchError}</Text>
-                  </View>
-                ) : results.length === 0 && !searching ? (
-                  <View style={styles.resultEmpty}>
-                    <Text style={styles.resultEmptyText}>
-                      No matches. Try a nearby landmark, or enter the address
-                      below.
-                    </Text>
-                  </View>
+                {gps.status === 'requesting' ? (
+                  <ActivityIndicator size="small" color={palette.onAccent} />
                 ) : (
-                  results.map((place, index) => (
-                    <Pressable
-                      key={place.id}
-                      onPress={() => selectPlace(place)}
-                      style={[
-                        styles.resultRow,
-                        index > 0 && styles.resultDivider,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${place.name}, ${place.address}`}
-                    >
-                      <MapPin
-                        size={15}
-                        color={palette.accent}
-                        strokeWidth={1.8}
-                      />
-                      <View style={styles.resultText}>
-                        <Text style={styles.resultName} numberOfLines={1}>
-                          {place.name}
-                        </Text>
-                        <Text style={styles.resultAddress} numberOfLines={1}>
-                          {place.address}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))
+                  <LocateFixed size={20} color={palette.onAccent} strokeWidth={2} />
                 )}
-              </ScrollView>
-            ) : null}
-          </View>
-
-          <PressableScale
-            onPress={() => void locateMe()}
-            disabled={gps.status === 'requesting'}
-            accessibilityRole="button"
-            accessibilityLabel="Use my current location"
-            scaleTo={0.94}
-            style={[styles.locate, { top: insets.top + 132 }]}
-          >
-            {gps.status === 'requesting' ? (
-              <ActivityIndicator size="small" color={palette.onAccent} />
-            ) : (
-              <LocateFixed size={20} color={palette.onAccent} strokeWidth={2} />
+              </PressableScale>
             )}
-          </PressableScale>
+          </View>
 
           <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior="padding"
+            // Only for the address box in this sheet: while searching, the sheet would cover the results.
+            enabled={editingAddress}
             pointerEvents="box-none"
             style={styles.sheetWrap}
           >
@@ -506,12 +522,15 @@ export function LocationPicker({
                     value={address}
                     onChangeText={(value) => {
                       setAddress(value);
+                      setGpsFailed(false);
                       setLabel('');
                     }}
                     placeholder="House / street / landmark"
                     placeholderTextColor={palette.textMuted}
                     style={styles.manualInput}
                     accessibilityLabel="Address details"
+                    onFocus={() => setEditingAddress(true)}
+                    onBlur={() => setEditingAddress(false)}
                     multiline
                   />
                 </View>
@@ -607,7 +626,9 @@ export function LocationPicker({
                 disabled={!canConfirm}
               />
               <Text style={styles.footnote}>
-                {coordinate
+                {gpsFailed
+                  ? 'Search, move the map, or tap a saved place to continue.'
+                  : coordinate
                   ? 'Used to match nearby providers and price the trip.'
                   : 'Choose a location to continue.'}
               </Text>
@@ -622,11 +643,10 @@ export function LocationPicker({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.canvas },
   map: { flex: 1 },
+  top: { position: 'absolute', left: 0, right: 0, top: 0 },
+  // White behind the title: the map under it is dark.
   header: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
+    backgroundColor: palette.surface,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -634,9 +654,9 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   closeButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.surface,
@@ -653,23 +673,20 @@ const styles = StyleSheet.create({
     color: palette.textMuted,
     marginTop: 1,
   },
-  headerSpacer: { width: 38 },
-  searchWrap: {
-    position: 'absolute',
-    left: spacing.md,
-    right: spacing.md,
-  },
+  headerSpacer: { width: 44 },
+  searchWrap: { marginTop: spacing.sm, marginHorizontal: spacing.md },
   searchField: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.borderStrong,
     backgroundColor: palette.surface,
   },
+  clearSearch: { width: 48, height: 48, marginRight: -spacing.md, alignItems: 'center', justifyContent: 'center' },
   searchInput: {
     flex: 1,
     ...typography.body,
@@ -717,11 +734,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   locate: {
-    position: 'absolute',
-    right: spacing.md,
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    alignSelf: 'flex-end',
+    marginTop: spacing.md,
+    marginRight: spacing.md,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.accent,
@@ -769,7 +787,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: palette.textPrimary,
   },
-  manualToggle: { paddingVertical: 2, alignSelf: 'flex-start' },
+  manualToggle: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
   manualToggleText: {
     ...typography.label,
     color: palette.accent,

@@ -1,4 +1,4 @@
-import { StyleSheet, View, ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, View, ViewStyle } from 'react-native';
 import { createContext, type ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing } from '@/theme';
@@ -7,7 +7,7 @@ export interface ScreenContainerProps {
   children: ReactNode;
   /** Apply horizontal screen padding. Default true. */
   padded?: boolean;
-  /** Add the bottom safe-area inset (screens without a tab bar). */
+  /** Add the bottom safe-area inset. Only for screens without a tab bar: the bar already has it. */
   safeBottom?: boolean;
   /**
    * Color of the top safe-area strip behind the status bar.
@@ -26,6 +26,8 @@ export interface ScreenContainerProps {
  * dark/light bar extends edge-to-edge behind the clock. Inner layer is the
  * light content canvas and carries the standard horizontal padding
  * (headers compensate with negative margins to stay full-bleed).
+ * It also ends above the keyboard, on both systems: Android draws edge to edge, so the window no
+ * longer shrinks by itself. Screens need no KeyboardAvoidingView of their own.
  */
 /** Whether the page adds side padding (AppHeader stretches past it only then). */
 export const ScreenPaddedContext = createContext(true);
@@ -41,7 +43,10 @@ export function ScreenContainer({
   const chromeColor =
     chrome === 'dark' ? palette.header : chrome === 'light' ? palette.surface : palette.canvas;
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior="padding"
+      // The bottom inset below is already empty space, so the keyboard may cover it.
+      keyboardVerticalOffset={safeBottom ? -insets.bottom : 0}
       style={[styles.root, { backgroundColor: chromeColor, paddingTop: insets.top }]}
       accessibilityRole="none"
     >
@@ -55,7 +60,7 @@ export function ScreenContainer({
       >
         <ScreenPaddedContext.Provider value={padded}>{children}</ScreenPaddedContext.Provider>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

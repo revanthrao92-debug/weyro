@@ -89,7 +89,7 @@ export default function MyListingsScreen() {
   };
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         data={isLoading ? [] : visible}
         keyExtractor={(item) => item.id}

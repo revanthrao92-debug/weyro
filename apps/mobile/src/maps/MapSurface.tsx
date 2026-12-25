@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: spacing.sm,
     top: '32%',
-    width: 38,
+    width: 48,
     borderRadius: radii.sm,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
@@ -492,7 +492,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
   },
   zoomButton: {
-    height: 38,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

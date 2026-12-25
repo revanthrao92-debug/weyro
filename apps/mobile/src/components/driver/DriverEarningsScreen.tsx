@@ -26,7 +26,7 @@ export function DriverEarningsScreen() {
   const feeRate = query.data?.platformFeeRate;
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
         <PageHeader title="Earnings" subtitle="Your share of each finished trip" />
 

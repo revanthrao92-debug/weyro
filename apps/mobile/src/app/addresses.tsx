@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -92,10 +90,7 @@ export default function AddressesScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
+    <>
       <ScreenContainer chrome="dark" safeBottom>
         <AppHeader
           left={<BackButton />}
@@ -162,7 +157,7 @@ export default function AddressesScreen() {
           if (!newTitle.trim() && next.label) setNewTitle(next.label);
         }}
       />
-    </KeyboardAvoidingView>
+    </>
   );
 }
 
@@ -194,7 +189,6 @@ function AddressItem({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
   skeletonCard: { marginBottom: spacing.md },
   addCard: {
     paddingVertical: spacing.lg,

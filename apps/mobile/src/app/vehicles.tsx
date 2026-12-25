@@ -6,7 +6,6 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
@@ -130,140 +129,135 @@ export default function VehiclesScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
-      <ScreenContainer chrome="dark" safeBottom>
-        <PageHeader
-          back
-          title="Vehicles"
-          subtitle={vehicles.length === 0 ? 'No vehicles saved' : `${vehicles.length} saved`}
-          action={{ label: 'Add', accessibilityLabel: 'Add vehicle', onPress: () => openForm(null) }}
+    <ScreenContainer chrome="dark" safeBottom>
+      <PageHeader
+        back
+        title="Vehicles"
+        subtitle={vehicles.length === 0 ? 'No vehicles saved' : `${vehicles.length} saved`}
+        action={{ label: 'Add', accessibilityLabel: 'Add vehicle', onPress: () => openForm(null) }}
+      />
+
+      {vehicles.length === 0 ? (
+        <EmptyState
+          title="No vehicles saved"
+          message="Add your first vehicle to get started."
+          action={
+            <Button title="Add vehicle" onPress={() => openForm(null)} />
+          }
         />
+      ) : (
+        <FlatList
+          data={vehicles}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          renderItem={({ item, index }) => (
+            <VehicleItem
+              item={item}
+              divider={index > 0}
+              onOpen={() => router.push(`/vehicles/${item.id}`)}
+              onEdit={openForm}
+              onDelete={handleDeleteVehicle}
+            />
+          )}
+        />
+      )}
 
-        {vehicles.length === 0 ? (
-          <EmptyState
-            title="No vehicles saved"
-            message="Add your first vehicle to get started."
-            action={
-              <Button title="Add vehicle" onPress={() => openForm(null)} />
-            }
-          />
-        ) : (
-          <FlatList
-            data={vehicles}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.list}
-            renderItem={({ item, index }) => (
-              <VehicleItem
-                item={item}
-                divider={index > 0}
-                onOpen={() => router.push(`/vehicles/${item.id}`)}
-                onEdit={openForm}
-                onDelete={handleDeleteVehicle}
-              />
-            )}
-          />
-        )}
-
-        {/* Full screen, so the list behind it can't be tapped and the form uses the whole height. */}
-        <Modal visible={showForm} animationType="slide" onRequestClose={saving ? undefined : () => setShowForm(false)}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.container}
+      {/* Full screen, so the list behind it can't be tapped and the form uses the whole height. */}
+      <Modal visible={showForm} animationType="slide" onRequestClose={saving ? undefined : () => setShowForm(false)}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.container}
+        >
+          <ScrollView
+            contentContainerStyle={[
+              styles.form,
+              { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xxl },
+            ]}
+            keyboardShouldPersistTaps="handled"
           >
-            <ScrollView
-              contentContainerStyle={[
-                styles.form,
-                { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xxl },
-              ]}
-              keyboardShouldPersistTaps="handled"
-            >
-              <Text style={styles.formTitle} accessibilityRole="header">
-                {editing ? 'Edit vehicle' : 'Add vehicle'}
-              </Text>
-              <PickerField
-                label="Make"
-                title="Choose the make"
-                placeholder="e.g. Maruti Suzuki"
-                value={make}
-                options={CAR_MAKES}
-                onChange={(next) => {
-                  // A new brand clears the model, so it can't end up "Hyundai Swift".
-                  if (next !== make) setModel('');
-                  setMake(next);
-                }}
-              />
-              <PickerField
-                label="Model"
-                title={make ? `Choose the ${make} model` : 'Choose the model'}
-                placeholder="e.g. Swift"
-                value={model}
-                options={modelsFor(make)}
-                onChange={setModel}
-              />
-              <PickerField
-                label="Year"
-                title="Choose the year"
-                placeholder="e.g. 2021"
-                value={year}
-                options={YEARS}
-                onChange={setYear}
-                keyboardType="number-pad"
-                maxLength={4}
-              />
-              <Input
-                label="Registration Number"
-                placeholder="e.g. KA01AB1234"
-                value={reg}
-                onChangeText={setReg}
-                autoCapitalize="characters"
-              />
-              <Input
-                label="VIN Number (optional)"
-                placeholder="VIN"
-                value={vin}
-                onChangeText={setVin}
-              />
-              <View style={styles.labelRow}>
-                <Text style={styles.label}>Fuel Type</Text>
-              </View>
-              <View style={styles.fuelSelector}>
-                {FUEL_TYPES.map((f) => (
-                  <Chip
-                    key={f}
-                    label={labelize(f)}
-                    selected={fuel === f}
-                    onPress={() => setFuel(f as any)}
-                  />
-                ))}
-              </View>
-              <Input
-                label="Color (optional)"
-                placeholder="Color"
-                value={color}
-                onChangeText={setColor}
-              />
-              <ButtonRow vertical>
-                <Button
-                  title="Cancel"
-                  variant="secondary"
-                  disabled={saving}
-                  onPress={() => setShowForm(false)}
+            <Text style={styles.formTitle} accessibilityRole="header">
+              {editing ? 'Edit vehicle' : 'Add vehicle'}
+            </Text>
+            <PickerField
+              label="Make"
+              title="Choose the make"
+              placeholder="e.g. Maruti Suzuki"
+              value={make}
+              options={CAR_MAKES}
+              onChange={(next) => {
+                // A new brand clears the model, so it can't end up "Hyundai Swift".
+                if (next !== make) setModel('');
+                setMake(next);
+              }}
+            />
+            <PickerField
+              label="Model"
+              title={make ? `Choose the ${make} model` : 'Choose the model'}
+              placeholder="e.g. Swift"
+              value={model}
+              options={modelsFor(make)}
+              onChange={setModel}
+            />
+            <PickerField
+              label="Year"
+              title="Choose the year"
+              placeholder="e.g. 2021"
+              value={year}
+              options={YEARS}
+              onChange={setYear}
+              keyboardType="number-pad"
+              maxLength={4}
+            />
+            <Input
+              label="Registration Number"
+              placeholder="e.g. KA01AB1234"
+              value={reg}
+              onChangeText={setReg}
+              autoCapitalize="characters"
+            />
+            <Input
+              label="VIN Number (optional)"
+              placeholder="VIN"
+              value={vin}
+              onChangeText={setVin}
+            />
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Fuel Type</Text>
+            </View>
+            <View style={styles.fuelSelector}>
+              {FUEL_TYPES.map((f) => (
+                <Chip
+                  key={f}
+                  label={labelize(f)}
+                  selected={fuel === f}
+                  onPress={() => setFuel(f as any)}
                 />
-                <Button
-                  title={editing ? 'Save changes' : 'Add vehicle'}
-                  disabled={saving}
-                  loading={saving}
-                  onPress={handleSaveVehicle}
-                />
-              </ButtonRow>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </Modal>
-      </ScreenContainer>
-    </KeyboardAvoidingView>
+              ))}
+            </View>
+            <Input
+              label="Color (optional)"
+              placeholder="Color"
+              value={color}
+              onChangeText={setColor}
+            />
+            <ButtonRow vertical>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                disabled={saving}
+                onPress={() => setShowForm(false)}
+              />
+              <Button
+                title={editing ? 'Save changes' : 'Add vehicle'}
+                disabled={saving}
+                loading={saving}
+                onPress={handleSaveVehicle}
+              />
+            </ButtonRow>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
+    </ScreenContainer>
   );
 }
 

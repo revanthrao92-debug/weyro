@@ -56,7 +56,7 @@ export default function MessagesScreen({ pushed = false }: { pushed?: boolean } 
   const unread = allThreads.reduce((sum, t) => sum + (t.unreadCount ?? 0), 0);
 
   return (
-    <ScreenContainer chrome="dark" safeBottom>
+    <ScreenContainer chrome="dark" safeBottom={pushed}>
       <FlatList
         refreshControl={refreshControl}
         data={isLoading ? [] : threads}

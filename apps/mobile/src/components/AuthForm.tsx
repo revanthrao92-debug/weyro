@@ -1,7 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,8 +10,8 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/components/ui/BackButton';
+import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } from '@/theme';
 
 /**
@@ -21,19 +19,12 @@ import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } 
  * the request form's buttons: the rest of the app keeps the square shared controls in components/ui.
  */
 
-/** White page that scrolls with the keyboard open. `back` shows the back arrow with "Weyro" centred. */
+/** White page that scrolls, also with the keyboard open. `back` shows the back arrow with "Weyro" centred. */
 export function AuthScreen({ back = false, children }: { back?: boolean; children: ReactNode }) {
-  const insets = useSafeAreaInsets();
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.page}>
+    <ScreenContainer chrome="light" padded={false} safeBottom style={styles.page}>
       <ScrollView
-        contentContainerStyle={[
-          styles.scroll,
-          {
-            paddingTop: insets.top + (back ? spacing.sm : spacing.xl),
-            paddingBottom: insets.bottom + spacing.lg,
-          },
-        ]}
+        contentContainerStyle={[styles.scroll, { paddingTop: back ? spacing.sm : spacing.xl }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -48,7 +39,7 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
         )}
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </ScreenContainer>
   );
 }
 
@@ -228,8 +219,8 @@ export const authText = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: palette.surface },
-  scroll: { flexGrow: 1, paddingHorizontal: 28 },
+  page: { backgroundColor: palette.surface },
+  scroll: { flexGrow: 1, paddingHorizontal: 28, paddingBottom: spacing.lg },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topRowSpacer: { width: 44 },
   // No fontWeight on Sora text: the family already is Sora 600, and Android would swap the font.

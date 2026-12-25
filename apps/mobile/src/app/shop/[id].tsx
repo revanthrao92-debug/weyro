@@ -114,7 +114,7 @@ export default function PartDetailScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom padded={false}>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.topBar}>
           <BackButton />
           <Text style={styles.topLabel}>Part</Text>

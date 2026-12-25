@@ -71,7 +71,7 @@ export default function MechanicJobsScreen() {
       : `${todo.length} in progress${todayCount ? `, ${todayCount} today` : ''}`;
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <FlatList
         refreshControl={refreshControl}
         data={loading ? [] : items}

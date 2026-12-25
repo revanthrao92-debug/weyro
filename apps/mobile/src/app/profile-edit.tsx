@@ -2,8 +2,6 @@ import { formatPhone } from '@/utils/format';
 import { useEffect, useRef, useState } from 'react';
 import {
   View,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
 } from 'react-native';
@@ -23,7 +21,7 @@ import {
   Skeleton,
   ErrorState,
 } from '@/components/ui';
-import { palette, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { isNotFound } from '@/services/api-client';
 import { notice } from '@/lib/confirm';
 
@@ -78,7 +76,7 @@ export default function CustomerProfileScreen() {
 
   if (isLoading) {
     return (
-      <ScreenContainer chrome="dark" padded={false}>
+      <ScreenContainer chrome="dark" padded={false} safeBottom>
         <AppHeader left={<BackButton />} title="Profile" />
         <Card style={styles.skeletonCard}>
           <Skeleton width="100%" height={18} />
@@ -96,7 +94,7 @@ export default function CustomerProfileScreen() {
 
   if (!profile) {
     return (
-      <ScreenContainer chrome="dark" padded={false}>
+      <ScreenContainer chrome="dark" padded={false} safeBottom>
         <AppHeader left={<BackButton />} title="Profile" />
         {isError && !isNotFound(error) ? (
           <ErrorState message="Check your connection and try again." onRetry={() => void refetch()} />
@@ -108,65 +106,59 @@ export default function CustomerProfileScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
-      <ScreenContainer chrome="dark" padded={false}>
-        <AppHeader left={<BackButton />} title="Profile" subtitle="Manage your personal information" />
-        <ScrollView contentContainerStyle={styles.body}>
-          <Card style={styles.avatarCard}>
-            <View style={styles.avatarRow}>
-              <Avatar name={`${firstName} ${lastName}`} size={80} />
-              <View style={styles.avatarInput}>
-                <PhotoPicker
-                  images={avatar}
-                  onChange={setAvatar}
-                  max={1}
-                  folder="avatars"
-                  onUploadingChange={setUploadingAvatar}
-                  helper="Add a profile photo"
-                />
-              </View>
+    <ScreenContainer chrome="dark" padded={false} safeBottom>
+      <AppHeader left={<BackButton />} title="Profile" subtitle="Manage your personal information" />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Card style={styles.avatarCard}>
+          <View style={styles.avatarRow}>
+            <Avatar name={`${firstName} ${lastName}`} size={80} />
+            <View style={styles.avatarInput}>
+              <PhotoPicker
+                images={avatar}
+                onChange={setAvatar}
+                max={1}
+                folder="avatars"
+                onUploadingChange={setUploadingAvatar}
+                helper="Add a profile photo"
+              />
             </View>
-          </Card>
-
-          <View style={styles.form}>
-            <Input
-              label="First Name"
-              placeholder="First name"
-              value={firstName}
-              onChangeText={setFirstName}
-            />
-            <Input
-              label="Last Name"
-              placeholder="Last name"
-              value={lastName}
-              onChangeText={setLastName}
-            />
-            <Input
-              label="Email"
-              placeholder="you@example.com"
-              value={user?.email ?? ''}
-              editable={false}
-            />
-            <Input
-              label="Phone"
-              placeholder="+91 98765 43210"
-              value={formatPhone(user?.phone)}
-              editable={false}
-            />
           </View>
+        </Card>
 
-          <Button title="Save changes" onPress={handleSave} disabled={saving} loading={saving} />
-        </ScrollView>
-      </ScreenContainer>
-    </KeyboardAvoidingView>
+        <View style={styles.form}>
+          <Input
+            label="First Name"
+            placeholder="First name"
+            value={firstName}
+            onChangeText={setFirstName}
+          />
+          <Input
+            label="Last Name"
+            placeholder="Last name"
+            value={lastName}
+            onChangeText={setLastName}
+          />
+          <Input
+            label="Email"
+            placeholder="you@example.com"
+            value={user?.email ?? ''}
+            editable={false}
+          />
+          <Input
+            label="Phone"
+            placeholder="+91 98765 43210"
+            value={formatPhone(user?.phone)}
+            editable={false}
+          />
+        </View>
+
+        <Button title="Save changes" onPress={handleSave} disabled={saving} loading={saving} />
+      </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.canvas },
   body: { padding: spacing.lg, paddingBottom: spacing.xxl },
   skeletonCard: { marginBottom: spacing.md },
   avatarCard: { marginBottom: spacing.lg },

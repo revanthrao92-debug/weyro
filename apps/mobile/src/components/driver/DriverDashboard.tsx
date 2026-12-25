@@ -57,7 +57,7 @@ export function DriverDashboard() {
 
   if (meQuery.isLoading) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <View style={styles.loading}>
           <Skeleton width="70%" height={34} />
           <Skeleton width="100%" height={72} style={{ marginTop: spacing.lg }} />
@@ -69,7 +69,7 @@ export function DriverDashboard() {
 
   if (meQuery.isError || !meQuery.data) {
     return (
-      <ScreenContainer chrome="dark" safeBottom>
+      <ScreenContainer chrome="dark">
         <ErrorState title="Driver profile unavailable" message="Check your connection and try again." onRetry={() => void meQuery.refetch()} />
       </ScreenContainer>
     );
@@ -99,7 +99,7 @@ export function DriverDashboard() {
   };
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         <TopBar router={router} user={user} unreadCount={unreadCount} initial={me.businessName[0]} />
 

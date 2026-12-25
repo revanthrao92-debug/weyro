@@ -44,7 +44,7 @@ export function DriverJobsScreen() {
   const pastRows = finished.map((job, i) => ({ job, head: heads[i] !== heads[i - 1] ? heads[i] : null }));
 
   return (
-    <ScreenContainer chrome="dark" safeBottom padded={false}>
+    <ScreenContainer chrome="dark" padded={false}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
         <PageHeader title="Trips" subtitle={subtitle} />
         {jobsQuery.isLoading ? (

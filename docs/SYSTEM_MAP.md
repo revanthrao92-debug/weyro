@@ -406,6 +406,13 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
   Toyota emblems/badges and wheel-cap logos were painted out of the hero picture and the Roadside tile
   (2026-12-10, clone-stamp; originals in git history before that commit).
 - Suspension rule: §4.7.
+- **Keyboard and bottom bar (26 Dec 2026, found by the test phones):** `ScreenContainer` ends every page
+  above the keyboard on both systems (Android draws edge to edge, so the window no longer shrinks by
+  itself). Screens don't add their own `KeyboardAvoidingView`; only pop-ups (`Modal`) need one, with
+  `behavior="padding"`. `safeBottom` is for pages **without** the tab bar, because the bar already holds the
+  phone's bottom space. Android 11 keeps white Back/Home icons, so `app/_layout.tsx` puts a dark strip behind them.
+- **Map picker (26 Dec 2026):** when "Use my current location" fails, the place still on screen (often
+  Home) can't be confirmed until the person picks one again, so roadside help isn't sent there by mistake.
 - Hosting: **AWS Mumbai only** (user, 2026-11-30: "change it to AWS completely"; 2026-12-04: "There is
   no railway… there's just the AWS"). Railway and Supabase are being removed entirely; don't plan,
   test or wait for them. Railway config and `docker-compose.prod.yml` are removed from the code. The AWS

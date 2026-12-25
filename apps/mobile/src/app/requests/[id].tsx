@@ -159,7 +159,7 @@ export default function RequestDetailScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom padded={false}>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.topBar}>
           <BackButton />
           <Text style={styles.eyebrow}>Request</Text>

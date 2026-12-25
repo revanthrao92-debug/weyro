@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthButton } from '@/components/AuthForm';
 import { Button, ScreenContainer } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
@@ -12,7 +11,7 @@ import { LocationPicker, type PickedLocation } from '@/maps';
 import type { UploadedImage } from '@/services/uploads';
 import { RequestReview } from './RequestReview';
 import { SERVICE_CONFIGS, buildPayload, errorStep, initialUrgency, initialValues, isServiceCategory, resolveUrgency, validateDraft, type DraftContext, type DraftValues, type ManualVehicle, type RequestErrorMap, type ServiceCategory, type ServiceConfig, type SpareFulfillment, type Urgency } from './serviceRequestConfig';
-import { palette, spacing } from '@/theme';
+import { palette } from '@/theme';
 
 import { styles } from './wizard/wizardStyles';
 import { Banner } from './wizard/WizardParts';
@@ -32,7 +31,6 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 
 export function RequestWizard() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     category?: string | string[];
     title?: string | string[];
@@ -298,143 +296,133 @@ export function RequestWizard() {
     step === 1 ? 'Continue' : step === 2 ? 'Review request' : 'Submit request';
 
   return (
-    <ScreenContainer chrome="light" padded={false} style={styles.page}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <View style={styles.topBar}>
-          <Pressable
-            onPress={handleBack}
-            accessibilityRole="button"
-            accessibilityLabel={step > 1 ? 'Go to previous step' : 'Go back'}
-            hitSlop={12}
-            style={styles.back}
-          >
-            <ArrowLeft size={24} color={palette.textPrimary} strokeWidth={2} />
-          </Pressable>
-          {step > 0 ? (
-            <Text style={styles.stepText} maxFontSizeMultiplier={1.6}>
-              {`Step ${step} of 3: ${STEP_LABELS[step - 1]}`}
-            </Text>
-          ) : null}
-        </View>
-
-        {step > 0 ? (
-          <View style={styles.bars}>
-            {[1, 2, 3].map((index) => (
-              <View
-                key={index}
-                style={[styles.bar, index <= step && styles.barActive]}
-              />
-            ))}
-          </View>
-        ) : null}
-
-        <ScrollView
-          ref={scrollRef}
-          style={styles.flex}
-          contentContainerStyle={styles.body}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+    <ScreenContainer chrome="light" padded={false} safeBottom style={styles.page}>
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel={step > 1 ? 'Go to previous step' : 'Go back'}
+          hitSlop={12}
+          style={styles.back}
         >
-          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{pageTitle}</Text>
-          <Text style={styles.subtitle}>{pageSubtitle}</Text>
-
-          {formError ? <Banner message={formError} /> : null}
-
-          {step === 0 ? <ServiceChooserStep startService={startService} /> : null}
-
-          {config && step === 1 ? (
-            <DetailsStep
-              config={config}
-              values={values}
-              errors={errors}
-              setValue={setValue}
-              photos={photos}
-              setPhotos={setPhotos}
-              uploading={uploading}
-              setUploading={setUploading}
-            />
-          ) : null}
-
-          {config && step === 2 ? (
-            <>
-              <VehicleSection
-                vehicles={vehicles}
-                vehiclesQuery={vehiclesQuery}
-                effectiveVehicleMode={effectiveVehicleMode}
-                selectedVehicle={selectedVehicle}
-                manualVehicle={manualVehicle}
-                errors={errors}
-                setVehicleMode={setVehicleMode}
-                setSelectedVehicleId={setSelectedVehicleId}
-                setManualVehicle={setManualVehicle}
-                clearVehicleErrors={clearVehicleErrors}
-              />
-              <LocationSection
-                config={config}
-                location={location}
-                dropoff={dropoff}
-                savedLocation={savedLocation}
-                errors={errors}
-                spareFulfillment={spareFulfillment}
-                setSpareFulfillment={setSpareFulfillment}
-                setPicker={setPicker}
-                clearError={clearError}
-              />
-              <DispatchSection
-                config={config}
-                urgency={urgency}
-                setUrgency={setUrgency}
-                setFormError={setFormError}
-              />
-            </>
-          ) : null}
-
-          {config && step === 3 ? (
-            <RequestReview
-              config={config}
-              ctx={ctx}
-              photos={photos}
-              contact={{ name: contactName, detail: contactDetail }}
-              onEdit={(target) => {
-                setStep(target);
-                scrollTop();
-              }}
-              onChangePickup={(next) => {
-                setLocation(next);
-                clearError('location');
-              }}
-              onChangeDropoff={(next) => {
-                setDropoff(next);
-                clearError('dropoff');
-              }}
-            />
-          ) : null}
-        </ScrollView>
-
+          <ArrowLeft size={24} color={palette.textPrimary} strokeWidth={2} />
+        </Pressable>
         {step > 0 ? (
-          <View
-            style={[
-              styles.footer,
-              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
-            ]}
-          >
-            {step > 1 ? (
-              <AuthButton outlined title="Back" onPress={handleBack} style={styles.footerBack} />
-            ) : null}
-            <AuthButton
-              title={submitting ? 'Sending…' : primaryTitle}
-              accessibilityLabel={primaryTitle}
-              onPress={() => void (step === 3 ? submit() : goNext())}
-              busy={submitting}
-              disabled={submitting || uploading}
-              style={styles.footerMain}
-            />
-          </View>
+          <Text style={styles.stepText} maxFontSizeMultiplier={1.6}>
+            {`Step ${step} of 3: ${STEP_LABELS[step - 1]}`}
+          </Text>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
+
+      {step > 0 ? (
+        <View style={styles.bars}>
+          {[1, 2, 3].map((index) => (
+            <View
+              key={index}
+              style={[styles.bar, index <= step && styles.barActive]}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      <ScrollView
+        ref={scrollRef}
+        style={styles.flex}
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{pageTitle}</Text>
+        <Text style={styles.subtitle}>{pageSubtitle}</Text>
+
+        {formError ? <Banner message={formError} /> : null}
+
+        {step === 0 ? <ServiceChooserStep startService={startService} /> : null}
+
+        {config && step === 1 ? (
+          <DetailsStep
+            config={config}
+            values={values}
+            errors={errors}
+            setValue={setValue}
+            photos={photos}
+            setPhotos={setPhotos}
+            uploading={uploading}
+            setUploading={setUploading}
+          />
+        ) : null}
+
+        {config && step === 2 ? (
+          <>
+            <VehicleSection
+              vehicles={vehicles}
+              vehiclesQuery={vehiclesQuery}
+              effectiveVehicleMode={effectiveVehicleMode}
+              selectedVehicle={selectedVehicle}
+              manualVehicle={manualVehicle}
+              errors={errors}
+              setVehicleMode={setVehicleMode}
+              setSelectedVehicleId={setSelectedVehicleId}
+              setManualVehicle={setManualVehicle}
+              clearVehicleErrors={clearVehicleErrors}
+            />
+            <LocationSection
+              config={config}
+              location={location}
+              dropoff={dropoff}
+              savedLocation={savedLocation}
+              errors={errors}
+              spareFulfillment={spareFulfillment}
+              setSpareFulfillment={setSpareFulfillment}
+              setPicker={setPicker}
+              clearError={clearError}
+            />
+            <DispatchSection
+              config={config}
+              urgency={urgency}
+              setUrgency={setUrgency}
+              setFormError={setFormError}
+            />
+          </>
+        ) : null}
+
+        {config && step === 3 ? (
+          <RequestReview
+            config={config}
+            ctx={ctx}
+            photos={photos}
+            contact={{ name: contactName, detail: contactDetail }}
+            onEdit={(target) => {
+              setStep(target);
+              scrollTop();
+            }}
+            onChangePickup={(next) => {
+              setLocation(next);
+              clearError('location');
+            }}
+            onChangeDropoff={(next) => {
+              setDropoff(next);
+              clearError('dropoff');
+            }}
+          />
+        ) : null}
+      </ScrollView>
+
+      {step > 0 ? (
+        <View style={styles.footer}>
+          {step > 1 ? (
+            <AuthButton outlined title="Back" onPress={handleBack} style={styles.footerBack} />
+          ) : null}
+          <AuthButton
+            title={submitting ? 'Sending…' : primaryTitle}
+            accessibilityLabel={primaryTitle}
+            onPress={() => void (step === 3 ? submit() : goNext())}
+            busy={submitting}
+            disabled={submitting || uploading}
+            style={styles.footerMain}
+          />
+        </View>
+      ) : null}
 
       {picker !== null ? (
         <LocationPicker
