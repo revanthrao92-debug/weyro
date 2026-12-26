@@ -148,6 +148,12 @@ describe('production env validation', () => {
     );
   });
 
+  it('refunds wait for an admin unless REFUNDS_AUTOMATIC is switched on (owner, 26 Dec 2026)', () => {
+    const { REFUNDS_AUTOMATIC: _unset, ...rest } = productionEnv() as Record<string, unknown>;
+    expect(envSchema.parse(rest).REFUNDS_AUTOMATIC).toBe(false);
+    expect(envSchema.parse({ ...rest, REFUNDS_AUTOMATIC: 'true' }).REFUNDS_AUTOMATIC).toBe(true);
+  });
+
   it('H5 – OTP_GLOBAL_HOURLY_CAP defaults to 500 and is configurable', () => {
     const parsed = envSchema.parse(productionEnv());
     expect(parsed.OTP_GLOBAL_HOURLY_CAP).toBe(500);

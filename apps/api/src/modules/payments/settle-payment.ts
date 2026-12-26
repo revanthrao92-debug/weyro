@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Prisma, PaymentStatus, PrismaClient } from '@prisma/client';
 import type { PaymentGateway } from './interfaces/payment-gateway.interface';
 import { orderPaidAlerts } from '../spare-parts/spare-part-notifications';
+import { env } from '../../config/env.config';
 
 /**
  * STEP 1 — Idempotent settlement primitive.
@@ -188,6 +189,7 @@ export async function settleSparePartOrderPayment(
  * (customer cancelled, or it sold out). Safe to call twice: it reuses a refund
  * the gateway already has for this payment and amount, and only moves
  * CANCELLED -> REFUNDED. Never throws: a failed refund is logged for follow-up.
+ * With manual refunds it only notes the payment; an admin sends the money (refundOrder).
  */
 export async function refundCancelledSpareOrder(
   prisma: Pick<PrismaClient, 'sparePartOrder' | 'auditLog'>,
@@ -197,6 +199,14 @@ export async function refundCancelledSpareOrder(
   if (!order.gatewayPaymentId) return;
   const amountInPaise = Math.round(Number(order.amount) * 100);
   try {
+    if (!env.REFUNDS_AUTOMATIC) {
+      // Keep which payment to give back: that puts the order on the admin's list (OWED_PARTS_REFUND).
+      await prisma.sparePartOrder.updateMany({
+        where: { id: order.orderId, status: 'CANCELLED', gatewayPaymentId: null },
+        data: { gatewayPaymentId: order.gatewayPaymentId },
+      });
+      return;
+    }
     const refund =
       (await gateway.findRefund?.(order.gatewayPaymentId, amountInPaise)) ??
       (await gateway.refundPayment({
@@ -208,7 +218,8 @@ export async function refundCancelledSpareOrder(
     await prisma.sparePartOrder.updateMany({
       where: { id: order.orderId, status: 'CANCELLED' },
       // M9: refundedAt is what sales and money-in reports exclude; without it the refund still counted.
-      data: { status: 'REFUNDED', refundedAt: new Date() },
+      // The payment id is how a later "refund failed" finds this order.
+      data: { status: 'REFUNDED', refundedAt: new Date(), gatewayPaymentId: order.gatewayPaymentId },
     });
     await prisma.auditLog.create({
       data: {
@@ -222,4 +233,21 @@ export async function refundCancelledSpareOrder(
   } catch (error) {
     logger.error(`Auto-refund failed for cancelled order ${order.orderId}: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Put a refunded PAID order's part back on sale; packages never held stock. A shipped or delivered part
+ * is with the customer, not on the shelf: restocking it would sell a unit that isn't there.
+ */
+export async function restockRefundedOrder(
+  db: Pick<Prisma.TransactionClient, 'sparePart'>,
+  order: { sparePartId: string; quantity: number; fulfillmentStatus: string | null },
+): Promise<void> {
+  if (!['PENDING', 'PROCESSING', 'READY'].includes(order.fulfillmentStatus ?? 'PENDING')) return;
+  const part = await db.sparePart.findUnique({ where: { id: order.sparePartId }, select: { kind: true } });
+  if (!part || part.kind === 'PACKAGE') return;
+  await db.sparePart.update({
+    where: { id: order.sparePartId },
+    data: { stockQuantity: { increment: order.quantity } },
+  });
 }

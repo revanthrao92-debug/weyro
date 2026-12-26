@@ -39,6 +39,7 @@ describe('PaymentsService', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         upsert: jest.fn().mockResolvedValue({}),
         // No partial dashboard refunds unless a test says so.
+        findMany: jest.fn().mockResolvedValue([]),
         aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }),
       },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
@@ -564,7 +565,7 @@ describe('PaymentsService', () => {
 
         expect(result.status).toBe('processed');
         expect(mockPrisma.refund.updateMany).toHaveBeenCalledWith({
-          where: { id: 'rf-1', status: { not: 'PROCESSED' } },
+          where: { id: 'rf-1', status: 'PENDING' },
           data: { status: 'FAILED', failureReason: 'Beneficiary account closed' },
         });
         expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
@@ -578,6 +579,7 @@ describe('PaymentsService', () => {
       });
 
       it('refund.failed for an unknown refund is ignored without error', async () => {
+        mockPrisma.sparePartOrder = { findFirst: jest.fn<any>().mockResolvedValue(null) }; // no parts order either
         await expect(
           service.handleWebhook('{}', 'valid_sig', refundEvent('refund.failed')),
         ).resolves.toMatchObject({ status: 'processed' });
@@ -670,7 +672,7 @@ describe('PaymentsService', () => {
 
           expect(result.status).toBe('FAILED');
           expect(mockPrisma.refund.updateMany).toHaveBeenCalledWith({
-            where: { id: 'rf-1', status: { not: 'PROCESSED' } },
+            where: { id: 'rf-1', status: 'PENDING' },
             data: { status: 'FAILED', failureReason: 'Insufficient balance for refund' },
           });
           expect(mockPrisma.payment.updateMany).toHaveBeenLastCalledWith({
@@ -831,7 +833,7 @@ describe('PaymentsService', () => {
       );
       expect(mockPrisma.sparePartOrder.updateMany).toHaveBeenCalledWith({
         where: { id: 'spo-cancelled', status: 'CANCELLED' },
-        data: { status: 'REFUNDED', refundedAt: expect.any(Date) },
+        data: { status: 'REFUNDED', refundedAt: expect.any(Date), gatewayPaymentId: 'pay_cancelled_1' },
       });
     });
 

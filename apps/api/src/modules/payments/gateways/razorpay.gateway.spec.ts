@@ -33,4 +33,14 @@ describe('RazorpayPaymentGateway error normalization', () => {
       gateway.createOrder({ amountInPaise: 100, currency: 'INR', receipt: 'r1' } as any),
     ).rejects.toBe(network);
   });
+
+  it('never reuses a refund that failed: that money was not returned', async () => {
+    const items = [{ id: 'rfnd_old', amount: 30000, status: 'failed' }];
+    (gateway as any).instance = { payments: { fetchMultipleRefund: jest.fn().mockResolvedValue({ items }) } };
+    expect(await gateway.findRefund('pay_1', 30000)).toBeNull();
+    items.push({ id: 'rfnd_new', amount: 30000, status: 'processed' });
+    expect(await gateway.findRefund('pay_1', 30000)).toEqual({ refundId: 'rfnd_new', status: 'processed' });
+    // Already counted elsewhere (half refunded in the dashboard): not this refund.
+    expect(await gateway.findRefund('pay_1', 30000, ['rfnd_new'])).toBeNull();
+  });
 });

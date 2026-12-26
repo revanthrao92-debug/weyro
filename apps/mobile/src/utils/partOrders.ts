@@ -1,3 +1,5 @@
+import { refundWaitingText } from './refunds';
+
 /** Header line for the customer's part orders. The list pages, so "+" marks older orders not loaded yet. */
 export function partOrdersSummary(awaitingPayment: number, shown: number, hasMore: boolean): string {
   if (shown === 0) return 'No orders yet';
@@ -19,12 +21,20 @@ export function isUnpaid(status: string): boolean {
 }
 
 /** What the order page says when the order isn't paid. */
-export function unpaidOrderText(status: string): { title: string; body: string } {
+export function unpaidOrderText(
+  status: string,
+  order?: { refundWaiting?: boolean; totalAmount: number | string },
+): { title: string; body: string } {
   switch (status) {
     case 'FAILED':
       return { title: 'Payment failed', body: "The payment didn't go through. You can pay again or cancel the order." };
     case 'CANCELLED':
-      return { title: 'Order cancelled', body: 'This order is closed. If a payment still came through, it is refunded automatically.' };
+      return {
+        title: 'Order cancelled',
+        body: order?.refundWaiting
+          ? refundWaitingText(order.totalAmount)
+          : 'This order is closed. If a payment still came through, Weyro refunds it.',
+      };
     case 'REFUNDED':
       return { title: 'Order refunded', body: 'This order is closed and your payment was refunded.' };
     default:

@@ -19,3 +19,5 @@ process.env.FEATURE_DRIVER_GO = 'true';
 // Every e2e request comes from 127.0.0.1 and, with REDIS_URL, all suites share one Redis counter, so
 // the real per-IP flood limit (600/min) would throttle the whole run. e2e-ip-flood tests it on its own.
 process.env.IP_FLOOD_LIMIT_PER_MINUTE = '1000000';
+// Refunds wait for an admin by default; most tests cover the automatic way. e2e-manual-refunds flips it.
+process.env.REFUNDS_AUTOMATIC = 'true';

@@ -71,6 +71,8 @@ export type SparePartOrder = {
   createdAt: string;
   /** Order detail only: whether the signed-in account sold or bought this order. */
   viewer?: 'seller' | 'buyer';
+  /** Buyer's order detail: cancelled after paying, and Weyro still has to send the money back. */
+  refundWaiting?: boolean;
   /** Joined by the API on dealer/customer order lists */
   sparePart?: {
     id: string;

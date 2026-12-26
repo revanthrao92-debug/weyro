@@ -115,8 +115,8 @@ CONFIRMED → PROVIDER_EN_ROUTE / IN_PROGRESS / CANCELLED; EN_ROUTE → IN_PROGR
 or admin); IN_PROGRESS → COMPLETED (business) or DISPUTED (customer); DISPUTED is settled only by
 admin. **Payment gate: `PAYMENT_REQUIRED_BEFORE = 'IN_PROGRESS'`**: work can't start until the
 payment is CAPTURED (admin may override with an audited reason). Every admin status change is
-audit-logged too (`booking.admin_status`, old/new status; lifecycle #29). Cancelling a paid booking starts a
-refund. **Cancelling a booking also cancels its request** (otherwise it stays "Accepted" forever); a
+audit-logged too (`booking.admin_status`, old/new status; lifecycle #29). Cancelling a paid booking puts a
+refund on the admin's list (4.3). **Cancelling a booking also cancels its request** (otherwise it stays "Accepted" forever); a
 request with a booking can't be cancelled directly (409 "Cancel the booking instead"). Every write is
 compare-and-set on the status it read. Completing increments the business's
 `completedJobs`. The customer can review a completed booking once (`Review.bookingId` is unique).
@@ -133,16 +133,34 @@ compare-and-set on the status it read. Completing increments the business's
 - Payment statuses: PENDING → AUTHORIZED/CAPTURED/FAILED; FAILED → CAPTURED (a later attempt); CAPTURED → REFUND_PENDING → REFUNDED (or
   back to CAPTURED if the refund fails); CAPTURED → RELEASED (admin payout).
 - **One refund path:** `payments.refundCapturedBookingPayment` (cancellation and admin refund both).
-  It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook or the reconcile job.
+  It records a Refund row, sets REFUND_PENDING, and is confirmed by the webhook. One not confirmed after
+  15 minutes is checked with Razorpay by the every-minute job (`checkUnconfirmedRefunds`): done, still on its
+  way, or no such refund (back to CAPTURED). `findRefund` never returns a failed refund.
   A **partial** refund made in the Razorpay dashboard is recorded as a PROCESSED Refund row (upsert on
   the gateway refund id; payment stays CAPTURED), so release refuses to pay the full amount. A later
   refund (cancel, admin, paid-after-cancel) returns only what is left, and its webhook confirms the
   payment REFUNDED.
 - **One payment row per booking:** created on accept; `createOrder` only creates one for older
   bookings, under a row lock on the booking. Verify uses the row that owns the gateway order.
+- **Who sends refunds (owner, 26 Dec 2026): every refund waits for an admin**, for now. Env
+  `REFUNDS_AUTOMATIC` (default off; `true` brings back the automatic refunds described here, and also sends
+  the ones waiting (parts orders under 7 days old); on AWS add it to `environment` in `infra/lib/env-stack.ts`). Off means: a cancelled paid
+  job stays CAPTURED, and a parts order cancelled or sold out while paying stays CANCELLED with its
+  `gatewayPaymentId` kept: those two states *are* the waiting list (`payments/refund-mode.ts`). The
+  every-minute job writes one `payment.refund_waiting` audit row per refund and alerts every admin once, and
+  once more if a try to send it fails. A failed refund is listed even when the job wasn't cancelled.
+  Admin → "Refunds to approve" (`GET /admin/refunds-waiting`) lists them oldest first and marks those over
+  24 h; Refund uses the normal refund calls, restocks nothing for a cancelled order, and tells the customer.
+  Customers read "Weyro will refund you within 24 hours", never "paid". An account owed a refund can't be
+  deleted. weyro.in/refunds still says some refunds are automatic: change it before real payments.
+- **Parts refunds** keep no Refund row. The order is REFUNDED from the press; `payment.refund_confirmed` in the
+  audit log means Razorpay said it is done (webhook, or the every-minute job after 15 minutes). If it failed or
+  never existed, the order goes back to CANCELLED (`reopenPartsRefund`) and to the list. A full refund made in
+  Razorpay's dashboard closes the order and frees an unshipped part (`partsRefundDone`).
+- **Razorpay events** are told apart by the `x-razorpay-event-id` header; the message body has no id.
 - **Paid after cancel:** a payment captured after its booking was cancelled (checkout page left open)
   is refunded once (`refundIfBookingCancelled`): after verify, after the webhook, and every minute by
-  the reconcile job. Payments with a failed refund attempt are left for support (never retried).
+  the reconcile job. Payments with a failed refund attempt are left for an admin (never retried by itself).
 - **Reconcile job** (`payment-reconcile`, every minute, advisory lock) fixes payments whose webhook
   never arrived, including parts orders. FAILED booking payments are checked too (a second try on the
   same Razorpay order can succeed) while the booking can still be paid or changed in the last week.
@@ -157,7 +175,7 @@ compare-and-set on the status it read. Completing increments the business's
   PACKAGE listings are booked once (no stock); PART listings have stock.
 - **Order:** PENDING with a Razorpay order. Buying the same part again goes on with the unpaid order,
   PENDING or FAILED, if quantity, address and price are the same and it is under a day old; every other
-  unpaid one is cancelled (and refunded if it still gets paid). Done under a row lock on the customer, so
+  unpaid one is cancelled (and, if it still gets paid, owed a refund: 4.3). Done under a row lock on the customer, so
   two phones buying at once share one order; if an old order is paid at that very moment, nothing is sold (409).
   Whoever settles the payment first (app, webhook or reconcile job), `settleSparePartOrderPayment`
   saves one "paid" alert each for the customer and the dealer in the same transaction. **Stock is taken only when the payment settles** (conditional decrement, no
@@ -329,7 +347,7 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
 A SUSPENDED business **can still log in** (BOTH accounts keep their customer side) but every business
 action reaching customers is refused (`assertProviderNotSuspended`, DB read per request): chat
 messages, starting/completing jobs, moving driver trips, shipping parts orders. New work was already
-blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (it refunds the customer), and its
+blocked by `VerifiedProviderGuard`. **Cancelling stays allowed** (the customer is owed a refund), and its
 answer is redacted like every other view. Re-sending a booking's current status saves any notes sent
 with it and can retry a refund, but notifies nobody (audit #31). Withdrawing a quote is
 compare-and-set (409 if it was just accepted, audit #33).

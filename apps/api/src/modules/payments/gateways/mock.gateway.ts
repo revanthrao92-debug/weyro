@@ -45,6 +45,7 @@ export class MockPaymentGateway implements PaymentGateway {
   async findRefund(
     _paymentId: string,
     _amountInPaise?: number,
+    _skipIds?: string[],
   ): Promise<RefundPaymentResult | null> {
     return null;
   }

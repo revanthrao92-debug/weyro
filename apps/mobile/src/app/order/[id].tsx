@@ -360,7 +360,7 @@ function UnpaidOrderActions({ order }: { order: SparePartOrder }) {
   const startCancel = async () => {
     const ok = await confirmAction(
       'Cancel this order?',
-      "You haven't paid for it. If a payment was still going through, it is refunded automatically.",
+      "You haven't paid for it. If a payment was still going through, Weyro refunds it.",
       'Cancel order',
     );
     if (!ok) return;
@@ -473,9 +473,9 @@ function CustomerOrderView({ order }: { order: SparePartOrder }) {
           </Card>
         ) : (
           <Card style={styles.card}>
-            <Text style={styles.sectionTitle}>{unpaidOrderText(order.status).title}</Text>
+            <Text style={styles.sectionTitle}>{unpaidOrderText(order.status, order).title}</Text>
             <Text style={styles.meta}>
-              {unpaidOrderText(order.status).body}
+              {unpaidOrderText(order.status, order).body}
             </Text>
           </Card>
         )}

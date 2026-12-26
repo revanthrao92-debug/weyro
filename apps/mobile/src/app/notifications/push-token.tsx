@@ -16,6 +16,7 @@ import { notice } from '@/lib/confirm';
 export default function PushTokenScreen() {
   /** Null until the phone has been read. */
   const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
   const { registerPushToken, deletePushToken } = useNotifications();
 
   const handleRegister = async () => {
@@ -103,7 +104,11 @@ export default function PushTokenScreen() {
         <Button
           title={on ? 'Turn off' : 'Turn on'}
           variant="secondary"
-          onPress={on ? handleDelete : handleRegister}
+          loading={busy}
+          onPress={() => {
+            setBusy(true);
+            void (on ? handleDelete() : handleRegister()).finally(() => setBusy(false));
+          }}
         />
       )}
     </ScreenContainer>

@@ -86,6 +86,8 @@ export const envSchema = z.object({
   SMS_TWILIO_AUTH_TOKEN: z.string().optional(),
   SMS_TWILIO_FROM: z.string().optional(),
   // STEP 2 — reconciliation knobs
+  // Off: every refund waits for an admin (payments/refund-mode.ts).
+  REFUNDS_AUTOMATIC: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   PAYMENT_RECONCILE_WINDOW_MINUTES: z.coerce.number().default(15),
   PAYMENT_RECONCILE_BATCH: z.coerce.number().default(25),
   // STEP 8 — Sentry (optional): only active when DSN set

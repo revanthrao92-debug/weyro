@@ -50,6 +50,9 @@ export function notificationHref(
     return !FEATURES.driverGo && /^\/driver[-/]/.test(data.route) ? null : data.route;
   }
 
+  // Admin: a refund waits for approval.
+  if (data.type === 'REFUND_WAITING') return role === 'ADMIN' ? '/admin-refunds' : null;
+
   if (isUuid(data.orderId)) return `/order/${data.orderId}`;
   // A new chat message: open that conversation.
   if (isUuid(data.threadId)) return `/messages/${data.threadId}`;

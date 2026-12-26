@@ -107,7 +107,8 @@ export class AdminService {
       // its way out. RELEASED is still money we collected (it simply moved to
       // the provider), so excluding it made the total drop to ₹0 after a payout.
       this.prisma.payment.aggregate({
-        where: { ...live, status: { in: ['CAPTURED', 'RELEASED'] } },
+        // Money held for a cancelled job goes back to the customer, so it isn't money in either.
+        where: { ...live, OR: [{ status: 'RELEASED' }, { status: 'CAPTURED', booking: { status: { not: 'CANCELLED' } } }] },
         _sum: { amount: true },
       }),
       this.prisma.sparePartOrder.aggregate({
@@ -233,6 +234,10 @@ export class AdminService {
     };
   }
 
+  refundsWaiting() {
+    return this.payments.refundsWaiting();
+  }
+
   /**
    * Admin refund of a booking payment. Uses the same refund path as cancellations
    * (PaymentsService.refundCapturedBookingPayment): REFUND_PENDING + a Refund row, confirmed by the
@@ -241,7 +246,7 @@ export class AdminService {
   async refundBooking(bookingId: string, adminUserId?: string) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { payments: { orderBy: { createdAt: 'desc' } } },
+      include: { payments: { orderBy: { createdAt: 'desc' } }, customer: { select: { userId: true } } },
     });
     if (!booking || booking.deletedAt) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
@@ -270,6 +275,21 @@ export class AdminService {
     if (result.status === 'FAILED') {
       throw new ConflictException('Razorpay refused the refund; the payment is unchanged. Try again or check Razorpay.');
     }
+    // The customer was promised this refund and may have waited for it. The money has moved, so a
+    // failed alert is only logged.
+    await this.prisma.outboxEvent
+      .create({
+        data: {
+          type: 'payment.refund_sent',
+          payload: {
+            userId: booking.customer.userId,
+            title: 'Refund sent',
+            body: `Your refund for job ${booking.ref} is on its way. Banks usually take 5 to 7 working days.`,
+            data: { type: 'BOOKING_REFUNDED', audience: 'customer', bookingId },
+          },
+        },
+      })
+      .catch((error: Error) => this.logger.error(`Refund alert for booking ${bookingId} failed: ${error.message}`));
     return { bookingId, paymentId: payment.id, status: result.status, refundId: result.refundId ?? null };
   }
 
@@ -535,7 +555,9 @@ export class AdminService {
               ? 'REFUND_IN_PROGRESS' // leaving: requested from Razorpay, not yet confirmed
               : payment.status === 'PENDING' || payment.status === 'AUTHORIZED'
                 ? 'AWAITING_PAYMENT' // not collected: a hold is not money
-                : 'HELD_IN_ESCROW',
+                : payment.booking?.status === 'CANCELLED'
+                  ? 'REFUND_WAITING' // held, but owed back: an admin still has to send it
+                  : 'HELD_IN_ESCROW',
       bookingStatus: payment.booking?.status,
       payoutReference: payment.payoutReference ?? undefined,
       releasedAt:

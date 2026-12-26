@@ -1,15 +1,16 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Activity, ClipboardList, Landmark, ShieldCheck } from 'lucide-react-native';
+import { Activity, ClipboardList, Landmark, ShieldCheck, Undo2 } from 'lucide-react-native';
 import { ErrorState, ScreenContainer, SectionHead, Skeleton } from '@/components/ui';
 import { TopBar } from '@/components/home/customer/TopBar';
 import { ActionRow } from '@/components/dashboard/ActionRow';
 import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useRefreshControl } from '@/hooks/useRefreshControl';
-import { useAdminActivity, useAdminActivityStats, useAdminOverview } from '@/hooks/useAdmin';
+import { useAdminActivity, useAdminActivityStats, useAdminOverview, useAdminRefundsWaiting } from '@/hooks/useAdmin';
 import { displayFamily, palette, spacing, typography } from '@/theme';
 import { formatRupees as money } from '@/utils/format';
+import { refundsWaitingSummary } from '@/utils/refunds';
 import { ActivityChart } from './ActivityChart';
 import { actionLabel, whenShort } from './activityFormat';
 
@@ -30,7 +31,10 @@ export function AdminDashboard() {
   const overview = useAdminOverview();
   const stats = useAdminActivityStats();
   const activity = useAdminActivity({ limit: 5 });
-  const refreshControl = useRefreshControl(() => Promise.all([overview.refetch(), stats.refetch(), activity.refetch()]));
+  const refunds = useAdminRefundsWaiting();
+  const refreshControl = useRefreshControl(() =>
+    Promise.all([overview.refetch(), stats.refetch(), activity.refetch(), refunds.refetch()]),
+  );
 
   if (overview.isLoading) {
     return (
@@ -99,6 +103,12 @@ export function AdminDashboard() {
           </View>
 
           <SectionHead title="Needs attention" />
+          <ActionRow
+            icon={<Undo2 size={20} color={palette.textSecondary} strokeWidth={1.8} />}
+            label="Refunds to approve"
+            detail={refundsWaitingSummary(refunds.data?.items, refunds.isError)}
+            onPress={() => router.push('/admin-refunds')}
+          />
           <ActionRow
             icon={<ShieldCheck size={20} color={palette.textSecondary} strokeWidth={1.8} />}
             label="Provider verification"

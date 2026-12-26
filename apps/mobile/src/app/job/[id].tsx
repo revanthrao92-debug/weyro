@@ -512,7 +512,9 @@ export default function MechanicJobDetailScreen() {
               !payment
                 ? 'No payment in the app yet'
                 : payment.status === 'CAPTURED'
-                  ? 'Paid, held by Weyro'
+                  ? booking.status === 'CANCELLED'
+                    ? 'Going back to the customer'
+                    : 'Paid, held by Weyro'
                   : titleize(payment.status)
             }
           />

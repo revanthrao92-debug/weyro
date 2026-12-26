@@ -9,7 +9,7 @@ describe('AdminService.refundBooking (one refund path with cancellations)', () =
   let payments: { refundCapturedBookingPayment: jest.Mock<any> };
 
   beforeEach(() => {
-    prisma = { booking: { findUnique: jest.fn() } };
+    prisma = { booking: { findUnique: jest.fn() }, outboxEvent: { create: jest.fn<any>().mockResolvedValue({}) } };
     payments = {
       refundCapturedBookingPayment: jest.fn<any>().mockResolvedValue({ status: 'REFUND_PENDING', refundId: 'refund-1' }),
     };
@@ -18,7 +18,9 @@ describe('AdminService.refundBooking (one refund path with cancellations)', () =
 
   const booking = (status: string) => ({
     id: 'bk-1',
+    ref: 'J-261127-0042-6',
     deletedAt: null,
+    customer: { userId: 'user-1' },
     payments: [{ id: 'pay-1', status, amount: 4200, gatewayPaymentId: 'pay_gw_1' }],
   });
 
@@ -31,6 +33,7 @@ describe('AdminService.refundBooking (one refund path with cancellations)', () =
       actorRole: 'ADMIN',
     });
     expect(result).toMatchObject({ status: 'REFUND_PENDING', refundId: 'refund-1' });
+    expect(prisma.outboxEvent.create.mock.calls[0][0].data.payload).toMatchObject({ userId: 'user-1', title: 'Refund sent' });
   });
 
   it('BUG-08: never starts a second refund while one is in progress', async () => {

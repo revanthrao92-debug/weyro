@@ -209,11 +209,15 @@ export class RazorpayPaymentGateway implements PaymentGateway {
   async findRefund(
     paymentId: string,
     amountInPaise?: number,
+    skipIds: string[] = [],
   ): Promise<RefundPaymentResult | null> {
     const result = await this.call(this.instance.payments.fetchMultipleRefund(paymentId));
     const existing = (result.items ?? []).find(
+      // A failed refund returned no money: reusing it would send nothing.
       (refund: any) =>
-        amountInPaise === undefined || Number(refund.amount) === amountInPaise,
+        refund.status !== 'failed' &&
+        !skipIds.includes(refund.id) &&
+        (amountInPaise === undefined || Number(refund.amount) === amountInPaise),
     );
     if (!existing) return null;
     return {

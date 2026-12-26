@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -19,11 +19,42 @@ import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } 
  * the request form's buttons: the rest of the app keeps the square shared controls in components/ui.
  */
 
-/** White page that scrolls, also with the keyboard open. `back` shows the back arrow with "Weyro" centred. */
+/** Room for a field's label when it is scrolled to the top. */
+const LABEL_ROOM = 48;
+
+/**
+ * White page that scrolls, also with the keyboard open. `back` shows the back arrow with "Weyro" centred.
+ * When the keyboard opens, the field in use moves to the top, so the button under the form shows too.
+ */
 export function AuthScreen({ back = false, children }: { back?: boolean; children: ReactNode }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const viewHeight = useRef(0);
+  const contentHeight = useRef(0);
+
+  const onLayout = (height: number) => {
+    const keyboardOpened = height < viewHeight.current;
+    viewHeight.current = height;
+    if (!keyboardOpened) return;
+    // Next frame: the content height for the smaller page has arrived by then.
+    requestAnimationFrame(() => {
+      const inner = scroll.current?.getInnerViewRef();
+      if (!inner) return;
+      // Missing in browsers, where the page scrolls by itself.
+      TextInput.State.currentlyFocusedInput?.()?.measureLayout(inner, (_x, y) => {
+        const end = contentHeight.current - viewHeight.current;
+        scroll.current?.scrollTo({ y: Math.max(0, Math.min(y - LABEL_ROOM, end)) });
+      });
+    });
+  };
+
   return (
     <ScreenContainer chrome="light" padded={false} safeBottom style={styles.page}>
       <ScrollView
+        ref={scroll}
+        onLayout={(event) => onLayout(event.nativeEvent.layout.height)}
+        onContentSizeChange={(_width, height) => {
+          contentHeight.current = height;
+        }}
         contentContainerStyle={[styles.scroll, { paddingTop: back ? spacing.sm : spacing.xl }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}

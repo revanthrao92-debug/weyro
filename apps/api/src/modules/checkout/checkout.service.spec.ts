@@ -19,7 +19,7 @@ describe('checkout links', () => {
     const [body, sig] = token.split('.');
     const forged = Buffer.from(JSON.stringify({ ...claims, amountInPaise: 100, expires: 9e9 })).toString('base64url');
     expect(verifyCheckout(`${forged}.${sig}`)).toBeNull();
-    expect(verifyCheckout(`${body}.x${sig.slice(1)}`)).toBeNull();
+    expect(verifyCheckout(`${body}.${sig[0] === 'x' ? 'y' : 'x'}${sig.slice(1)}`)).toBeNull();
     expect(verifyCheckout(undefined)).toBeNull();
   });
 
@@ -123,7 +123,8 @@ describe('CheckoutService', () => {
 
   it('a booking cancelled and refunded while paying never comes back as paid', async () => {
     const callback = { razorpay_order_id: 'order_abc', razorpay_payment_id: 'p', razorpay_signature: 's' };
-    const stored = (status: string) => (prisma.payment = { findFirst: jest.fn().mockResolvedValue({ status }) });
+    const stored = (status: string, booking = 'CANCELLED') =>
+      (prisma.payment = { findFirst: jest.fn().mockResolvedValue({ status, booking: { status: booking } }) });
     // The check itself refused it.
     payments.verifyPayment.mockRejectedValueOnce(new Error('This booking was cancelled'));
     stored('REFUND_PENDING');
@@ -132,8 +133,11 @@ describe('CheckoutService', () => {
     payments.verifyPayment.mockResolvedValue({ status: 'IDEMPOTENT_NOOP' });
     stored('REFUNDED');
     expect(await service.complete(signCheckout(claims), callback)).toContain('status=failed');
+    // Manual refunds: the money is still held, but it waits to go back.
+    stored('CAPTURED');
+    expect(await service.complete(signCheckout(claims), callback)).toContain('status=failed');
     // The same answer for money that was already paid out to the garage is still "paid".
-    stored('RELEASED');
+    stored('RELEASED', 'COMPLETED');
     expect(await service.complete(signCheckout(claims), callback)).toContain('status=paid');
   });
 

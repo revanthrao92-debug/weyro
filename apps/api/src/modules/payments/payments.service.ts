@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import {
   PAYMENT_GATEWAY,
   PaymentGateway,
+  RefundPaymentResult,
 } from './interfaces/payment-gateway.interface';
 import {
   CreateOrderDto,
@@ -23,13 +24,21 @@ import {
   validatePaymentTransition,
 } from '../../common/state-machines/state-machines';
 import { NotificationsService } from '../notifications/notifications.service';
-import { refundCancelledSpareOrder, settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
+import { refundCancelledSpareOrder, restockRefundedOrder, settleBookingPayment, settleSparePartOrderPayment } from './settle-payment';
 import { env } from '../../config/env.config';
+import { OWED_BOOKING_REFUND, OWED_PARTS_REFUND, refundPromise } from './refund-mode';
+import { formatRupees } from '../../common/utils/money';
 import { ensureCaptured } from './ensure-captured';
 
 
 /** Refund rows recorded for partial refunds issued in the Razorpay dashboard. */
 const PARTIAL_DASHBOARD_REFUND = 'gateway_dashboard_partial';
+/** Audit action marking when a refund started waiting for an admin. */
+const REFUND_WAITING = 'payment.refund_waiting';
+/** Audit action of a refund that Razorpay refused or could not finish. */
+const REFUND_FAILED = 'payment.refund_failed';
+/** Audit action of a parts refund Razorpay says is done: nothing left to check. */
+const REFUND_CONFIRMED = 'payment.refund_confirmed';
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -179,6 +188,8 @@ export class PaymentsService {
 
     // Idempotent success if already captured
     if (payment.status === 'CAPTURED') {
+      // Paid, but the job is off: the money goes back, so never answer "paid".
+      if (booking.status === 'CANCELLED') throw new ConflictException(`This booking was cancelled. ${refundPromise()}`);
       return { status: 'ALREADY_CAPTURED', payment };
     }
 
@@ -243,7 +254,7 @@ export class PaymentsService {
     );
     if (await this.refundIfBookingCancelled(payment.id)) {
       throw new ConflictException(
-        'This booking was cancelled before the payment finished, so your money is being refunded.',
+        `This booking was cancelled before the payment finished. ${refundPromise()}`,
       );
     }
 
@@ -267,7 +278,7 @@ export class PaymentsService {
     };
   }
 
-  async handleWebhook(rawBody: string | Buffer, signature: string, payload: any) {
+  async handleWebhook(rawBody: string | Buffer, signature: string, payload: any, headerEventId?: string) {
     if (!signature) {
       throw new BadRequestException('Missing webhook signature');
     }
@@ -278,7 +289,8 @@ export class PaymentsService {
       throw new BadRequestException('Invalid webhook signature');
     }
 
-    const eventId = payload?.id;
+    // Razorpay sends the event's id only in the x-razorpay-event-id header.
+    const eventId = headerEventId || payload?.id;
     if (typeof eventId !== 'string' || eventId.length === 0) {
       throw new BadRequestException(
         'Webhook payload is missing a gateway event id',
@@ -529,7 +541,8 @@ export class PaymentsService {
    * A payment can be captured after its booking was cancelled (the checkout page was still open,
    * or the webhook arrived late). Refund those, once: only payments that never had a refund
    * attempt, so a refund that failed stays with support instead of being retried forever.
-   * Called after every settlement and by the reconcile job. Returns how many it refunded.
+   * Called after every settlement and by the reconcile job. Returns how many it refunded, or with
+   * manual refunds how many wait for an admin.
    */
   async refundIfBookingCancelled(paymentId?: string): Promise<number> {
     const rows = await this.prisma.payment.findMany({
@@ -545,11 +558,149 @@ export class PaymentsService {
       select: { id: true },
       take: 20,
     });
+    if (!env.REFUNDS_AUTOMATIC) return rows.length;
     for (const row of rows) {
       this.logger.warn(`Payment ${row.id} was captured after its booking was cancelled: refunding`);
       await this.refundCapturedBookingPayment(row.id, { reason: 'paid_after_cancel' });
     }
     return rows.length;
+  }
+
+  /**
+   * Refunds the owner still has to send: money we hold for a cancelled job or parts order, oldest first.
+   * Waiting since the every-minute job first saw it (its `payment.refund_waiting` audit row); a refund
+   * that failed afterwards needs a new alert.
+   */
+  async refundsWaiting() {
+    const customer = { select: { firstName: true, lastName: true } } as const;
+    // shortcut: oldest 200 of each, page it if that many ever wait at once.
+    const [payments, orders] = await Promise.all([
+      this.prisma.payment.findMany({
+        // Also a refund that failed on a job that wasn't cancelled: the customer was told it was sent.
+        where: { OR: [OWED_BOOKING_REFUND, { status: 'CAPTURED', deletedAt: null, refunds: { some: { status: 'FAILED' } } }] },
+        orderBy: { createdAt: 'asc' },
+        take: 200,
+        select: {
+          id: true,
+          bookingId: true,
+          amount: true,
+          updatedAt: true,
+          refunds: { select: { amount: true, status: true, reason: true } },
+          booking: { select: { ref: true, status: true, customer, quotation: { select: { request: { select: { title: true } } } } } },
+        },
+      }),
+      this.prisma.sparePartOrder.findMany({
+        where: OWED_PARTS_REFUND,
+        orderBy: { createdAt: 'asc' },
+        take: 200,
+        select: { id: true, ref: true, totalAmount: true, updatedAt: true, customer, sparePart: { select: { name: true } } },
+      }),
+    ]);
+    const seen = await this.prisma.auditLog.findMany({
+      where: {
+        action: { in: [REFUND_WAITING, REFUND_FAILED] },
+        entityId: { in: [...payments, ...orders].map((row) => row.id) },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { action: true, entityId: true, createdAt: true },
+    });
+    const since = new Map<string | null, Date>();
+    const alerted = new Set<string | null>();
+    const failed = new Set<string | null>();
+    for (const row of seen) {
+      if (row.action === REFUND_FAILED) {
+        failed.add(row.entityId);
+        alerted.delete(row.entityId);
+      } else {
+        alerted.add(row.entityId);
+        if (!since.has(row.entityId)) since.set(row.entityId, row.createdAt);
+      }
+    }
+    const name = (c: { firstName: string; lastName: string | null }) => `${c.firstName} ${c.lastName ?? ''}`.trim();
+    const rows = [
+      ...payments.map((p) => ({
+        kind: 'booking' as const,
+        id: p.id,
+        targetId: p.bookingId, // what POST /admin/bookings/:id/refund takes
+        ref: p.booking.ref,
+        title: p.booking.quotation.request.title,
+        customerName: name(p.booking.customer),
+        // Less what was already returned from the Razorpay dashboard.
+        amount: p.refunds
+          .filter((r) => r.status === 'PROCESSED' && r.reason === PARTIAL_DASHBOARD_REFUND)
+          .reduce((left, r) => left - Number(r.amount), Number(p.amount)),
+        reason:
+          p.booking.status === 'CANCELLED'
+            ? 'The job was cancelled after the customer paid.'
+            : 'A refund was sent for this job, but it failed.',
+        updatedAt: p.updatedAt,
+      })),
+      ...orders.map((o) => ({
+        kind: 'order' as const,
+        id: o.id,
+        targetId: o.id,
+        ref: o.ref,
+        title: o.sparePart.name,
+        customerName: name(o.customer),
+        amount: Number(o.totalAmount),
+        reason: failed.has(o.id)
+          ? 'A refund was sent for this order, but it failed.'
+          : 'The order was cancelled or sold out while the customer was paying.',
+        updatedAt: o.updatedAt,
+      })),
+    ];
+    return rows
+      .map(({ updatedAt, ...row }) => {
+        const waitingSince = since.get(row.id) ?? updatedAt;
+        return {
+          ...row,
+          lastTryFailed: failed.has(row.id),
+          alerted: alerted.has(row.id),
+          waitingSince: waitingSince.toISOString(),
+          overdue: Date.now() - waitingSince.getTime() > 24 * 60 * 60_000,
+        };
+      })
+      .sort((a, b) => a.waitingSince.localeCompare(b.waitingSince));
+  }
+
+  /**
+   * Tells the admins about each refund that starts waiting, once, and again if a try to send it failed.
+   * Run by the every-minute job, so it does not matter which path cancelled or settled it. The audit row
+   * and the alerts are saved together.
+   */
+  async alertWaitingRefunds(): Promise<void> {
+    // Automatic refunds: only the ones that failed need a person.
+    const fresh = (await this.refundsWaiting()).filter(
+      (row) => !row.alerted && (row.lastTryFailed || !env.REFUNDS_AUTOMATIC),
+    );
+    if (fresh.length === 0) return;
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'ADMIN', isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    await this.prisma.$transaction([
+      this.prisma.auditLog.createMany({
+        data: fresh.map((row) => ({
+          action: REFUND_WAITING,
+          entityType: row.kind === 'booking' ? 'Payment' : 'SparePartOrder',
+          entityId: row.id,
+          newValues: { amount: row.amount },
+        })),
+      }),
+      this.prisma.outboxEvent.createMany({
+        data: fresh.flatMap((row) =>
+          admins.map((admin) => ({
+            type: 'payment.refund_waiting',
+            payload: {
+              userId: admin.id,
+              title: `${row.lastTryFailed ? 'Refund failed' : 'Refund to approve'}: ${formatRupees(row.amount)}`,
+              body: `${row.ref}. ${row.reason}`,
+              data: { type: 'REFUND_WAITING' },
+            },
+          })),
+        ),
+      }),
+    ]);
   }
 
   /**
@@ -595,7 +746,7 @@ export class PaymentsService {
         throw new Error('payment has no gateway payment id');
       }
       // Reuse a refund a timed-out earlier attempt already created.
-      const existing = await this.gateway.findRefund?.(payment.gatewayPaymentId, amountInPaise);
+      const existing = await this.gateway.findRefund?.(payment.gatewayPaymentId, amountInPaise, await this.countedRefundIds(payment.id));
       const result =
         existing ??
         (await this.gateway.refundPayment({
@@ -626,7 +777,9 @@ export class PaymentsService {
       // happened would allow a second refund, or paying the provider money already returned.
       const made =
         payment.gatewayPaymentId &&
-        (await this.gateway.findRefund?.(payment.gatewayPaymentId, amountInPaise).catch(() => 'unknown' as const));
+        (await this.gateway
+          .findRefund?.(payment.gatewayPaymentId, amountInPaise, await this.countedRefundIds(payment.id))
+          .catch(() => 'unknown' as const));
       if (made) {
         if (made !== 'unknown') {
           await this.prisma.refund.update({ where: { id: refundRow.id }, data: { gatewayRefundId: made.refundId } });
@@ -641,6 +794,15 @@ export class PaymentsService {
       await this.failRefund(refundRow.id, payment.id, message, opts);
       return { status: 'FAILED', refundId: refundRow.id };
     }
+  }
+
+  /** Refunds of this payment already counted as done (half refunded in the dashboard): never this one. */
+  private async countedRefundIds(paymentId: string): Promise<string[]> {
+    const rows = await this.prisma.refund.findMany({
+      where: { paymentId, status: 'PROCESSED', gatewayRefundId: { not: null } },
+      select: { gatewayRefundId: true },
+    });
+    return rows.map((row) => row.gatewayRefundId!);
   }
 
   /** Audit row for a refund we asked the gateway for: the amount actually refunded (lifecycle #27). */
@@ -683,11 +845,13 @@ export class PaymentsService {
     reason: string,
     actor?: { actorId?: string; actorRole?: string },
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      await tx.refund.updateMany({
-        where: { id: refundId, status: { not: 'PROCESSED' } },
+    const failed = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.refund.updateMany({
+        where: { id: refundId, status: 'PENDING' },
         data: { status: 'FAILED', failureReason: reason.slice(0, 500) },
       });
+      // A repeated message about an old try: a newer refund may be on its way.
+      if (count === 0) return false;
       await tx.payment.updateMany({
         where: { id: paymentId, status: 'REFUND_PENDING' },
         data: { status: 'CAPTURED' },
@@ -696,13 +860,15 @@ export class PaymentsService {
         data: {
           actorId: actor?.actorId,
           actorRole: actor?.actorRole,
-          action: 'payment.refund_failed',
+          action: REFUND_FAILED,
           entityType: 'Payment',
           entityId: paymentId,
           newValues: { refundId, reason: reason.slice(0, 500) },
         },
       });
+      return true;
     });
+    if (!failed) return;
     this.logger.error(
       `Refund ${refundId} for payment ${paymentId} FAILED (${reason}). The customer was NOT refunded — manual follow-up required.`,
     );
@@ -715,7 +881,8 @@ export class PaymentsService {
     if (!gatewayPaymentId) return;
 
     const payment = await this.prisma.payment.findFirst({ where: { gatewayPaymentId } });
-    if (!payment || !['CAPTURED', 'REFUND_PENDING'].includes(payment.status)) return;
+    if (!payment) return this.partsRefundDone(gatewayPaymentId, refundEntity);
+    if (!['CAPTURED', 'REFUND_PENDING'].includes(payment.status)) return;
 
     const refundMinorUnits = Number(refundEntity?.amount);
     // Compared with what is left after earlier partial dashboard refunds (not this one, on redelivery).
@@ -797,6 +964,132 @@ export class PaymentsService {
     this.logger.log(`Payment ${payment.id} transitioned to REFUNDED via webhook`);
   }
 
+  /** Our full refund of a parts order; a partial one made in the dashboard changes nothing here. */
+  private async partsOrderFullyRefunded(gatewayPaymentId: string, refundEntity: any) {
+    const order = await this.prisma.sparePartOrder.findFirst({
+      where: { gatewayPaymentId, status: { in: ['PAID', 'CANCELLED', 'REFUNDED'] } },
+      select: { id: true, status: true, fulfillmentStatus: true, sparePartId: true, quantity: true, totalAmount: true, currency: true },
+    });
+    const full = order && Number(refundEntity?.amount) === Math.round(Number(order.totalAmount) * 100);
+    return full && refundEntity?.currency === order.currency ? order : null;
+  }
+
+  /**
+   * Razorpay says a parts order's money went back: ours, or one made in its dashboard. An order that did
+   * not know yet is closed, so the dealer can't ship a part that was refunded.
+   */
+  private async partsRefundDone(gatewayPaymentId: string, refundEntity: any): Promise<void> {
+    const order = await this.partsOrderFullyRefunded(gatewayPaymentId, refundEntity);
+    if (!order) return;
+    await this.prisma.$transaction(async (tx) => {
+      if (order.status !== 'REFUNDED') {
+        const { count } = await tx.sparePartOrder.updateMany({
+          where: { id: order.id, status: order.status, fulfillmentStatus: order.fulfillmentStatus },
+          data: { status: 'REFUNDED', refundedAt: new Date() },
+        });
+        // Changed at this moment: fail, so Razorpay sends the message again.
+        if (count === 0) throw new ConflictException(`Parts order ${order.id} changed while its refund was recorded`);
+        if (order.status === 'PAID') await restockRefundedOrder(tx, order);
+      }
+      await tx.auditLog.create({
+        data: { action: REFUND_CONFIRMED, entityType: 'SparePartOrder', entityId: order.id, newValues: { refundId: refundEntity?.id ?? null } },
+      });
+    });
+  }
+
+  /**
+   * A parts refund that did not happen. The order goes back to "cancelled, money owed"
+   * (OWED_PARTS_REFUND), so it returns to the admin's list; no stock moves and it is no sale.
+   */
+  private async reopenPartsRefund(orderId: string, reason: string): Promise<void> {
+    const reopened = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.sparePartOrder.updateMany({
+        where: { id: orderId, status: 'REFUNDED' },
+        data: { status: 'CANCELLED', refundedAt: null, paidAt: null },
+      });
+      if (count === 0) return false;
+      await tx.auditLog.create({
+        data: { action: REFUND_FAILED, entityType: 'SparePartOrder', entityId: orderId, newValues: { reason: reason.slice(0, 500) } },
+      });
+      return true;
+    });
+    if (reopened) this.logger.error(`Refund for parts order ${orderId} FAILED (${reason}). The customer was NOT refunded.`);
+  }
+
+  /**
+   * Refunds asked for but never confirmed (Razorpay timed out, its message was lost, or the server stopped
+   * halfway): ask Razorpay. Done → confirmed; still on its way → asked again in 15 minutes; no such
+   * refund → back to the list.
+   */
+  async checkUnconfirmedRefunds(): Promise<void> {
+    const gateway = this.gateway;
+    if (!gateway.supportsServerBinding() || !gateway.findRefund) return;
+    const cutoff = new Date(Date.now() - 15 * 60_000);
+    const check = async (
+      what: string,
+      find: () => Promise<RefundPaymentResult | null>,
+      then: { done: (refundId: string) => Promise<unknown>; none: () => Promise<unknown>; later: () => Promise<unknown> },
+    ) => {
+      try {
+        const found = await find();
+        if (!found) await then.none();
+        else if (found.status === 'processed') await then.done(found.refundId);
+        else await then.later();
+      } catch (error) {
+        this.logger.error(`Could not check refund of ${what}: ${(error as Error).message}`);
+        await then.later().catch(() => undefined);
+      }
+    };
+
+    const rows = await this.prisma.refund.findMany({
+      where: { status: 'PENDING', updatedAt: { lt: cutoff }, payment: { status: 'REFUND_PENDING' } },
+      orderBy: { updatedAt: 'asc' },
+      take: 20,
+      select: { id: true, amount: true, paymentId: true, payment: { select: { gatewayPaymentId: true } } },
+    });
+    for (const row of rows) {
+      await check(
+        `payment ${row.paymentId}`,
+        async () =>
+          row.payment.gatewayPaymentId
+            ? gateway.findRefund!(
+                row.payment.gatewayPaymentId,
+                Math.round(Number(row.amount) * 100),
+                await this.countedRefundIds(row.paymentId),
+              )
+            : null,
+        {
+          done: () => this.confirmRefund(row.id, row.paymentId),
+          none: () => this.failRefund(row.id, row.paymentId, 'Razorpay has no such refund'),
+          later: () => this.prisma.refund.update({ where: { id: row.id }, data: { updatedAt: new Date() } }),
+        },
+      );
+    }
+
+    // Parts orders keep no Refund row: a confirmed one has a REFUND_CONFIRMED audit row instead.
+    const orders = await this.prisma.$queryRaw<{ id: string; gatewayPaymentId: string; totalAmount: Prisma.Decimal }[]>`
+      SELECT o.id, o."gatewayPaymentId", o."totalAmount" FROM spare_part_orders o
+      WHERE o.status = 'REFUNDED' AND o."gatewayPaymentId" IS NOT NULL AND o."updatedAt" < (${cutoff}::timestamptz AT TIME ZONE 'UTC')
+        AND NOT EXISTS (
+          SELECT 1 FROM audit_logs a
+          WHERE a."entityType" = 'SparePartOrder' AND a."entityId" = o.id AND a.action = ${REFUND_CONFIRMED})
+      ORDER BY o."updatedAt" LIMIT 20`;
+    for (const order of orders) {
+      await check(
+        `parts order ${order.id}`,
+        () => gateway.findRefund!(order.gatewayPaymentId, Math.round(Number(order.totalAmount) * 100)),
+        {
+          done: (refundId) =>
+            this.prisma.auditLog.create({
+              data: { action: REFUND_CONFIRMED, entityType: 'SparePartOrder', entityId: order.id, newValues: { refundId } },
+            }),
+          none: () => this.reopenPartsRefund(order.id, 'Razorpay has no such refund'),
+          later: () => this.prisma.sparePartOrder.update({ where: { id: order.id }, data: { updatedAt: new Date() } }),
+        },
+      );
+    }
+  }
+
   /** `refund.failed` webhook: the customer was not refunded. */
   private async handleRefundFailed(eventId: string, refundEntity: any): Promise<void> {
     const gatewayRefundId: string | undefined = refundEntity?.id;
@@ -808,11 +1101,21 @@ export class PaymentsService {
         : null) ??
       (gatewayPaymentId
         ? await this.prisma.refund.findFirst({
-            where: { payment: { gatewayPaymentId }, status: 'PENDING' },
+            // Without an id of its own yet; one with another id is a different refund.
+            where: { payment: { gatewayPaymentId }, status: 'PENDING', gatewayRefundId: null },
             orderBy: { createdAt: 'desc' },
           })
         : null);
     if (!refund) {
+      const order = gatewayPaymentId ? await this.partsOrderFullyRefunded(gatewayPaymentId, refundEntity) : null;
+      if (order?.status === 'REFUNDED') {
+        // A late message about an old try: the money went back with a newer one.
+        const newer = await this.gateway.findRefund?.(gatewayPaymentId!, Number(refundEntity.amount), [gatewayRefundId ?? '']);
+        if (!newer) {
+          await this.reopenPartsRefund(order.id, String(refundEntity?.error_description || refundEntity?.status || 'refund.failed webhook'));
+        }
+        return;
+      }
       this.logger.warn(`Refund failure ${eventId} matches no known refund — ignoring`);
       return;
     }

@@ -1,6 +1,7 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { Prisma } from '@prisma/client';
+import { OWED_PARTS_REFUND } from '../payments/refund-mode';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SessionRevocationService } from '../../common/auth/session-revocation.service';
 import { MEDIA_FOLDERS } from '../../common/media/media-key';
@@ -203,6 +204,10 @@ export class AccountDeletionService {
       })
     ) {
       return 'You have a parts order that is not delivered yet. Finish or cancel it first.';
+    }
+    // Only the buyer: the money goes back to them.
+    if (customerId && (await this.prisma.sparePartOrder.count({ where: { customerId, ...OWED_PARTS_REFUND } }))) {
+      return 'A refund for one of your parts orders is still on its way. Try again once you have it.';
     }
     const driverOwners = [customerId && { customerId }, providerId && { driverId: providerId }].filter(Boolean) as object[];
     if (await this.prisma.driverBooking.count({ where: { OR: driverOwners, status: { in: [...OPEN_DRIVER_BOOKING] } } })) {

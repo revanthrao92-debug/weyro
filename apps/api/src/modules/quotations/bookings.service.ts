@@ -10,6 +10,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { assertProviderNotSuspended, isProviderSuspended } from '../../common/guards/verified-provider.guard';
+import { env } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { AuthUserPayload } from '../../common/types/auth-user-payload.type';
@@ -382,7 +383,8 @@ export class BookingsService {
     // M3: cancelling after the customer paid refunds them through the gateway.
     // Never fails the cancellation: a refund problem is logged and audited by
     // PaymentsService and leaves the payment CAPTURED for manual follow-up.
-    if (newStatus === 'CANCELLED' && latestPayment?.status === 'CAPTURED' && this.payments) {
+    // Manual refunds: it stays CAPTURED and waits on the admin's list (PaymentsService.refundsWaiting).
+    if (env.REFUNDS_AUTOMATIC && newStatus === 'CANCELLED' && latestPayment?.status === 'CAPTURED' && this.payments) {
       try {
         await this.payments.refundCapturedBookingPayment(latestPayment.id, {
           reason: 'booking_cancelled',

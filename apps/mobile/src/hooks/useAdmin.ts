@@ -101,7 +101,7 @@ export type EscrowEntry = {
   customerName: string;
   providerName: string;
   amount: number;
-  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'REFUND_IN_PROGRESS' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
+  status: 'AWAITING_PAYMENT' | 'HELD_IN_ESCROW' | 'REFUND_WAITING' | 'REFUND_IN_PROGRESS' | 'RELEASED_TO_PROVIDER' | 'REFUNDED_TO_CUSTOMER';
   bookingStatus?: string;
   payoutReference?: string;
   confirmedAt: string;
@@ -245,6 +245,30 @@ export function useAdminBookings(params?: { status?: string; category?: string }
   });
 }
 
+export type WaitingRefund = {
+  kind: 'booking' | 'order';
+  /** Payment id for a job, order id for parts. */
+  id: string;
+  /** What the refund call needs: the job or the order. */
+  targetId: string;
+  ref: string;
+  title: string;
+  customerName: string;
+  amount: number;
+  reason: string;
+  lastTryFailed: boolean;
+  waitingSince: string;
+  overdue: boolean;
+};
+
+/** Refunds only the admin can send, oldest first. */
+export function useAdminRefundsWaiting() {
+  return useQuery({
+    queryKey: ['adminRefundsWaiting'],
+    queryFn: async () => apiClient<{ items: WaitingRefund[] }>('/admin/refunds-waiting'),
+  });
+}
+
 export function useAdminRefundOrder() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -254,6 +278,8 @@ export function useAdminRefundOrder() {
       queryClient.invalidateQueries({ queryKey: ['adminOrders'] });
       queryClient.invalidateQueries({ queryKey: ['adminOverview'] });
       queryClient.invalidateQueries({ queryKey: ['adminRecord'] });
+      queryClient.invalidateQueries({ queryKey: ['adminRefundsWaiting'] });
+      queryClient.invalidateQueries({ queryKey: ['adminEscrow'] });
     },
   });
 }
@@ -267,6 +293,8 @@ export function useAdminRefundBooking() {
       queryClient.invalidateQueries({ queryKey: ['adminBookings'] });
       queryClient.invalidateQueries({ queryKey: ['adminOverview'] });
       queryClient.invalidateQueries({ queryKey: ['adminRecord'] });
+      queryClient.invalidateQueries({ queryKey: ['adminRefundsWaiting'] });
+      queryClient.invalidateQueries({ queryKey: ['adminEscrow'] });
     },
   });
 }

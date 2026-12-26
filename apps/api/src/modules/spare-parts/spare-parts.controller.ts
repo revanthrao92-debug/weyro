@@ -231,7 +231,8 @@ export class SparePartsController {
 
   @Post('orders/:orderId/refund')
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  // An admin works through the whole refund list by hand; a second press never pays twice.
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   async refundOrder(
     @CurrentUser('sub') adminId: string,
     @Param('orderId', new ZodValidationPipe(idParamSchema)) orderId: string,

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
 import { reachedStatus } from '@/utils/jobSteps';
+import { refundWaitingText } from '@/utils/refunds';
 import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
 import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
@@ -495,7 +496,8 @@ function PaymentSection({ booking }: { booking: NonNullable<ReturnType<typeof us
   };
 
   let line: string | null = null;
-  if (status === 'CAPTURED') line = `Paid ${amount}. Held by Weyro until the job is complete.`;
+  if (status === 'CAPTURED' && booking.status === 'CANCELLED') line = refundWaitingText(payment?.amount ?? 0);
+  else if (status === 'CAPTURED') line = `Paid ${amount}. Held by Weyro until the job is complete.`;
   else if (status === 'RELEASED') line = `Paid ${amount}. Released to the provider.`;
   else if (status === 'REFUND_PENDING') line = `Refund of ${amount} is on its way.`;
   else if (status === 'REFUNDED') line = `${amount} was refunded.`;

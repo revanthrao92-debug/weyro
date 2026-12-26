@@ -188,7 +188,8 @@ export async function recordDetail(prisma: PrismaService, text: string): Promise
         ],
         location: null,
         linked: [],
-        actions: o.status === 'PAID' ? { refund: { kind: 'order', id: o.id, amount: Number(o.totalAmount) } } : {},
+        // Cancelled with a gateway payment: money was taken and is owed back (OWED_PARTS_REFUND).
+        actions: o.status === 'PAID' || (o.status === 'CANCELLED' && o.gatewayPaymentId) ? { refund: { kind: 'order', id: o.id, amount: Number(o.totalAmount) } } : {},
       };
       break;
     }

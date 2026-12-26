@@ -5,6 +5,7 @@ const ACTIONS: Record<string, string> = {
   'payment.release': 'Payment released to provider',
   'payment.refund': 'Payment refunded',
   'payment.refund_requested': 'Refund requested',
+  'payment.refund_waiting': 'Refund waiting for approval',
   'payment.refund_failed': 'Refund failed',
   'payment.auto_refund': 'Automatic refund',
   'payment.spare_order_refund': 'Parts order refunded',

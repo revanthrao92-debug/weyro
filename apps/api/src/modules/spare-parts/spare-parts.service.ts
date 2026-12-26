@@ -29,7 +29,8 @@ import {
 import {
   computeProviderBadge,
 } from '@weyro/api-contracts';
-import { refundCancelledSpareOrder, settleSparePartOrderPayment } from '../payments/settle-payment';
+import { refundCancelledSpareOrder, restockRefundedOrder, settleSparePartOrderPayment } from '../payments/settle-payment';
+import { refundPromise } from '../payments/refund-mode';
 import { assertOwnedMediaKeys, MEDIA_FOLDERS_BY_USE } from '../../common/media/media-key';
 import {
   notifyOrderCancelled,
@@ -482,7 +483,7 @@ export class SparePartsService {
         select: { id: true },
       });
       // If a cancelled one still gets paid somehow, the captured-payment
-      // webhook refunds it automatically.
+      // webhook refunds it (or puts it on the admin's list).
       const cancelled = await tx.sparePartOrder.updateMany({
         where: { id: { in: superseded.map((o) => o.id) }, status: { in: ['PENDING', 'FAILED'] } },
         data: { status: 'CANCELLED', fulfillmentStatus: 'CANCELLED' },
@@ -623,13 +624,14 @@ export class SparePartsService {
         reason: 'sold_out_after_capture',
       });
       throw new ConflictException(
-        'Sorry, this part sold out just before your payment went through. Your money is being refunded.',
+        `Sorry, this part sold out just before your payment went through. ${refundPromise()}`,
       );
     }
-    // Cancelled while the payment was finishing: the webhook (or the every-minute check) refunds it.
+    // Cancelled while the payment was finishing: the webhook (or the every-minute check) refunds it, or
+    // puts it on the admin's list.
     if (!settled.applied && !settled.alreadySettled) {
       throw new ConflictException(
-        'This order was cancelled before the payment finished. Your money is being refunded.',
+        `This order was cancelled before the payment finished. ${refundPromise()}`,
       );
     }
 
@@ -700,7 +702,9 @@ export class SparePartsService {
       return { orderId: order.id, status: 'REFUNDED' };
     }
 
-    if (order.status !== 'PAID') {
+    // Cancelled, but money was taken: waiting for this refund (OWED_PARTS_REFUND). It holds no stock.
+    const owed = order.status === 'CANCELLED' && !!order.gatewayPaymentId;
+    if (order.status !== 'PAID' && !owed) {
       throw new ConflictException(
         `Cannot refund an order in ${order.status} status`,
       );
@@ -715,7 +719,7 @@ export class SparePartsService {
     // Audit #16: the claim also pins the fulfilment state read above, so the restock decision
     // below matches the row refunded (a part shipped in between makes this a 409, not an oversell).
     const claimed = await this.prisma.sparePartOrder.updateMany({
-      where: { id: order.id, status: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
+      where: { id: order.id, status: order.status, fulfillmentStatus: order.fulfillmentStatus },
       data: { status: 'REFUNDED', refundedAt: new Date() },
     });
 
@@ -728,24 +732,32 @@ export class SparePartsService {
     }
 
     const amountInPaise = Math.round(Number(order.totalAmount) * 100);
-    let refund;
+    let refund: { refundId: string | null } | null | undefined;
+    let asked = false;
     try {
-      refund =
-        (await this.gateway.findRefund?.(
-          order.gatewayPaymentId,
-          amountInPaise,
-        )) ??
-        (await this.gateway.refundPayment({
+      refund = await this.gateway.findRefund?.(order.gatewayPaymentId, amountInPaise);
+      if (!refund) {
+        asked = true;
+        refund = await this.gateway.refundPayment({
           paymentId: order.gatewayPaymentId,
           amountInPaise,
           notes: { orderId: order.id, reason: 'admin_refund' },
-        }));
+        });
+      }
     } catch (error) {
-      await this.prisma.sparePartOrder.updateMany({
-        where: { id: order.id, status: 'REFUNDED' },
-        data: { status: 'PAID', refundedAt: null },
-      });
-      throw error;
+      // A timeout can come AFTER Razorpay made the refund: undo only when Razorpay has none. If it can't
+      // be asked, the order stays REFUNDED and checkUnconfirmedRefunds asks again later.
+      refund = asked
+        ? await this.gateway.findRefund?.(order.gatewayPaymentId, amountInPaise).catch(() => ({ refundId: null }))
+        : null;
+      if (!refund) {
+        await this.prisma.sparePartOrder.updateMany({
+          where: { id: order.id, status: 'REFUNDED' },
+          data: { status: order.status, refundedAt: null },
+        });
+        throw error;
+      }
+      this.logger.warn(`Refund for order ${order.id} errored (${(error as Error).message}) but may exist: ${refund.refundId ?? 'unknown'}`);
     }
 
     // Audit #26: the refund is attributable in /admin/activity-logs. The money has moved, so a failed
@@ -766,31 +778,19 @@ export class SparePartsService {
       );
 
     try {
-      // Return reserved stock for physical parts; packages never held stock.
-      // A shipped or delivered part is with the customer, not on the shelf:
-      // restocking it would let the next customer buy a unit that isn't there.
-      const stillHere = ['PENDING', 'PROCESSING', 'READY'].includes(order.fulfillmentStatus ?? 'PENDING');
-      const part = stillHere
-        ? await this.prisma.sparePart.findUnique({
-            where: { id: order.sparePartId },
-            select: { kind: true },
-          })
-        : null;
-      if (part && part.kind !== 'PACKAGE') {
-        await this.prisma.sparePart.update({
-          where: { id: order.sparePartId },
-          data: { stockQuantity: { increment: order.quantity } },
-        });
-      }
+      if (!owed) await restockRefundedOrder(this.prisma, order);
     } catch (error) {
       this.logger.error(
         `Refund ${refund.refundId} succeeded but stock restore failed: ${(error as Error).message}`,
       );
     }
 
-    void this.notificationContext(order)
-      .then((context) => notifyOrderRefunded(this.notifications, context))
-      .catch(() => {});
+    // No refund id: Razorpay could not be asked, so don't tell the customer it is done.
+    if (refund.refundId) {
+      void this.notificationContext(order)
+        .then((context) => notifyOrderRefunded(this.notifications, context))
+        .catch(() => {});
+    }
 
     return {
       orderId: order.id,
@@ -1105,6 +1105,8 @@ export class SparePartsService {
       return {
         ...customerView,
         viewer: 'buyer' as const,
+        /** Cancelled after paying: Weyro still has to send the money back. */
+        refundWaiting: order.status === 'CANCELLED' && !!order.gatewayPaymentId,
         customer: {
           firstName: order.customer.firstName,
           lastName: order.customer.lastName,

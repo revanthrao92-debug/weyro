@@ -58,6 +58,7 @@ export class PaymentsController {
   async webhook(
     @Req() req: any,
     @Headers('x-razorpay-signature') signature: string,
+    @Headers('x-razorpay-event-id') eventId: string | undefined,
     @Body() payload: any,
   ) {
     // M4: webhook signatures are computed over the exact bytes Razorpay sent.
@@ -70,6 +71,6 @@ export class PaymentsController {
         'Raw webhook body unavailable — cannot verify signature over re-serialized JSON',
       );
     }
-    return this.paymentsService.handleWebhook(req.rawBody, signature, payload);
+    return this.paymentsService.handleWebhook(req.rawBody, signature, payload, eventId);
   }
 }

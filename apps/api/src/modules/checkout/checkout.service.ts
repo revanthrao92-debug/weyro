@@ -214,8 +214,10 @@ ${body}
         const payment = await this.prisma.payment.findFirst({
           where: { bookingId: claims.id },
           orderBy: { createdAt: 'desc' },
-          select: { status: true },
+          select: { status: true, booking: { select: { status: true } } },
         });
+        // Money held for a cancelled job is waiting to go back, so it isn't "paid" either.
+        if (payment?.booking.status === 'CANCELLED') return false;
         return payment?.status === 'CAPTURED' || payment?.status === 'RELEASED';
       }
       const order = await this.prisma.sparePartOrder.findUnique({

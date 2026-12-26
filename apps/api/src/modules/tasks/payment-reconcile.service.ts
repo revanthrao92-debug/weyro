@@ -10,6 +10,7 @@ import {
   PAYMENT_GATEWAY,
 } from '../payments/interfaces/payment-gateway.interface';
 import { ensureCaptured } from '../payments/ensure-captured';
+import { OWED_PARTS_REFUND } from '../payments/refund-mode';
 
 /**
  * STEP 2 — Payment reconciliation.
@@ -145,6 +146,13 @@ export class PaymentReconcileService {
       await this.payments
         ?.refundIfBookingCancelled()
         .catch((err: any) => this.logger.error(`Paid-after-cancel refund sweep errored: ${err?.message ?? err}`));
+      // Before the alerts, so a refund that turns out to have failed is alerted now.
+      await this.payments
+        ?.checkUnconfirmedRefunds()
+        .catch((err: any) => this.logger.error(`Unconfirmed refund check errored: ${err?.message ?? err}`));
+      await this.payments
+        ?.alertWaitingRefunds()
+        .catch((err: any) => this.logger.error(`Waiting refund alerts errored: ${err?.message ?? err}`));
     } finally {
       await this.advisoryLock.release(ACTION);
     }
@@ -292,6 +300,8 @@ export class PaymentReconcileService {
         // CANCELLED too: a capture can land after the order was cancelled (lost
         // webhook, stale checkout tab) and then nothing would ever refund it.
         status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
+        // Already on the admin's list: nothing more to find out.
+        ...(env.REFUNDS_AUTOMATIC ? {} : { NOT: OWED_PARTS_REFUND }),
         gatewayOrderId: { not: null },
         updatedAt: { lt: cutoff },
         // Abandoned checkouts pile up; a real payment is confirmed long before
@@ -340,7 +350,7 @@ export class PaymentReconcileService {
           await this.audit(
             order.id,
             'CANCELLED',
-            'refund→requested',
+            env.REFUNDS_AUTOMATIC ? 'refund→requested' : 'refund→waiting for admin',
             'capture arrived after cancellation',
             'SparePartOrder',
           );

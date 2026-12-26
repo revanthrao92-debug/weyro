@@ -69,6 +69,12 @@ export class AdminController {
     return this.service.getBookings(query);
   }
 
+  /** Refunds waiting for an admin to send them, oldest first (jobs and parts orders). */
+  @Get('refunds-waiting')
+  async refundsWaiting() {
+    return { items: await this.service.refundsWaiting() };
+  }
+
   @Post('bookings/:id/refund')
   async refundBooking(
     @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
