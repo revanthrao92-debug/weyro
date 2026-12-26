@@ -1,7 +1,7 @@
 import { FEATURES } from '@/config/features';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Text, View, Pressable, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { type SparePart } from '@/hooks/useParts';
 import { usePagedList } from '@/hooks/usePagedList';
 import {
@@ -52,15 +52,20 @@ export default function ShopScreen() {
   // While searching only the boxes and the parts show, so the results fit above the keyboard.
   const searching = typing || Boolean(search || make);
   const listRef = useRef<FlatList>(null);
-  useEffect(() => {
-    if (!typing) return;
-    // Android's Back hides the keyboard but leaves the box focused, so don't wait for the box to blur.
-    const listener = Keyboard.addListener('keyboardDidHide', () => {
-      Keyboard.dismiss();
-      setTyping(false);
-    });
-    return () => listener.remove();
-  }, [typing]);
+  // The keyboard, not the box's focus: Android's Back hides the keyboard but leaves the box focused.
+  // Only while the Shop is in front, or typing on another page would scroll it to the top.
+  useFocusEffect(
+    useCallback(() => {
+      const listeners = [
+        Keyboard.addListener('keyboardDidShow', () => setTyping(true)),
+        Keyboard.addListener('keyboardDidHide', () => setTyping(false)),
+      ];
+      return () => {
+        listeners.forEach((listener) => listener.remove());
+        setTyping(false);
+      };
+    }, []),
+  );
   useEffect(() => {
     if (searching) listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [searching]);
@@ -142,7 +147,6 @@ export default function ShopScreen() {
           value={search}
           onChangeText={setSearch}
           autoCapitalize="words"
-          onFocus={() => setTyping(true)}
           containerStyle={styles.filterField}
         />
         <Input
@@ -151,7 +155,6 @@ export default function ShopScreen() {
           value={make}
           onChangeText={setMake}
           autoCapitalize="characters"
-          onFocus={() => setTyping(true)}
           containerStyle={styles.filterField}
         />
         </View>

@@ -108,7 +108,7 @@ export function PickerField({
         >
           <View style={styles.sheetHead}>
             <Text style={styles.sheetTitle}>{title ?? label}</Text>
-            <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+            <Pressable onPress={close} style={styles.close} accessibilityRole="button" accessibilityLabel="Close">
               <X size={22} color={palette.textPrimary} strokeWidth={1.8} />
             </Pressable>
           </View>
@@ -162,6 +162,8 @@ export function PickerField({
 }
 
 const styles = StyleSheet.create({
+  // 48 to tap, without moving the X.
+  close: { padding: 13, margin: -13 },
   wrapper: { marginBottom: spacing.md },
   label: { ...typography.captionMedium, color: palette.textSecondary, marginBottom: spacing.xs },
   field: {

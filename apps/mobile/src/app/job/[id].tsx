@@ -75,7 +75,11 @@ export default function MechanicJobDetailScreen() {
   // Foreground-only fallback (used when background permission is not granted).
   const watcher = useRef<Location.LocationSubscription | null>(null);
 
+  /** False once they stop, so a position still being looked up isn't sent after that. */
+  const wanted = useRef(false);
+
   const stopSharing = () => {
+    wanted.current = false;
     watcher.current?.remove();
     watcher.current = null;
     void stopJobLocationUpdates();
@@ -214,7 +218,12 @@ export default function MechanicJobDetailScreen() {
           .catch(() => {});
       };
       // Not waited for: sharing has started, and some phones never answer this.
-      void currentPosition().then((position) => send(position.coords)).catch(() => {});
+      wanted.current = true;
+      void currentPosition()
+        .then((position) => {
+          if (wanted.current) send(position.coords);
+        })
+        .catch(() => {});
       if (!started) {
         // Background permission not granted: share while Weyro is open only.
         watcher.current = await Location.watchPositionAsync(

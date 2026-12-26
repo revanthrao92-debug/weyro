@@ -181,7 +181,7 @@ export default function RequestDetailScreen() {
 
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>{isOwner ? 'Quotes' : 'Your quote'}</Text>
-          <Text style={styles.sectionCount}>{quotes.length}</Text>
+          {isOwner ? <Text style={styles.sectionCount}>{quotes.length}</Text> : null}
         </View>
 
         {isOwner && openToQuotes && request.quotesUntil ? (
