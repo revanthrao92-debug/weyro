@@ -36,6 +36,7 @@ import {
   typography,
   displayFamily,
 } from '@/theme';
+import { confirmSignOut } from '@/lib/confirm';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -238,7 +239,7 @@ export default function ProfileScreen() {
 
         <Pressable
           onPress={() => {
-            void logout();
+            void confirmSignOut(logout);
           }}
           accessibilityRole="button"
           accessibilityLabel="Sign out"

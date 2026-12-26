@@ -88,82 +88,84 @@ export default function ShopScreen() {
     );
   }
 
-  // Scrolls with the parts, so the search boxes can move above the keyboard on a small phone.
-  const header = (
-    <View>
-      {searching ? null : (
-        <>
-          <View style={styles.header}>
-            <Text style={styles.eyebrow}>Spare parts</Text>
-            <Text style={styles.title}>Find the right part</Text>
-            <Text style={styles.subtitle}>Genuine parts from verified dealers.</Text>
-          </View>
-
-          {/* Category tiles */}
-          <View style={styles.catGrid}>
-            {CATEGORIES.map((c) => (
-              <Pressable
-                key={c.label}
-                onPress={() => router.push(`/requests/create?category=SPARE_PART`)}
-                accessibilityRole="button"
-                accessibilityLabel={c.label}
-                className="active:opacity-70"
-                style={styles.catTile}
-              >
-                <View style={styles.catIconWrap}>
-                  <c.Icon size={20} color={palette.textSecondary} strokeWidth={1.7} />
-                </View>
-                <Text style={styles.catLabel} maxFontSizeMultiplier={1.7}>
-                  {c.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {/* Rare-part request banner */}
-          <Pressable
-            onPress={() => router.push('/requests/create?category=SPARE_PART')}
-            accessibilityRole="button"
-            accessibilityLabel="Can't find what you need? Upload a photo"
-            className="active:opacity-90"
-            style={styles.rareBanner}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rareTitle} maxFontSizeMultiplier={2}>Can&apos;t find what you need?</Text>
-              <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
-                Upload a photo and let dealers find it for you.
-              </Text>
-              <Text style={styles.rareCtaText}>Upload a photo</Text>
-            </View>
-          </Pressable>
-        </>
+  // Not in the list: Android slides a list to the focused box, which pushed it off the screen.
+  const top = (
+    <View style={styles.top}>
+      {typing ? null : (
+        <View style={styles.header}>
+          <Text style={styles.eyebrow} maxFontSizeMultiplier={1.6}>Spare parts</Text>
+          <Text style={styles.title} maxFontSizeMultiplier={1.3}>Find the right part</Text>
+          <Text style={styles.subtitle} maxFontSizeMultiplier={1.6}>Genuine parts from verified dealers.</Text>
+        </View>
       )}
-
       <FilterBar>
         <View style={styles.filterBar}>
-        <Input
-          label="Search"
-          placeholder="Search parts..."
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="words"
-          containerStyle={styles.filterField}
-        />
-        <Input
-          label="Make"
-          placeholder="Make (e.g. Maruti)"
-          value={make}
-          onChangeText={setMake}
-          autoCapitalize="characters"
-          containerStyle={styles.filterField}
-        />
+          <Input
+            label="Search"
+            placeholder="Search parts..."
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="words"
+            containerStyle={styles.filterField}
+          />
+          <Input
+            label="Make"
+            placeholder="Make (e.g. Maruti)"
+            value={make}
+            onChangeText={setMake}
+            autoCapitalize="characters"
+            containerStyle={styles.filterField}
+          />
         </View>
       </FilterBar>
     </View>
   );
 
+  const header = searching ? undefined : (
+    <View>
+      {/* Category tiles */}
+      <View style={styles.catGrid}>
+        {CATEGORIES.map((c) => (
+          <Pressable
+            key={c.label}
+            onPress={() => router.push(`/requests/create?category=SPARE_PART`)}
+            accessibilityRole="button"
+            accessibilityLabel={c.label}
+            className="active:opacity-70"
+            style={styles.catTile}
+          >
+            <View style={styles.catIconWrap}>
+              <c.Icon size={20} color={palette.textSecondary} strokeWidth={1.7} />
+            </View>
+            <Text style={styles.catLabel} maxFontSizeMultiplier={1.7}>
+              {c.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Rare-part request banner */}
+      <Pressable
+        onPress={() => router.push('/requests/create?category=SPARE_PART')}
+        accessibilityRole="button"
+        accessibilityLabel="Can't find what you need? Upload a photo"
+        className="active:opacity-90"
+        style={styles.rareBanner}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rareTitle} maxFontSizeMultiplier={2}>Can&apos;t find what you need?</Text>
+          <Text style={styles.rareSub} maxFontSizeMultiplier={2}>
+            Upload a photo and let dealers find it for you.
+          </Text>
+          <Text style={styles.rareCtaText}>Upload a photo</Text>
+        </View>
+      </Pressable>
+    </View>
+  );
+
   return (
     <ScreenContainer chrome="dark" padded={false}>
+      {top}
       <FlatList
         ref={listRef}
         refreshControl={refreshControl}
@@ -256,6 +258,7 @@ function StockBadge({ inStock }: { inStock: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  top: { paddingHorizontal: spacing.lg },
   header: { marginBottom: spacing.lg },
   eyebrow: {
     ...typography.label,

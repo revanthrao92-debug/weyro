@@ -21,7 +21,7 @@ export function Avatar({ name, size = 40 }: AvatarProps) {
       accessibilityRole="image"
       accessibilityLabel={name ? `${name}` : 'Avatar'}
     >
-      <Text style={[styles.initials, { fontSize: size * 0.4 }]} maxFontSizeMultiplier={2}>
+      <Text style={[styles.initials, { fontSize: size * 0.4, lineHeight: size * 0.5 }]} maxFontSizeMultiplier={2}>
         {initials}
       </Text>
     </View>

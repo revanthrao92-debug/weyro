@@ -43,7 +43,7 @@ export function ListItem({
           {title}
         </Text>
         {subtitle ? (
-          <Text style={styles.subtitle} maxFontSizeMultiplier={2} numberOfLines={1}>
+          <Text style={styles.subtitle} maxFontSizeMultiplier={2} numberOfLines={3}>
             {subtitle}
           </Text>
         ) : null}

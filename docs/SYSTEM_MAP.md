@@ -419,8 +419,9 @@ RefreshToken, WebhookEvent, JobLock, RefCounter.
 - **Test phone fixes (26 Dec 2026):** request dates are typed and shown DD/MM/YYYY (`dateFromText`,
   `dateToText`) but stored and sent as YYYY-MM-DD. A disputed or cancelled job shows the steps it really
   finished (`reachedStatus`, job and booking pages). Finding the phone gives up after 20 seconds
-  (`currentPosition`). The phone's Back button goes one step back in a request. The Shop shows only the search
-  boxes and the parts while someone searches, so results fit above the keyboard. "Requests near you" on the dashboards counts the same feed the
+  (`currentPosition`). The phone's Back button goes one step back in a request. The Shop's search boxes stay fixed
+  above its list (Android slides a list to the focused box, which pushed it off the screen), and the tiles hide while
+  someone searches. A cancelled booking shows only the steps that happened. Signing out asks first. "Requests near you" on the dashboards counts the same feed the
   Requests tab lists (`nearbyCount`); the API's `counts.openRequests` counts every open request in the
   business's categories, everywhere, so the app no longer shows it. Phones only: the app stays portrait, so a
   tablet on its side shows a narrow column.

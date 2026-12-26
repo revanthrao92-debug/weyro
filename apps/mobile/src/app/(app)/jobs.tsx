@@ -107,6 +107,8 @@ export default function MechanicJobsScreen() {
         ListEmptyComponent={
           loading ? undefined : activeQuery.isError || historyQuery.isError ? (
             <ErrorState message="Check your connection and try again." onRetry={() => void historyQuery.refetch()} />
+          ) : filter !== 'ALL' ? (
+            <Text style={styles.emptyLine}>{`No ${filter.toLowerCase()} ${kind}.`}</Text>
           ) : todo.length === 0 ? (
             <EmptyState
               icon={<Wrench size={26} color={palette.textMuted} strokeWidth={1.7} />}
@@ -114,8 +116,6 @@ export default function MechanicJobsScreen() {
               message="When a customer accepts your quote, the job appears here."
               action={<Button title="See requests near you" variant="secondary" onPress={() => router.push('/opportunities')} />}
             />
-          ) : filter !== 'ALL' ? (
-            <Text style={styles.emptyLine}>Nothing here yet.</Text>
           ) : undefined
         }
         ListFooterComponent={

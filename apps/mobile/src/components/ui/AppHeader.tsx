@@ -57,7 +57,7 @@ export function AppHeader({
         {subtitle ? (
           <Text
             style={[styles.subtitle, dark ? styles.subtitleDark : styles.subtitleLight, !!left && styles.subtitleLeft]}
-            numberOfLines={1}
+            numberOfLines={2}
             maxFontSizeMultiplier={2}
           >
             {subtitle}

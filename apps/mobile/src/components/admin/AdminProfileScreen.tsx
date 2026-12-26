@@ -6,6 +6,7 @@ import { Bell, ChevronRight, Flag, FileText, LifeBuoy, LogOut, ShieldCheck } fro
 import { PageHeader, PressableScale, ScreenContainer, SectionHead, StatusPill } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { displayFamily, palette, spacing, typography } from '@/theme';
+import { confirmSignOut } from '@/lib/confirm';
 
 function Action({
   icon,
@@ -63,7 +64,7 @@ export function AdminProfileScreen() {
 
         <SectionHead title="More" />
         <Action icon={<Flag size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Reports" detail="Reported messages, reviews and people" onPress={() => router.push('/admin-reports')} />
-        <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Alerts" onPress={() => router.push('/alerts')} />
+        <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Notifications" onPress={() => router.push('/alerts')} />
         <Action icon={<ShieldCheck size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Privacy policy" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} />
         <Action icon={<FileText size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Terms and refunds" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} />
         <Action
@@ -72,7 +73,7 @@ export function AdminProfileScreen() {
           detail={SUPPORT_EMAIL}
           onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
-        <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void logout()} />
+        <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void confirmSignOut(logout)} />
       </ScrollView>
     </ScreenContainer>
   );

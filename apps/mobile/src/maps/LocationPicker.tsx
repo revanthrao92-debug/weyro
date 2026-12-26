@@ -508,7 +508,7 @@ export function LocationPicker({
             <View
               style={[
                 styles.sheet,
-                { paddingBottom: Math.max(insets.bottom, spacing.md) },
+                { paddingBottom: insets.bottom + spacing.sm },
               ]}
             >
               <View style={styles.handle} />

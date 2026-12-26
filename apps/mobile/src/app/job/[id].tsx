@@ -166,6 +166,8 @@ export default function MechanicJobDetailScreen() {
   const waitingForPayment = nextNeedsPayment && !paid;
   const steps = isDropOff ? STEPS.filter((s) => s !== 'PROVIDER_EN_ROUTE') : STEPS;
   const stepIndex = steps.indexOf(reachedStatus(booking));
+  // Cancelled: only the steps that happened. Nothing more is coming.
+  const shownSteps = booking.status === 'CANCELLED' ? steps.slice(0, stepIndex + 1) : steps;
   const stopped = booking.status === 'DISPUTED' || booking.status === 'CANCELLED';
   const STEP_LABEL = isParts
     ? ['Order confirmed', 'Packing', 'Delivered']
@@ -327,7 +329,7 @@ export default function MechanicJobDetailScreen() {
           <Text style={styles.sectionTitle}>Progress</Text>
           {/* Reached steps ticked, the next one marked; one per line so long labels fit. */}
           <View>
-            {steps.map((step, index) => {
+            {shownSteps.map((step, index) => {
               const done = stepIndex >= 0 && index <= stepIndex;
               const next = index === stepIndex + 1 && !stopped;
               return (
@@ -349,7 +351,7 @@ export default function MechanicJobDetailScreen() {
                         {done ? <Check size={12} color={palette.onAccent} strokeWidth={3} /> : null}
                       </View>
                     )}
-                    {index < steps.length - 1 ? <View style={[styles.tlLine, index < stepIndex && styles.tlLineDone]} /> : null}
+                    {index < shownSteps.length - 1 ? <View style={[styles.tlLine, index < stepIndex && styles.tlLineDone]} /> : null}
                   </View>
                   <View style={styles.tlText}>
                     <Text style={[styles.tlLabel, (done || next) && styles.tlLabelOn, next && styles.tlLabelNext]}>
@@ -514,9 +516,11 @@ export default function MechanicJobDetailScreen() {
                   : titleize(payment.status)
             }
           />
-          <Text style={styles.meta}>
-            Weyro releases funds after the job is confirmed complete. Payout settlement is not yet shown in the app.
-          </Text>
+          {booking.status === 'CANCELLED' ? null : (
+            <Text style={styles.meta}>
+              Weyro releases funds after the job is confirmed complete. Payout settlement is not yet shown in the app.
+            </Text>
+          )}
         </Card>
       </ScrollView>
     </ScreenContainer>

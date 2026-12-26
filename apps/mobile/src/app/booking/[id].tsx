@@ -326,10 +326,6 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
   const [firstStatus] = useState<string>(booking.status);
   // Drop-off repairs have no en-route leg (see app/job/[id].tsx).
   const enRoute = booking.quotation?.deliveryMethod !== 'PICKUP';
-  const steps = TIMELINE.filter((t) => enRoute || t.key !== 'PROVIDER_EN_ROUTE').map((t) => ({
-    ...t,
-    active: booking.status === t.key,
-  }));
   // "done" = everything before the current status index in the flow order
   const flowOrder = ['CONFIRMED', 'PROVIDER_EN_ROUTE', 'IN_PROGRESS', 'COMPLETED'];
   const currentIndex = flowOrder.indexOf(reachedStatus(booking));
@@ -337,6 +333,12 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
     acc[key] = currentIndex >= i && currentIndex >= 0;
     return acc;
   }, {});
+  const steps = TIMELINE.filter((t) => enRoute || t.key !== 'PROVIDER_EN_ROUTE');
+  // Cancelled: only what really happened, then that it was cancelled. Nothing more is coming.
+  const shown =
+    booking.status === 'CANCELLED'
+      ? [...steps.filter((t) => doneMap[t.key]), { key: 'CANCELLED', label: 'Cancelled' }]
+      : steps;
   const timestamps: Record<string, string | undefined> = {
     CONFIRMED: booking.createdAt,
     IN_PROGRESS: booking.startedAt,
@@ -346,9 +348,9 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
 
   return (
     <View style={tlm.container}>
-      {steps.map((step, i) => {
+      {shown.map((step, i) => {
         const done = doneMap[step.key] ?? false;
-        const isLast = i === steps.length - 1;
+        const isLast = i === shown.length - 1;
         const active = step.key === booking.status && booking.status !== 'COMPLETED';
         const time = timestamps[step.key];
         return (
@@ -362,7 +364,7 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
                 ) : (
                   <View style={[tlm.dot, done && tlm.dotDone]} />
                 )}
-                {!isLast && steps.length > 1 && (
+                {!isLast && (
                   <View style={[tlm.line, done && tlm.lineDone]} />
                 )}
               </View>

@@ -95,7 +95,7 @@ export default function VehicleDetailScreen() {
             }
           />
           <Button
-            title="Service history"
+            title="Your bookings"
             variant="secondary"
             onPress={() => router.push('/bookings')}
           />

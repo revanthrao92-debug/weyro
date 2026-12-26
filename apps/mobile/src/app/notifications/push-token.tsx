@@ -1,20 +1,21 @@
 import {
+  AppState,
   StyleSheet,
   Platform as RNPlatform,
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { Button, ScreenContainer, AppHeader, ButtonRow, Card, ListItem, BackButton } from '@/components/ui';
+import { Button, ScreenContainer, AppHeader, Card, ListItem, BackButton } from '@/components/ui';
 import { spacing } from '@/theme';
 import { notice } from '@/lib/confirm';
 
 // Foreground presentation is registered once in app/_layout.tsx (module scope).
 
 export default function PushTokenScreen() {
-  const { user } = useAuth();
+  /** Null until the phone has been read. */
+  const [on, setOn] = useState<boolean | null>(null);
   const { registerPushToken, deletePushToken } = useNotifications();
 
   const handleRegister = async () => {
@@ -29,12 +30,12 @@ export default function PushTokenScreen() {
         const expoPushToken = await Notifications.getExpoPushTokenAsync();
         const token = expoPushToken.data;
 
-        await SecureStore.setItemAsync('weyro_push_token', token);
-
         const deviceOs = RNPlatform.OS === 'ios' ? 'ios' : 'android';
         await registerPushToken({ token, deviceOs });
+        await SecureStore.setItemAsync('weyro_push_token', token);
 
-        notice('Success', 'Push notifications enabled');
+        setOn(true);
+        notice('Notifications are on');
       } else {
         notice('Permission denied', 'Please enable notifications in settings.');
       }
@@ -49,39 +50,58 @@ export default function PushTokenScreen() {
       if (stored) {
         await deletePushToken(stored);
         await SecureStore.deleteItemAsync('weyro_push_token');
-        notice('Done', 'Push token removed');
       }
+      setOn(false);
+      notice('Notifications are off', 'You can still see them in the app.');
     } catch (e: any) {
       notice('Error', e.message || 'Unable to remove push token');
     }
   };
 
   useEffect(() => {
-    if (user) {
-      void SecureStore.getItemAsync('weyro_push_token');
-    }
-  }, [user]);
+    const read = async () => {
+      try {
+        const stored = await SecureStore.getItemAsync('weyro_push_token');
+        const { granted } = await Notifications.getPermissionsAsync();
+        setOn(Boolean(stored) && granted);
+      } catch {
+        setOn(false);
+      }
+    };
+    void read();
+    // Again when they come back from the phone's own settings, where notifications can be blocked too.
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void read();
+    });
+    return () => listener.remove();
+  }, []);
 
   return (
     <ScreenContainer chrome="dark" safeBottom>
-      <AppHeader left={<BackButton />} title="Push Notifications" subtitle="Manage device notifications" />
+      <AppHeader left={<BackButton />} title="Notification settings" subtitle="For this phone" />
       <Card style={styles.card}>
         <ListItem
-          title="Push Notifications"
-          subtitle="Receive updates about your bookings and quotes"
-          right={
-            <Button title="Enable" variant="secondary" onPress={handleRegister} style={styles.enableBtn} />
+          title="Push notifications"
+          subtitle={
+            on === null
+              ? undefined
+              : on
+                ? 'On. This phone tells you about requests, quotes and bookings.'
+                : 'Off. Turn them on to hear about requests, quotes and bookings.'
           }
         />
       </Card>
-      <ButtonRow vertical>
-        <Button title="Disable Push Notifications" variant="secondary" onPress={handleDelete} />
-      </ButtonRow>
+      {on === null ? null : (
+        <Button
+          title={on ? 'Turn off' : 'Turn on'}
+          variant="secondary"
+          onPress={on ? handleDelete : handleRegister}
+        />
+      )}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   card: { marginBottom: spacing.lg },
-  enableBtn: { minWidth: 88 },
 });

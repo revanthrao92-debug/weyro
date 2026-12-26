@@ -261,7 +261,7 @@ export default function PartDetailScreen() {
             loading={ordering}
           />
           <Text style={styles.orderNote}>
-            Payment collection is not available in the app yet. The order is recorded and its payment state appears in Orders.
+            You pay on the next page. If you stop there, the order waits in Part orders and you can pay for it later, while the part is in stock.
           </Text>
         </View>
       </ScrollView>

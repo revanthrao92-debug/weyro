@@ -16,6 +16,11 @@ export function confirmAction(title: string, message: string, confirmLabel = 'Co
   });
 }
 
+/** Asks before signing out: one stray tap shouldn't end the session. */
+export async function confirmSignOut(logout: () => Promise<void>): Promise<void> {
+  if (await confirmAction('Sign out?', 'You will need your password to sign in again.', 'Sign out')) await logout();
+}
+
 /** A message with an OK button, on phones and in a browser (for errors that must not go unseen). */
 export function notice(title: string, message?: string): void {
   if (Platform.OS === 'web') {

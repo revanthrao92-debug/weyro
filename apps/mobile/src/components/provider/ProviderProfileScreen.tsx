@@ -3,7 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { LEGAL_URLS, SUPPORT_EMAIL } from '@/config/contact';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { BarChart3, Bell, ChevronRight, FileCheck2, FileText, LifeBuoy, LogOut, ShieldCheck, UserX, MessageCircle, Trash2, Star } from 'lucide-react-native';
+import { BarChart3, Bell, BellRing, ChevronRight, FileCheck2, FileText, LifeBuoy, LogOut, ShieldCheck, UserX, MessageCircle, Trash2, Star } from 'lucide-react-native';
 import {
   ErrorState,
   PageHeader,
@@ -16,6 +16,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useProviderProfile } from '@/hooks/useProfile';
 import { displayFamily, palette, spacing, typography } from '@/theme';
+import { confirmSignOut } from '@/lib/confirm';
 
 function Row({ label, value, last }: { label: string; value: string; last?: boolean }) {
   return (
@@ -185,7 +186,8 @@ export function ProviderProfileScreen() {
           label="Messages"
           onPress={() => router.push('/inbox')}
         />
-        <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Alerts" onPress={() => router.push('/alerts')} />
+        <Action icon={<Bell size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Notifications" onPress={() => router.push('/alerts')} />
+        <Action icon={<BellRing size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Notification settings" onPress={() => router.push('/notifications/push-token')} />
         <Action icon={<UserX size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Blocked people" onPress={() => router.push('/blocked')} />
         <Action icon={<ShieldCheck size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Privacy policy" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)} />
         <Action icon={<FileText size={20} color={palette.textSecondary} strokeWidth={1.8} />} label="Terms and refunds" onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)} />
@@ -195,7 +197,7 @@ export function ProviderProfileScreen() {
           detail={SUPPORT_EMAIL}
           onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
-        <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void logout()} />
+        <Action icon={<LogOut size={20} color={palette.danger} strokeWidth={1.8} />} label="Sign out" danger onPress={() => void confirmSignOut(logout)} />
         <Action icon={<Trash2 size={20} color={palette.danger} strokeWidth={1.8} />} label="Delete account" danger onPress={() => void deleteAccount()} />
       </ScrollView>
     </ScreenContainer>

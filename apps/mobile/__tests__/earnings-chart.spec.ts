@@ -20,7 +20,7 @@ describe('earnings chart geometry', () => {
   });
 
   it('rounds the axis top up to a clean number', () => {
-    expect(niceMax(0)).toBe(1);
+    expect(niceMax(0)).toBe(100); // the half-way line must not round to the same rupee
     expect(niceMax(13394)).toBe(20000);
     expect(niceMax(24000)).toBe(25000);
     expect(niceMax(50000)).toBe(50000);

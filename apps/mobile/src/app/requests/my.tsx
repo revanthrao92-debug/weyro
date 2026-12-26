@@ -104,7 +104,9 @@ export default function MyRequestsScreen() {
         <Text style={styles.eyebrow}>Requests</Text>
         <Text style={styles.title}>Your requests</Text>
         <Text style={styles.summary}>
-          {all.length === 0
+          {isLoading
+            ? 'Loading…'
+            : all.length === 0
             ? 'No requests yet'
             : `${openCount} open · ${all.length} total`}
         </Text>

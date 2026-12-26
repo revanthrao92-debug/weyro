@@ -138,7 +138,7 @@ export function QuoteComposer({
         <>
           <Input
             label={mode === 'parts' ? 'Parts cost (₹)' : 'Parts (₹, optional)'}
-            placeholder="5000"
+            placeholder="0"
             value={partsCost}
             onChangeText={setPartsCost}
             keyboardType="number-pad"

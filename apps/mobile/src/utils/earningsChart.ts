@@ -50,7 +50,7 @@ const r = (v: number) => Math.round(v * 10) / 10;
 
 /** A rounded axis top above `max` (1, 2 or 5 × 10ⁿ steps), so gridline labels read cleanly. */
 export function niceMax(max: number): number {
-  if (max <= 0) return 1;
+  if (max <= 0) return 100;
   const step = 10 ** Math.floor(Math.log10(max));
   for (const m of [1, 2, 2.5, 5, 10]) if (m * step >= max) return m * step;
   return 10 * step;

@@ -64,7 +64,7 @@ export function NeedTiles({ router }: { router: ReturnType<typeof useRouter> }) 
                   )}
                 </View>
               </View>
-              <Text style={[styles.label, compact && styles.labelCompact]} numberOfLines={1}>
+              <Text style={[styles.label, compact && styles.labelCompact]} numberOfLines={2}>
                 {service.label}
               </Text>
               <Text style={[styles.detail, compact && styles.detailCompact]} numberOfLines={2}>

@@ -122,7 +122,7 @@ export default function NotificationsScreen({ pushed = false }: { pushed?: boole
                 <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={2}>
                   {item.title}
                 </Text>
-                <Text style={styles.rowBody} numberOfLines={2}>
+                <Text style={styles.rowBody}>
                   {item.body}
                 </Text>
               </View>
