@@ -41,6 +41,7 @@
     },
     "android": {
       "package": "com.weyro.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -59,7 +60,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#FF5A1F",
+          "defaultChannel": "default"
+        }
+      ],
       "expo-secure-store",
       [
         "expo-splash-screen",

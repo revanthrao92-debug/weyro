@@ -25,6 +25,14 @@ export default function PushTokenScreen() {
         return;
       }
 
+      // Android 13 and later only ask for permission once a channel exists. Same id as in app.json.
+      if (RNPlatform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'Requests, quotes and bookings',
+          // eslint-disable-next-line import/namespace -- exported (tsc agrees); the rule can't read this enum
+          importance: Notifications.AndroidImportance.HIGH,
+        });
+      }
       const permission = await Notifications.requestPermissionsAsync();
       if (permission.granted) {
         const expoPushToken = await Notifications.getExpoPushTokenAsync();

@@ -157,7 +157,8 @@ export class NotificationsService {
 
   /** Sends pushes in Expo's chunks (100 a request); drops tokens Expo says are no longer registered. */
   private async dispatch(messages: ExpoPushMessage[]): Promise<void> {
-    const chunks = this.expo.chunkPushNotifications(messages);
+    // The Android channel the app creates (push-token.tsx). iPhones ignore it.
+    const chunks = this.expo.chunkPushNotifications(messages.map((m) => ({ ...m, channelId: 'default' })));
     for (const chunk of chunks) {
       try {
         const ticketChunk = await this.expo.sendPushNotificationsAsync(chunk);

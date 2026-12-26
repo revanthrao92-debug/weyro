@@ -76,3 +76,7 @@ packages/database/src/generated/
 # local development uploads (STORAGE_DRIVER=local)
 /uploads/
 /apps/api/uploads/
+
+# Firebase private key: never in git (google-services.json is fine)
+*firebase-adminsdk*.json
+*service-account*.json

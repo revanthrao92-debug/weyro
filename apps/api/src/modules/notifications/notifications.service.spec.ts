@@ -117,6 +117,10 @@ describe('NotificationsService', () => {
       });
 
       expect(mockSendPushNotificationsAsync).toHaveBeenCalled();
+      // Without a channel, Android files a push under "Miscellaneous" while the app is open.
+      expect(mockSendPushNotificationsAsync.mock.calls[0][0]).toEqual([
+        expect.objectContaining({ channelId: 'default' }),
+      ]);
       expect(result.sentPushCount).toBe(1);
     });
 

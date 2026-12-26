@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "108485362727",
+    "project_id": "weyro-50195",
+    "storage_bucket": "weyro-50195.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:108485362727:android:b4edc2f6873d3f9e5cfa02",
+        "android_client_info": {
+          "package_name": "com.weyro.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDQid-LJlYmeIX_nXmzloT82aaZGqxu-fI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

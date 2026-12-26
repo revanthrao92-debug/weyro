@@ -195,6 +195,13 @@ both flags on restores the behaviour below. It may return as "pickup & drop for 
   per 100 pushes. Odd payload fields fall back to safe values, so one bad event can't fail a batch. All
   writes come before any push; a failed batch is retried whole, each event with its own backoff
   (at-least-once: if marking a batch sent fails after its pushes, they go again). Deleted/inactive users are skipped. A push token belongs to one user (the unique index decides races), max 5 per user.
+  Android pushes go Expo → Firebase (project `weyro-50195`) → phone. The app carries
+  `apps/mobile/google-services.json` (public identifiers, committed); the private service-account key
+  is uploaded to expo.dev and must never be committed (`.gitignore` blocks its usual names). The app
+  creates the channel `default` before asking for permission, and the server names it on every push
+  (`dispatch`): without it, Android files pushes under "Miscellaneous" while the app is open. Changing the
+  Firebase file, the icon or `defaultChannel` needs a new native build, not an OTA. Phones are asked only
+  on the notification settings page. iPhone pushes wait for the Apple account.
 - **Uploads:** presigned PUT (5 min) → `POST /uploads/finalize` checks the bytes are a real image,
   strips EXIF/GPS, stores the clean copy at `<key>_clean.<ext>` and deletes the raw upload. Every
   presigned key is recorded in `pending_uploads`; the cleanup (every 10 min, 500 at a time) deletes the raw object a day
