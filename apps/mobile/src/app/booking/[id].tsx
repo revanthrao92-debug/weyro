@@ -541,9 +541,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: spacing.sm,
     marginTop: spacing.sm,
   },
-  date: { fontSize: 12, color: palette.textMuted },
+  date: { flexShrink: 1, fontSize: 12, color: palette.textMuted },
   dropOff: { ...typography.body, color: palette.textPrimary },
   message: { marginTop: spacing.md },
   note: {

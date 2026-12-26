@@ -58,7 +58,7 @@ function BookingRow({
           {when}
           {value ? ` · ${value}` : ''}
         </Text>
-        <Text style={styles.rowTitle} numberOfLines={1}>
+        <Text style={styles.rowTitle} numberOfLines={2}>
           {booking.quotation?.request?.title ?? booking.provider?.businessName ?? 'Booking'}
         </Text>
         {booking.quotation?.request?.title && booking.provider?.businessName ? (

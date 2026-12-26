@@ -261,7 +261,7 @@ export default function PartDetailScreen() {
             loading={ordering}
           />
           <Text style={styles.orderNote}>
-            You pay on the next page. If you stop there, the order waits in Part orders and you can pay for it later, while the part is in stock.
+            {inStock && !validShipping ? 'Fill in every delivery box to order. ' : ''}You pay on the next page. If you stop there, the order waits in Part orders and you can pay for it later, while the part is in stock.
           </Text>
         </View>
       </ScrollView>

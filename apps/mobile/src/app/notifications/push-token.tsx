@@ -7,7 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { Button, ScreenContainer, AppHeader, Card, ListItem, BackButton } from '@/components/ui';
+import { Button, ScreenContainer, Card, ListItem, PageHeader } from '@/components/ui';
 import { spacing } from '@/theme';
 import { notice } from '@/lib/confirm';
 
@@ -37,10 +37,10 @@ export default function PushTokenScreen() {
         setOn(true);
         notice('Notifications are on');
       } else {
-        notice('Permission denied', 'Please enable notifications in settings.');
+        notice('Notifications are blocked', "Allow them for Weyro in your phone's settings.");
       }
-    } catch (e: any) {
-      notice('Error', e.message || 'Unable to register push token');
+    } catch {
+      notice('Could not turn notifications on', 'You can still see everything under Notifications in the app. Please try again later.');
     }
   };
 
@@ -53,8 +53,8 @@ export default function PushTokenScreen() {
       }
       setOn(false);
       notice('Notifications are off', 'You can still see them in the app.');
-    } catch (e: any) {
-      notice('Error', e.message || 'Unable to remove push token');
+    } catch {
+      notice('Could not turn notifications off', 'Check your connection and try again.');
     }
   };
 
@@ -78,7 +78,7 @@ export default function PushTokenScreen() {
 
   return (
     <ScreenContainer chrome="dark" safeBottom>
-      <AppHeader left={<BackButton />} title="Notification settings" subtitle="For this phone" />
+      <PageHeader back title="Notification settings" subtitle="For this phone" />
       <Card style={styles.card}>
         <ListItem
           title="Push notifications"
