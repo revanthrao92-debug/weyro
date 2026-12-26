@@ -125,6 +125,8 @@ compare-and-set on the status it read. Completing increments the business's
 - **Hosted checkout** (`modules/checkout`): the app opens a signed link (HMAC, purpose
   `weyro-checkout-v1`, return URL on an allowlist) to a small page that runs Razorpay. Razorpay posts
   back to `/payments/checkout-callback` (the only CORS-exempt route), which runs the normal checks.
+  A booking or parts order cancelled, sold out or refunded while the payment was finishing comes back as
+  "failed", never "paid"; the app then says any money taken will show there or be refunded.
 - **Paid means CAPTURED.** `authorized` is only a hold: `ensureCaptured()` captures it (amount and
   currency checked) before anything counts as paid. Used by verify and the reconcile job; the webhook
   acts only on `payment.captured`, with the same amount check.

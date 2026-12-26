@@ -487,7 +487,7 @@ function PaymentSection({ booking }: { booking: NonNullable<ReturnType<typeof us
         haptics.success();
         notice('Payment received', `${amount} is held safely by Weyro until the job is complete.`);
       } else if (outcome === 'failed') {
-        notice("Payment didn't go through", 'No money was taken. Please try again.');
+        notice("Payment didn't go through", 'If your bank took any money, it will show on the booking or be refunded.');
       }
     } catch (e: any) {
       notice('Could not start payment', e?.message || 'Please try again.');

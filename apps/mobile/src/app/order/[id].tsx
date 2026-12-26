@@ -352,7 +352,7 @@ function UnpaidOrderActions({ order }: { order: SparePartOrder }) {
     try {
       const outcome = await pay.mutateAsync({ sparePartOrderId: order.id });
       if (outcome === 'paid') notice('Payment received', 'The dealer has been told to pack your order.');
-      else if (outcome === 'failed') notice("Payment didn't go through", 'No money was taken. Please try again.');
+      else if (outcome === 'failed') notice("Payment didn't go through", 'If your bank took any money, it will show on the order or be refunded.');
     } catch (e: any) {
       notice('Could not start payment', e?.message || 'Please try again.');
     }

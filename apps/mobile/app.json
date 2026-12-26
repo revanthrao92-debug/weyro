@@ -11,6 +11,9 @@
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.weyro.app",
       "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "NSCameraUsageDescription": "Weyro requires camera access so you can photograph damaged vehicle parts for quotes.",
         "NSPhotoLibraryUsageDescription": "Weyro requires photo library access to upload images of damaged vehicle parts."

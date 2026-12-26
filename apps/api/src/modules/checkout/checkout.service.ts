@@ -183,7 +183,12 @@ ${body}
     } as AuthUserPayload;
     try {
       if (claims.kind === 'booking') {
-        await this.payments.verifyPayment({ bookingId: claims.id, orderId, paymentId, signature }, customer);
+        const { status } = await this.payments.verifyPayment(
+          { bookingId: claims.id, orderId, paymentId, signature },
+          customer,
+        );
+        // Settled earlier and moved on since (refunded or paid out): the re-read below decides.
+        if (status === 'IDEMPOTENT_NOOP') throw new Error('payment is no longer CAPTURED');
       } else {
         await this.spareParts.verifyOrderPayment(claims.id, claims.customerProfileId, {
           razorpayOrderId: orderId,
@@ -202,6 +207,7 @@ ${body}
     }
   }
 
+  /** Refunded never counts as paid: the app would say the money is held, or the part is being packed. */
   private async settledDespiteError(claims: CheckoutClaims): Promise<boolean> {
     try {
       if (claims.kind === 'booking') {
@@ -210,18 +216,13 @@ ${body}
           orderBy: { createdAt: 'desc' },
           select: { status: true },
         });
-        return (
-          !!payment &&
-          ['CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'RELEASED'].includes(
-            payment.status,
-          )
-        );
+        return payment?.status === 'CAPTURED' || payment?.status === 'RELEASED';
       }
       const order = await this.prisma.sparePartOrder.findUnique({
         where: { id: claims.id },
         select: { status: true },
       });
-      return order?.status === 'PAID' || order?.status === 'REFUNDED';
+      return order?.status === 'PAID';
     } catch {
       return false;
     }

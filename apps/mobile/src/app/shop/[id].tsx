@@ -112,7 +112,7 @@ export default function PartDetailScreen() {
       // backs out, the order stays Pending and can be paid from the order page.
       const outcome = await pay.mutateAsync({ sparePartOrderId: order.orderId });
       if (outcome === 'paid') notice('Payment received', 'The dealer has been told to pack your order.');
-      else if (outcome === 'failed') notice("Payment didn't go through", 'No money was taken. You can pay from your order.');
+      else if (outcome === 'failed') notice("Payment didn't go through", 'If your bank took any money, it will show on the order or be refunded.');
       router.replace(`/order/${order.orderId}`);
     } catch (e: any) {
       notice('Failed', e.message || 'Unable to create order');

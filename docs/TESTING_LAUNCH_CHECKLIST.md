@@ -54,8 +54,8 @@ account; personal is fine for testing).
 2. Build it: `npx eas build -p ios --profile beta` (in `apps/mobile`). The first time it asks for your
    Apple ID and a 6-digit code, then keeps the signing certificates for next time. About 20–30 minutes.
 3. Upload it: `npx eas submit -p ios --profile beta --latest`. Apple then processes it (10–30 minutes).
-4. In App Store Connect → TestFlight, the build may say **"Missing Compliance"**: choose "None of the
-   algorithms mentioned above" (Weyro only uses standard HTTPS). Takes a few seconds per build.
+4. "Missing Compliance" should not appear: the app config answers it. If it does, choose "None of the
+   algorithms mentioned above" (Weyro only uses standard HTTPS).
 5. Testers:
    - **Internal** (instant, no review): up to 100 people you add as users in App Store Connect.
    - **External** (anyone with a link, up to 10,000): needs a short Beta App Review (about a day),
@@ -69,8 +69,5 @@ account; personal is fine for testing).
 - Tell us: what was confusing, what broke (screenshot + time), phone model.
 
 ## Optional, later
-- 14 Expo packages are slightly behind the versions Expo recommends (small updates). Left as they are
-  so testers get exactly what was tested; update them with the next native build.
-- The "Missing Compliance" question can be answered once in the app config, before a new build
-  (`ios.config.usesNonExemptEncryption: false`). Not done tonight because it changes the app's update
-  fingerprint: the Android test app already installed would then stop receiving updates until reinstalled.
+- The "Missing Compliance" question is answered in the app config (`ios.config.usesNonExemptEncryption:
+  false`, 26 Dec 2026): the app only uses standard HTTPS. Revisit if it ever does its own encryption.

@@ -342,6 +342,32 @@ describe('SparePartsService order flow', () => {
     });
   });
 
+  it('order cancelled while the payment was finishing: says the money comes back, never "already paid"', async () => {
+    mockPrisma.sparePartOrder.findUnique.mockResolvedValue({
+      id: 'order-1', status: 'PENDING', customerId: 'cust-1', gatewayOrderId: 'order_gw_1',
+      totalAmount: 2999, currency: 'INR', quantity: 1, sparePartId: 'part-1',
+    });
+    (mockGateway.verifyPaymentSignature as jest.Mock).mockReturnValue(true);
+    const tx = {
+      sparePartOrder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findUnique: jest.fn().mockResolvedValue({ status: 'CANCELLED' }),
+      },
+    };
+    mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+    const verify = () =>
+      service.verifyOrderPayment('order-1', 'cust-1', {
+        razorpayOrderId: 'order_gw_1',
+        razorpayPaymentId: 'pay_1',
+        razorpaySignature: 'validsignature123',
+      });
+
+    await expect(verify()).rejects.toThrow('cancelled before the payment finished');
+    // The webhook settling it first is still a success.
+    tx.sparePartOrder.findUnique.mockResolvedValue({ status: 'PAID' });
+    await expect(verify()).resolves.toEqual({ id: 'order-1', status: 'ALREADY_PAID' });
+  });
+
   it('marks the order paid and decrements stock with a valid signature', async () => {
     mockPrisma.sparePartOrder.findUnique.mockResolvedValue({
       id: 'order-1',

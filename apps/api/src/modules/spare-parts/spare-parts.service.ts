@@ -626,6 +626,12 @@ export class SparePartsService {
         'Sorry, this part sold out just before your payment went through. Your money is being refunded.',
       );
     }
+    // Cancelled while the payment was finishing: the webhook (or the every-minute check) refunds it.
+    if (!settled.applied && !settled.alreadySettled) {
+      throw new ConflictException(
+        'This order was cancelled before the payment finished. Your money is being refunded.',
+      );
+    }
 
     const updated =
       settled.status === 'PAID'

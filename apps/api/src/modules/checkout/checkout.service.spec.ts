@@ -111,6 +111,32 @@ describe('CheckoutService', () => {
     expect(payments.verifyPayment).toHaveBeenCalledTimes(1);
   });
 
+  it('a parts order counts as paid after an error only while it is PAID, not once it was refunded', async () => {
+    const token = signCheckout({ ...claims, kind: 'part', id: 'o1', orderId: 'order_p' });
+    const callback = { razorpay_order_id: 'order_p', razorpay_payment_id: 'pay_2', razorpay_signature: 's' };
+    spareParts.verifyOrderPayment.mockRejectedValue(new Error('sold out'));
+    prisma.sparePartOrder.findUnique.mockResolvedValue({ status: 'REFUNDED' });
+    expect(await service.complete(token, callback)).toContain('status=failed');
+    prisma.sparePartOrder.findUnique.mockResolvedValue({ status: 'PAID' });
+    expect(await service.complete(token, callback)).toContain('status=paid');
+  });
+
+  it('a booking cancelled and refunded while paying never comes back as paid', async () => {
+    const callback = { razorpay_order_id: 'order_abc', razorpay_payment_id: 'p', razorpay_signature: 's' };
+    const stored = (status: string) => (prisma.payment = { findFirst: jest.fn().mockResolvedValue({ status }) });
+    // The check itself refused it.
+    payments.verifyPayment.mockRejectedValueOnce(new Error('This booking was cancelled'));
+    stored('REFUND_PENDING');
+    expect(await service.complete(signCheckout(claims), callback)).toContain('status=failed');
+    // The webhook settled and refunded it first, so the check had nothing left to do.
+    payments.verifyPayment.mockResolvedValue({ status: 'IDEMPOTENT_NOOP' });
+    stored('REFUNDED');
+    expect(await service.complete(signCheckout(claims), callback)).toContain('status=failed');
+    // The same answer for money that was already paid out to the garage is still "paid".
+    stored('RELEASED');
+    expect(await service.complete(signCheckout(claims), callback)).toContain('status=paid');
+  });
+
   it('ignores a callback with a missing or forged link', async () => {
     expect(await service.complete('forged.token', { razorpay_order_id: 'order_abc' })).toBeNull();
     expect(payments.verifyPayment).not.toHaveBeenCalled();
