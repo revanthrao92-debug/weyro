@@ -12,6 +12,7 @@ import {
   AuthScreen,
   AuthTabs,
   AuthTitle,
+  useShortScreen,
   authText,
 } from '@/components/AuthForm';
 import { roleButtonLabel, type EntryRole } from '@/auth/entryRole';
@@ -67,6 +68,7 @@ export default function LoginScreen() {
 
   // "Provider" only groups the three business roles; it is never a role itself.
   const isProvider = role !== 'CUSTOMER';
+  const short = useShortScreen();
 
   function pickRole(next: EntryRole) {
     setRole(next);
@@ -134,7 +136,8 @@ export default function LoginScreen() {
         </View>
       ) : null}
 
-      <AuthTitle title={COPY[role].title} line={COPY[role].line} />
+      {/* The provider side has one row more: on a small phone the sentence would push "Log in" off the screen. */}
+      <AuthTitle title={COPY[role].title} line={isProvider && short ? undefined : COPY[role].line} />
 
       <AuthField
         label="Email or phone"

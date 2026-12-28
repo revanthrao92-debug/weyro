@@ -71,7 +71,9 @@ export async function stopJobLocationUpdates(): Promise<void> {
 
 /** Stop if this is the job being shared (its step was changed away from the job page). */
 export async function stopJobLocationUpdatesFor(jobId: string): Promise<void> {
-  if ((await readActiveJobId()) === jobId) await stopJobLocationUpdates();
+  const active = await readActiveJobId();
+  // Unreadable counts as this job: sharing must never go on after "Stop sharing".
+  if (!active || active === jobId) await stopJobLocationUpdates();
 }
 
 // Runs for every batch of locations, in the foreground or background.

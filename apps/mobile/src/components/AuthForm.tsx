@@ -24,7 +24,7 @@ import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } 
 const LABEL_ROOM = 48;
 
 /** Small phones: less space and a smaller title, so the main button shows without scrolling. */
-const useShortScreen = () => useWindowDimensions().height < 700;
+export const useShortScreen = () => useWindowDimensions().height < 700;
 
 /**
  * White page that scrolls, also with the keyboard open. `back` shows the back arrow with "Weyro" centred.
@@ -79,13 +79,13 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
   );
 }
 
-export function AuthTitle({ title, line }: { title: string; line: string }) {
+export function AuthTitle({ title, line }: { title: string; line?: string }) {
   const short = useShortScreen();
   return (
     <>
       {/* Larger text would break long words in the middle. */}
       <Text style={[styles.title, short && styles.titleShort]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title}</Text>
-      <Text style={styles.line}>{line}</Text>
+      {line ? <Text style={styles.line}>{line}</Text> : null}
     </>
   );
 }
