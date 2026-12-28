@@ -6,6 +6,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
@@ -22,6 +23,9 @@ import { displayFamily, fontFamily, fontFamilyMedium, palette, radii, spacing } 
 /** Room for a field's label when it is scrolled to the top. */
 const LABEL_ROOM = 48;
 
+/** Small phones: less space and a smaller title, so the main button shows without scrolling. */
+const useShortScreen = () => useWindowDimensions().height < 700;
+
 /**
  * White page that scrolls, also with the keyboard open. `back` shows the back arrow with "Weyro" centred.
  * When the keyboard opens, the field in use moves to the top, so the button under the form shows too.
@@ -30,6 +34,7 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const viewHeight = useRef(0);
   const contentHeight = useRef(0);
+  const short = useShortScreen();
 
   const onLayout = (height: number) => {
     const keyboardOpened = height < viewHeight.current;
@@ -55,7 +60,7 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
         onContentSizeChange={(_width, height) => {
           contentHeight.current = height;
         }}
-        contentContainerStyle={[styles.scroll, { paddingTop: back ? spacing.sm : spacing.xl }]}
+        contentContainerStyle={[styles.scroll, { paddingTop: back || short ? spacing.sm : spacing.xl }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -66,7 +71,7 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
             <View style={styles.topRowSpacer} />
           </View>
         ) : (
-          <Text style={styles.wordmark} maxFontSizeMultiplier={1.6}>Weyro</Text>
+          <Text style={[styles.wordmark, short && styles.wordmarkShort]} maxFontSizeMultiplier={1.6}>Weyro</Text>
         )}
         {children}
       </ScrollView>
@@ -75,10 +80,11 @@ export function AuthScreen({ back = false, children }: { back?: boolean; childre
 }
 
 export function AuthTitle({ title, line }: { title: string; line: string }) {
+  const short = useShortScreen();
   return (
     <>
       {/* Larger text would break long words in the middle. */}
-      <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title}</Text>
+      <Text style={[styles.title, short && styles.titleShort]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title}</Text>
       <Text style={styles.line}>{line}</Text>
     </>
   );
@@ -86,7 +92,8 @@ export function AuthTitle({ title, line }: { title: string; line: string }) {
 
 /** Main action and what comes under it: at the bottom of the page on tall phones. */
 export function AuthBottom({ children }: { children: ReactNode }) {
-  return <View style={styles.bottom}>{children}</View>;
+  const short = useShortScreen();
+  return <View style={[styles.bottom, short && styles.bottomShort]}>{children}</View>;
 }
 
 /** Centred "question? Link" row. */
@@ -263,6 +270,7 @@ const styles = StyleSheet.create({
     color: palette.primaryButton,
     marginBottom: spacing.lg,
   },
+  wordmarkShort: { marginBottom: spacing.xs },
   wordmarkSmall: { fontFamily: displayFamily, fontSize: 22, lineHeight: 28, color: palette.primaryButton },
   title: {
     fontFamily: displayFamily,
@@ -272,8 +280,10 @@ const styles = StyleSheet.create({
     color: palette.textPrimary,
     marginTop: spacing.xl,
   },
+  titleShort: { fontSize: 28, lineHeight: 35, marginTop: spacing.md },
   line: { fontFamily, fontSize: 17, lineHeight: 25, color: palette.textSecondary, marginTop: spacing.sm },
   bottom: { marginTop: 'auto', paddingTop: spacing.xl },
+  bottomShort: { paddingTop: spacing.sm },
   footer: {
     flexDirection: 'row',
     flexWrap: 'wrap',

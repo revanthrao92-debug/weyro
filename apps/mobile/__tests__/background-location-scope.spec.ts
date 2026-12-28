@@ -51,7 +51,8 @@ describe('background location stays provider-only (M8)', () => {
 
   it('no customer screen or request flow imports the tracker', () => {
     const importers = filesContaining(/from '@\/services\/background-location'|services\/background-location'/);
-    // root layout (task registration), auth (stop on logout) and the provider job screen.
-    expect(importers).toEqual(['app/_layout.tsx', 'app/job/[id].tsx', 'hooks/useAuth.tsx']);
+    // root layout (task registration), auth (stop on logout), the provider job screen and the
+    // provider's job cards (stop on arrival).
+    expect(importers).toEqual(['app/_layout.tsx', 'app/job/[id].tsx', 'components/provider/JobCards.tsx', 'hooks/useAuth.tsx']);
   });
 });

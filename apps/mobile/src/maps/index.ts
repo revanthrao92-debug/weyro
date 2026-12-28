@@ -4,6 +4,7 @@ export { LocationPicker } from './LocationPicker';
 export type { LocationPickerProps } from './LocationPicker';
 export { LocationField } from './LocationField';
 export type { LocationFieldProps } from './LocationField';
+export { LiveMap } from './LiveMap';
 export { RoutePreview } from './RoutePreview';
 export type { RoutePreviewProps } from './RoutePreview';
 export { useDeviceLocation } from './useDeviceLocation';

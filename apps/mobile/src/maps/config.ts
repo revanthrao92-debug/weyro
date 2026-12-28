@@ -14,8 +14,8 @@ const rawToken = process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
 export const MAPBOX_TOKEN = typeof rawToken === 'string' ? rawToken.trim() : '';
 export const hasMapAccess = MAPBOX_TOKEN.length > 0;
 
-/** Dark automotive style. Override with another mapbox/{style} id if needed. */
-export const MAP_STYLE = process.env.EXPO_PUBLIC_MAPBOX_STYLE?.trim() || 'mapbox/dark-v11';
+/** Light style, like the rest of the app. Override with another mapbox/{style} id if needed. */
+export const MAP_STYLE = process.env.EXPO_PUBLIC_MAPBOX_STYLE?.trim() || 'mapbox/streets-v12';
 
 export const MAPBOX_API = 'https://api.mapbox.com';
 

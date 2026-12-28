@@ -7,6 +7,19 @@ import {
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 
 /**
+ * On the way to the customer, or towing their car: the only time a business's position is taken and
+ * shown. Keep `isLocationLive` in the app's jobSteps.ts the same.
+ */
+export const isLocationLive = (status: string, category: string | null | undefined): boolean =>
+  status === 'PROVIDER_EN_ROUTE' || (status === 'IN_PROGRESS' && category === 'TOWING');
+
+/** For everyone but admins, who need the last known position in a dispute. */
+export const HIDDEN_POSITION = { providerLatitude: null, providerLongitude: null, etaMinutes: null } as const;
+
+/** Queries that list a job under something else never load its position: they don't check `isLocationLive`. */
+export const WITHOUT_POSITION = { omit: { providerLatitude: true, providerLongitude: true, etaMinutes: true } } as const;
+
+/**
  * Cross-party booking payloads must never carry the other party's phone,
  * exact address, KYC documents or gateway internals. Admins keep the full
  * record for reconciliation. One exception, added by BookingsService.getBooking: `dropOffAddress`, for the
@@ -38,6 +51,7 @@ export function serializeBooking(booking: any, role: string) {
 
   return {
     ...rest,
+    ...(isLocationLive(booking.status, booking.quotation?.request?.category) ? {} : HIDDEN_POSITION),
     ...(booking.quotation?.request
       ? {
           quotation: {

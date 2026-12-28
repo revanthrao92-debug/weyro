@@ -2,10 +2,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { useUpdateBookingStatus, type Booking } from '@/hooks/useBookings';
 import { haptics } from '@/lib/haptics';
+import { stopJobLocationUpdatesFor } from '@/services/background-location';
 import { Button, PressableScale, StatusPill } from '@/components/ui';
 import { palette, spacing, typography } from '@/theme';
 import { bookingStatusTone, formatRupees, titleize } from '@/utils/format';
-import { nextJobStep } from '@/utils/jobSteps';
+import { isLocationLive, nextJobStep } from '@/utils/jobSteps';
 
 /** Cards for jobs from accepted quotes: the Jobs tab (garages) and Orders (dealers). */
 
@@ -42,6 +43,7 @@ export function ToDoCard({ job, onOpen }: { job: Booking; onOpen: () => void }) 
     if (!step?.next) return onOpen();
     try {
       await update.mutateAsync({ id: job.id, status: step.next });
+      if (!isLocationLive({ ...job, status: step.next })) void stopJobLocationUpdatesFor(job.id);
       haptics.success();
     } catch {
       // The hook already shows what went wrong.

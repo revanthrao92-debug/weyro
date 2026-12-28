@@ -1,8 +1,16 @@
-import { nextJobStep, reachedStatus } from '../src/utils/jobSteps';
+import { isLocationLive, nextJobStep, reachedStatus } from '../src/utils/jobSteps';
 
 const job = (status: string, category = 'REPAIR', deliveryMethod: string | null = null) => ({
   status,
   quotation: { deliveryMethod, request: { category } },
+});
+
+it('the position is shared on the way and while towing, never at the job or after it', () => {
+  expect(isLocationLive(job('PROVIDER_EN_ROUTE'))).toBe(true);
+  expect(isLocationLive(job('IN_PROGRESS', 'TOWING'))).toBe(true);
+  for (const [status, category] of [['CONFIRMED', 'TOWING'], ['IN_PROGRESS', 'ROADSIDE'], ['IN_PROGRESS', 'REPAIR'], ['COMPLETED', 'TOWING'], ['CANCELLED', 'TOWING'], ['DISPUTED', 'TOWING']]) {
+    expect(isLocationLive(job(status, category))).toBe(false);
+  }
 });
 
 describe('nextJobStep', () => {

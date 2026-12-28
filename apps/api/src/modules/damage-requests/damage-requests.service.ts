@@ -5,6 +5,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from "@nestjs/common";
+import { WITHOUT_POSITION } from '../quotations/booking-serializer';
 import {
   carSizeFor,
   estimateTowingFare,
@@ -611,7 +612,7 @@ export class DamageRequestsService {
         quotations: {
           include: {
             provider: true,
-            booking: true,
+            booking: WITHOUT_POSITION,
           },
         },
       },

@@ -13,8 +13,9 @@ import { currentPosition } from '@/lib/location-disclosure';
 import {
   getActiveJobId,
   isJobLocationRunning,
+  isSharingRefused,
   startJobLocationUpdates,
-  stopJobLocationUpdates,
+  stopJobLocationUpdatesFor,
 } from '@/services/background-location';
 import {
   useBooking,
@@ -37,7 +38,7 @@ import {
 } from '@/components/ui';
 import { Check } from 'lucide-react-native';
 import { formatDate, titleize, bookingStatusTone, formatRupees, refOf } from '@/utils/format';
-import { reachedStatus } from '@/utils/jobSteps';
+import { isLocationLive, reachedStatus } from '@/utils/jobSteps';
 import {
   palette,
   spacing,
@@ -64,7 +65,7 @@ function statusLabel(status: string) {
 export default function MechanicJobDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: booking, isLoading, isError } = useBooking(id ?? '', useIsFocused());
+  const { data: booking, isLoading } = useBooking(id ?? '', useIsFocused());
   // Status seen on open; the progress dot only animates for a change after that.
   const [firstStatus, setFirstStatus] = useState<string>();
   if (booking && firstStatus === undefined) setFirstStatus(booking.status);
@@ -82,7 +83,7 @@ export default function MechanicJobDetailScreen() {
     wanted.current = false;
     watcher.current?.remove();
     watcher.current = null;
-    void stopJobLocationUpdates();
+    void stopJobLocationUpdatesFor(id ?? '');
     setSharing(false);
   };
 
@@ -99,17 +100,18 @@ export default function MechanicJobDetailScreen() {
     })();
   }, [id]);
 
-  // Sharing only makes sense while the job is live. If it ends elsewhere (the
-  // customer cancels, an admin completes it) stop reporting.
-  const liveStatus = booking?.status;
+  // Sharing ends on arrival, or when the job ends elsewhere (the customer
+  // cancels, an admin completes it).
+  // Not while a tap is still being saved: if that fails, the job is on the way again.
+  const locationOver = !!booking && !updateStatus.isPending && !isLocationLive(booking);
   useEffect(() => {
-    if (sharing && liveStatus && !['PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(liveStatus)) {
+    if (sharing && locationOver) {
       watcher.current?.remove();
       watcher.current = null;
       // Stop the external task first, then reflect it in state.
-      void stopJobLocationUpdates().then(() => setSharing(false));
+      void stopJobLocationUpdatesFor(id ?? '').then(() => setSharing(false));
     }
-  }, [liveStatus, sharing]);
+  }, [id, locationOver, sharing]);
 
   if (isLoading) {
     return (
@@ -123,7 +125,8 @@ export default function MechanicJobDetailScreen() {
     );
   }
 
-  if (isError || !booking) {
+  // Offline after a first load: keep the job (and "Stop sharing") on screen.
+  if (!booking) {
     return (
       <ScreenContainer chrome="dark" safeBottom>
         <AppHeader left={<BackButton />} title="Job" />
@@ -176,9 +179,7 @@ export default function MechanicJobDetailScreen() {
     : isRoadside
       ? ['Confirmed', 'On the way', 'On site', 'Completed']
       : steps.map(statusLabel);
-  const canShareLocation =
-    ['PROVIDER_EN_ROUTE', 'IN_PROGRESS'].includes(booking.status) &&
-    (isTowing || isRoadside);
+  const canShareLocation = isLocationLive(booking);
 
   const advance = async (status: string, withNotes = false) => {
     try {
@@ -189,7 +190,8 @@ export default function MechanicJobDetailScreen() {
       });
       if (status === 'CANCELLED') haptics.warning();
       else haptics.success();
-      if (['COMPLETED', 'CANCELLED'].includes(status)) stopSharing();
+      // Here too, not only in the effect above: they may leave this page while the tap is being saved.
+      if (!isLocationLive({ ...booking, status })) void stopJobLocationUpdatesFor(booking.id);
     } catch (e: any) {
       notice('Failed', e?.message || 'Could not update the job.');
     }
@@ -217,7 +219,9 @@ export default function MechanicJobDetailScreen() {
             latitude: coords.latitude,
             longitude: coords.longitude,
           })
-          .catch(() => {});
+          .catch((error) => {
+            if (isSharingRefused(error)) stopSharing();
+          });
       };
       // Not waited for: sharing has started, and some phones never answer this.
       wanted.current = true;
@@ -379,8 +383,8 @@ export default function MechanicJobDetailScreen() {
             <Text style={styles.sectionTitle}>Live location</Text>
             <Text style={styles.meta}>
               {sharing
-                ? 'Sharing your position with the customer. Updates every 45 seconds.'
-                : 'Share your position while travelling to the customer.'}
+                ? 'Sharing your position with the customer. Updates as you move.'
+                : `Let the customer follow you on a map. It stops when you ${isTowing ? 'deliver the car' : isRoadside ? 'mark that you have arrived' : 'start the job'}.`}
             </Text>
             <Button
               title={sharing ? 'Stop sharing' : 'Share live location'}

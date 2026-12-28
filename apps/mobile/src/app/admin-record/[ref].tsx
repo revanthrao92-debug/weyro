@@ -275,7 +275,7 @@ function Detail({ record: r, onOpen, refetch }: { record: AdminRecord; onOpen: (
       ['PROVIDER_EN_ROUTE', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(r.status) ? (
         <View style={styles.noLocation}>
           <MapPin size={16} color={palette.textMuted} strokeWidth={1.8} />
-          <Text style={styles.meta}>No live location yet. It appears once their app shares it.</Text>
+          <Text style={styles.meta}>No live location. It shows on the way (or while towing), if they share it.</Text>
         </View>
       ) : null}
     </>

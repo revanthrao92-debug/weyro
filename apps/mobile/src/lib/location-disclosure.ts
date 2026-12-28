@@ -12,13 +12,13 @@ export const LOCATION_PURPOSE = {
   findNearby:
     'Weyro uses your location to find garages, parts dealers and tow trucks near you, and to fill in where you need help. Your location is only used while you are using the app.',
   jobTracking:
-    'Weyro uses your location to show the customer where you are while you travel to and do the job.',
+    'Weyro uses your location to show the customer where you are while you travel to them or tow their car.',
   businessAddress:
     'Weyro uses your location to place your business on the map, so nearby customers can find you. Your location is only used while you are using the app.',
 } as const;
 
 export const BACKGROUND_DISCLOSURE =
-  'While you have an active job, Weyro collects your location to show the customer where you are on the map, even when the app is closed or not in use. Sharing stops automatically when the job ends, and customers are never tracked in the background.' +
+  'While you are on the way to a job or towing a car, Weyro collects your location to show the customer where you are on the map, even when the app is closed or not in use. Sharing stops when you start the work (or deliver the towed car), and customers are never tracked in the background.' +
   (Platform.OS === 'ios'
     ? '\n\nOn the next screen, choose "Allow While Using App", then "Change to Always Allow" when asked.'
     : '\n\nOn the next screen, choose "Allow all the time".');

@@ -16,6 +16,7 @@ import {
   AuthTitle,
   authText,
 } from '@/components/AuthForm';
+import { accountInterface } from '@/auth/entryRole';
 import { palette, spacing, displayFamily } from '@/theme';
 import { notice } from '@/lib/confirm';
 import { setDocumentsPrompt } from '@/lib/documents-prompt';
@@ -263,6 +264,8 @@ export default function RegisterScreen() {
   }
 
   const isProvider = form.role !== 'CUSTOMER';
+  /** Log in opens on the side they were signing up for. */
+  const loginRole = accountInterface({ providerProfile: isProvider ? { providerType: form.providerType } : null });
 
   return (
     <AuthScreen back>
@@ -462,7 +465,7 @@ export default function RegisterScreen() {
           disabled={loading}
           busy={loading}
         />
-        <AuthFooter text="Already have an account?" link="Log in" onPress={() => router.push('/(auth)/login')} />
+        <AuthFooter text="Already have an account?" link="Log in" onPress={() => router.push({ pathname: '/(auth)/login', params: { roleKey: loginRole } })} />
       </AuthBottom>
     </AuthScreen>
   );

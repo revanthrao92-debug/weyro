@@ -8,11 +8,13 @@ import {
   StyleSheet,
 } from 'react-native';
 import { titleize as labelize, bookingStatusTone as statusTone, formatRupees, refOf, plural } from '@/utils/format';
-import { reachedStatus } from '@/utils/jobSteps';
+import { isLocationLive, reachedStatus } from '@/utils/jobSteps';
+import { liveMapText } from '@/utils/liveMap';
+import { LiveMap } from '@/maps';
 import { refundWaitingText } from '@/utils/refunds';
 import { palette, spacing, typography } from '@/theme';
 import { useLocalSearchParams, useIsFocused, useRouter } from 'expo-router';
-import { useBooking, useUpdateBookingStatus } from '@/hooks/useBookings';
+import { useBooking, useUpdateBookingStatus, type Booking } from '@/hooks/useBookings';
 import { useOpenChat } from '@/hooks/useChatThreads';
 import { usePay } from '@/hooks/usePayment';
 import { useAuth } from '@/hooks/useAuth';
@@ -54,7 +56,9 @@ export default function BookingDetailScreen() {
   useEffect(() => {
     if (confirmed === '1') router.setParams({ confirmed: undefined });
   }, [confirmed, router]);
-  const { data: booking, isLoading, isError } = useBooking(id || '', useIsFocused());
+  const { data: booking, isLoading, dataUpdatedAt, errorUpdatedAt } = useBooking(id || '', useIsFocused());
+  // Moves on with every check (15 seconds), also a failed one, so "2 min ago" stays true.
+  const checkedAt = Math.max(dataUpdatedAt, errorUpdatedAt);
   const updateStatus = useUpdateBookingStatus();
   const openChat = useOpenChat();
   const { role, customerProfile } = useAuth();
@@ -73,7 +77,8 @@ export default function BookingDetailScreen() {
     );
   }
 
-  if (isError || !booking) {
+  // Offline after a first load: keep showing what we have.
+  if (!booking) {
     return (
       <ScreenContainer chrome="dark" safeBottom>
         <BackButton />
@@ -192,15 +197,7 @@ export default function BookingDetailScreen() {
 
         <SectionHead title="Progress" />
         <BookingTimeline booking={booking} />
-        {!isDropOff && booking.status !== 'COMPLETED' && booking.status !== 'CANCELLED' ? (
-          <>
-            <RouteMapCard />
-            <Text style={styles.note}>
-              Live provider location is not available yet. The timeline updates as the
-              status changes.
-            </Text>
-          </>
-        ) : null}
+        {customerProfile?.id === booking.customerId ? <LiveLocation booking={booking} now={checkedAt} /> : null}
 
         {booking.provider ? (
           <>
@@ -343,7 +340,6 @@ const BookingTimeline = ({ booking }: { booking: any }) => {
   const timestamps: Record<string, string | undefined> = {
     CONFIRMED: booking.createdAt,
     IN_PROGRESS: booking.startedAt,
-    PROVIDER_EN_ROUTE: booking.providerLocationUpdatedAt,
     COMPLETED: booking.completedAt ?? (booking.status === 'COMPLETED' ? booking.updatedAt : undefined),
   };
 
@@ -413,65 +409,30 @@ const tlm = StyleSheet.create({
   time: { ...typography.label, color: palette.textSecondary },
 });
 
-
-const RouteMapCard = () => (
-  <View style={mapCard.wrap}>
-    {/* stylised route-path graphic panel (live maps dependency not present) */}
-    <View style={mapCard.inner}>
-      <View style={mapCard.bgLine} />
-      <View style={mapCard.bgLine2} />
-      <View style={mapCard.route} />
-      <View style={[mapCard.pinStart]} />
-      <View style={[mapCard.pinEnd]} />
-    </View>
-  </View>
-);
-
-const mapCard = StyleSheet.create({
-  wrap: {
-    marginTop: spacing.md,
-    overflow: 'hidden',
-    height: 150,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  inner: {
-    ...{ width: '100%', height: '100%' },
-    backgroundColor: palette.surfaceAlt,
-    position: 'relative',
-  },
-  bgLine: { width: '100%', height: 1, backgroundColor: palette.border, position: 'absolute', top: 40 },
-  bgLine2: { height: '100%', width: 1, backgroundColor: palette.border, position: 'absolute', left: 96 },
-  route: {
-    position: 'absolute',
-    top: 70,
-    left: 40,
-    width: 180,
-    height: 2,
-    backgroundColor: palette.accent,
-    transform: [{ rotate: '-12deg' }],
-  },
-  pinStart: {
-    position: 'absolute',
-    top: 66,
-    left: 46,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: palette.textPrimary,
-  },
-  pinEnd: {
-    position: 'absolute',
-    right: 24,
-    top: 34,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: palette.accent,
-  },
-});
-
+/** Where the garage or tow truck is, while it is on the way or towing (isLocationLive). Customer only. */
+function LiveLocation({ booking, now }: { booking: Booking; now: number }) {
+  const request = booking.quotation?.request;
+  if (!request || !isLocationLive(booking)) return null;
+  const who = booking.provider?.businessName ?? 'Your provider';
+  const { providerLatitude, providerLongitude, providerLocationUpdatedAt } = booking;
+  if (providerLatitude == null || providerLongitude == null || !providerLocationUpdatedAt) {
+    return <Text style={styles.note}>You can follow {who} on a map here once they share their location.</Text>;
+  }
+  const towing = booking.status === 'IN_PROGRESS';
+  const dropoff =
+    towing && request.dropoffLatitude != null && request.dropoffLongitude != null
+      ? { latitude: request.dropoffLatitude, longitude: request.dropoffLongitude }
+      : null;
+  return (
+    <LiveMap
+      from={{ latitude: providerLatitude, longitude: providerLongitude }}
+      to={dropoff ?? { latitude: request.latitude, longitude: request.longitude }}
+      who={who}
+      place={dropoff ? 'the drop-off' : 'your address'}
+      {...liveMapText(who, { towing, etaMinutes: booking.etaMinutes, updatedAt: providerLocationUpdatedAt, now })}
+    />
+  );
+}
 
 /** Payment for this booking: pay now, or where the money is. Customer only. */
 function PaymentSection({ booking }: { booking: NonNullable<ReturnType<typeof useBooking>['data']> }) {

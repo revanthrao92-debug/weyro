@@ -24,6 +24,8 @@ const ACTIVE_JOB_KEY = 'weyro_active_job_id';
 
 /** Statuses meaning "this job is over / not yours" — keep sending would be pointless. */
 const STOP_STATUSES = new Set([400, 403, 404]);
+export const isSharingRefused = (error: unknown): boolean =>
+  error instanceof ApiError && STOP_STATUSES.has(error.status);
 
 async function readActiveJobId(): Promise<string | null> {
   try {
@@ -67,6 +69,11 @@ export async function stopJobLocationUpdates(): Promise<void> {
   await writeActiveJobId(null);
 }
 
+/** Stop if this is the job being shared (its step was changed away from the job page). */
+export async function stopJobLocationUpdatesFor(jobId: string): Promise<void> {
+  if ((await readActiveJobId()) === jobId) await stopJobLocationUpdates();
+}
+
 // Runs for every batch of locations, in the foreground or background.
 TaskManager.defineTask(JOB_LOCATION_TASK, async ({ data, error }) => {
   if (error) return;
@@ -92,7 +99,7 @@ TaskManager.defineTask(JOB_LOCATION_TASK, async ({ data, error }) => {
   } catch (error) {
     // The job ended (400), was reassigned (403) or vanished (404): stop for good.
     // Network errors and 401s are transient — the next batch tries again.
-    if (error instanceof ApiError && STOP_STATUSES.has(error.status)) {
+    if (isSharingRefused(error)) {
       await stopJobLocationUpdates();
     }
   }
@@ -143,7 +150,7 @@ export async function startJobLocationUpdates(jobId: string): Promise<StartJobLo
     // background; it is torn down if the user force-quits the app.
     foregroundService: {
       notificationTitle: 'Weyro job in progress',
-      notificationBody: 'Sharing your live location with the customer until the job ends.',
+      notificationBody: 'Sharing your live location with the customer. It stops when you start the work, or deliver a towed car.',
       killServiceOnDestroy: true,
     },
   });

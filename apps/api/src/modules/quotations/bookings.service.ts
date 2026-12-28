@@ -1,4 +1,4 @@
-import { redactForSuspendedProvider, serializeBooking } from './booking-serializer';
+import { HIDDEN_POSITION, isLocationLive, redactForSuspendedProvider, serializeBooking } from './booking-serializer';
 import { bookingUpdateMessage } from './booking-messages';
 import {
   BadRequestException,
@@ -291,6 +291,9 @@ export class BookingsService {
     if (metadata?.completionNotes !== undefined) {
       data.completionNotes = metadata.completionNotes;
     }
+    if (newStatus === 'IN_PROGRESS') {
+      data.etaMinutes = null; // it was the time to the customer, not to a tow's drop-off
+    }
     if (newStatus === 'IN_PROGRESS' && !booking.startedAt) {
       data.startedAt = new Date();
     }
@@ -496,17 +499,11 @@ export class BookingsService {
       await assertProviderNotSuspended(this.prisma, booking.providerId);
     }
 
-    if (
-      booking.status === 'COMPLETED' ||
-      booking.status === 'CANCELLED' ||
-      booking.status === 'DISPUTED'
-    ) {
-      throw new BadRequestException(
-        `Cannot share location for a ${booking.status.toLowerCase()} booking`,
-      );
+    const request = booking.quotation?.request;
+    if (!isLocationLive(booking.status, request?.category)) {
+      throw new BadRequestException('Location is shared only on the way to the customer or while towing');
     }
 
-    const request = booking.quotation?.request;
     let etaMinutes = input.etaMinutes;
     if (etaMinutes === undefined && request) {
       const isTowing = request.category === 'TOWING';
@@ -563,6 +560,7 @@ export class BookingsService {
         providerLongitude: true,
         providerLocationUpdatedAt: true,
         etaMinutes: true,
+        quotation: { select: { request: { select: { category: true } } } },
       },
     });
 
@@ -586,6 +584,7 @@ export class BookingsService {
       providerLongitude: booking.providerLongitude,
       providerLocationUpdatedAt: booking.providerLocationUpdatedAt,
       etaMinutes: booking.etaMinutes,
+      ...(user.role === 'ADMIN' || isLocationLive(booking.status, booking.quotation?.request?.category) ? {} : HIDDEN_POSITION),
     };
   }
 

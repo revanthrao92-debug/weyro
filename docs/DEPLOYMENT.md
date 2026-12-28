@@ -140,15 +140,15 @@ holds a database lock while migrating; a second task retries until it's free.
 
 ## Background location (providers)
 
-Providers can share live location for an active job while the app is in the
+Providers can share live location on the way to the customer and while towing, also with the app in the
 background (Android foreground service, iOS `location` background mode). The
 permission strings live in `apps/mobile/app.json` (expo-location plugin).
 
 - Background permission is requested **only** from the provider job screen, never
   from customer flows (enforced by `__tests__/background-location-scope.spec.ts`).
-- Tracking stops when the job ends, when the provider signs out, and when the
-  server reports the job is over.
+- Tracking stops when the provider starts the work (a tow: delivers the car), when the provider signs out, and when the
+  server refuses the position.
 - Apple and Google review background location: describe it as "providers share their
-  live position with the customer during an active job" in the store listings.
+  live position with the customer on the way and while towing" in the store listings.
 - Limitation: if the access token expires while the app is not mounted, updates
   resume the next time the app is opened.

@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { QuotationsService } from './quotations.service';
 import { BookingsService } from './bookings.service';
+import { serializeBooking } from './booking-serializer';
 
 describe('QuotationsService authorization and state regressions', () => {
   let service: QuotationsService;
@@ -103,6 +104,9 @@ describe('QuotationsService authorization and state regressions', () => {
         customer: null,
         provider: null,
         payments: [],
+        etaMinutes: null,
+        providerLatitude: null,
+        providerLongitude: null,
       });
       expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
@@ -480,6 +484,40 @@ describe('QuotationsService authorization and state regressions', () => {
       ).rejects.toThrow(ForbiddenException);
 
       expect(mockPrisma.booking.update).not.toHaveBeenCalled();
+    });
+
+    const tracked = (status: string, category: string) => ({
+      id: 'bk-1', status, customerId: 'cust-1', providerId: 'prov-1', etaMinutes: 8,
+      providerLatitude: 12.9, providerLongitude: 77.6, providerLocationUpdatedAt: new Date(),
+      quotation: { request: { id: 'req-1', category, latitude: 12.97, longitude: 77.59 } },
+    });
+    const LIVE: [string, string, boolean][] = [
+      ['PROVIDER_EN_ROUTE', 'REPAIR', true],
+      ['PROVIDER_EN_ROUTE', 'ROADSIDE', true],
+      ['IN_PROGRESS', 'TOWING', true],
+      ['IN_PROGRESS', 'ROADSIDE', false],
+      ['IN_PROGRESS', 'REPAIR', false],
+      ['CONFIRMED', 'TOWING', false],
+      ['COMPLETED', 'TOWING', false],
+      ['CANCELLED', 'TOWING', false],
+    ];
+
+    it.each(LIVE)('%s %s: the position is taken and shown only while travelling (%s)', async (status, category, live) => {
+      const booking = tracked(status, category);
+      mockPrisma.booking.findUnique.mockResolvedValue(booking);
+      mockPrisma.booking.update.mockResolvedValue(booking);
+      const customer = { sub: 'u', role: 'CUSTOMER', customerProfileId: 'cust-1' } as any;
+
+      const seen = await bookings.getTracking('bk-1', customer);
+      expect([seen.providerLatitude, seen.providerLongitude, seen.etaMinutes]).toEqual(live ? [12.9, 77.6, 8] : [null, null, null]);
+
+      const sent = serializeBooking(booking, 'CUSTOMER');
+      expect([sent.providerLatitude, sent.providerLongitude, sent.etaMinutes]).toEqual(live ? [12.9, 77.6, 8] : [null, null, null]);
+      expect(serializeBooking(booking, 'ADMIN').providerLatitude).toBe(12.9);
+
+      const send = bookings.updateLocation('bk-1', provider, { latitude: 12.9, longitude: 77.6 });
+      if (live) await expect(send).resolves.toBeTruthy();
+      else await expect(send).rejects.toThrow(BadRequestException); // 400 also stops the sharing phone
     });
 
     it('blocks unrelated users from reading booking tracking', async () => {

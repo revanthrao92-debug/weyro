@@ -171,6 +171,44 @@ describe('Batch F launch bugs (Postgres)', () => {
     expect(row(customer.userId, 'BOOKING_STATUS_CHANGED')?.audience).toBe('customer');
   });
 
+  it('a garage position is taken and shown only on the way to the customer', async () => {
+    const customer = await register('CUSTOMER');
+    const garage = await register('PROVIDER');
+    const requestId = await newRequest(customer);
+    const q = await quote(garage, requestId);
+    const accepted = await http().post(`${API}/quotations/${q.body.id}/accept`).set(as(customer)).send({});
+    expect(accepted.status).toBe(201);
+    const { id } = await prisma.booking.findFirstOrThrow({ where: { quotationId: q.body.id } });
+    const send = () => http().patch(`${API}/bookings/${id}/location`).set(as(garage)).send({ latitude: 17.41, longitude: 78.44 });
+    const seen = async () => {
+      const [page, tracking, list] = await Promise.all(
+        [`/bookings/${id}`, `/bookings/${id}/tracking`, '/bookings'].map((path) => http().get(`${API}${path}`).set(as(customer))),
+      );
+      expect([page.status, tracking.status, list.status]).toEqual([200, 200, 200]);
+      const row = (list.body.items ?? list.body).find((b: { id: string }) => b.id === id);
+      return [page.body, tracking.body, row].map((b) => [b.providerLatitude ?? null, b.providerLongitude ?? null]);
+    };
+
+    expect((await send()).status).toBe(400);
+    const moved = await http().patch(`${API}/bookings/${id}/status`).set(as(garage)).send({ status: 'PROVIDER_EN_ROUTE' });
+    expect(moved.status).toBe(200);
+    expect((await send()).status).toBe(200);
+    expect(await seen()).toEqual([[17.41, 78.44], [17.41, 78.44], [17.41, 78.44]]);
+
+    // Never through the request or the quote list, which don't know about the live window.
+    const viaRequest = await http().get(`${API}/damage-requests/${requestId}`).set(as(customer));
+    const viaQuotes = await http().get(`${API}/quotations/my`).set(as(garage));
+    expect(viaRequest.body.quotations[0].booking.id).toBe(id);
+    expect(viaQuotes.body.items[0].booking.id).toBe(id);
+    expect(JSON.stringify([viaRequest.body, viaQuotes.body])).not.toMatch(/providerLatitude|providerLongitude|etaMinutes/);
+
+    // Arrived: the last position stays stored, and only an admin may still see it.
+    await prisma.booking.update({ where: { id }, data: { status: 'IN_PROGRESS' } });
+    expect((await send()).status).toBe(400);
+    expect(await seen()).toEqual([[null, null], [null, null], [null, null]]);
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id } })).providerLatitude).toBe(17.41);
+  });
+
   it('an app build from before paging still gets the plain list of orders', async () => {
     const customer = await register('CUSTOMER');
     const res = await http().get(`${API}/spare-parts/orders/my`).set(as(customer));

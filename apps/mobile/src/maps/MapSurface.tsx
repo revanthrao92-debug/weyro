@@ -466,11 +466,6 @@ const styles = StyleSheet.create({
     width: MARKER_WIDTH,
     height: MARKER_HEIGHT,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
   },
   markerGrip: {
     position: 'absolute',

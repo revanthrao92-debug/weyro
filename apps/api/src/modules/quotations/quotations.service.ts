@@ -1,6 +1,6 @@
 import { assertNotBlockedInTx } from '../../common/safety/blocks';
 import { assertSameWorld } from '../../common/safety/demo';
-import { serializeBooking } from './booking-serializer';
+import { serializeBooking, WITHOUT_POSITION } from './booking-serializer';
 import { HIDDEN_WHILE_SUSPENDED, isProviderSuspended } from '../../common/guards/verified-provider.guard';
 import { resolveRequestVehicle } from '../../common/serializers/request-vehicle';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -556,7 +556,7 @@ export class QuotationsService {
             media: { select: { url: true } },
           },
         },
-        booking: true,
+        booking: WITHOUT_POSITION,
       },
     });
 

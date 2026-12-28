@@ -20,7 +20,7 @@ Add to `apps/mobile/.env` (and the EAS environment):
 ```
 EXPO_PUBLIC_MAPBOX_TOKEN=pk.xxxxxxxx
 # optional
-EXPO_PUBLIC_MAPBOX_STYLE=mapbox/dark-v11
+EXPO_PUBLIC_MAPBOX_STYLE=mapbox/streets-v12
 ```
 
 Restrict the token in the Mapbox dashboard to:
@@ -78,11 +78,9 @@ estimated fare. Verified end-to-end: a towing request stored pickup
 `12.9716,77.5946`, dropoff `12.9352,77.6245`, `towingDistanceKm = 5.18`,
 `TOW_TO_GARAGE`.
 
-Live provider tracking: the API exposes `GET /bookings/:id/tracking` and
-`PATCH /bookings/:id/location`, but provider builds never report a location, so
-the customer app would always render "not available". The booking screen states
-that honestly instead of simulating a moving marker. Missing backend piece:
-a provider-side periodic location update while a booking is en route.
+Live provider tracking: the provider's phone sends its position (`PATCH /bookings/:id/location`,
+after every 100 m, at most every 45 s) and the customer's booking page shows it with `src/maps/LiveMap.tsx`. When it is
+taken and shown: "Live location" in `SYSTEM_MAP.md`.
 
 ## Cost and performance controls
 

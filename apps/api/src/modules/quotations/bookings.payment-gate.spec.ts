@@ -184,7 +184,8 @@ describe('BookingsService.updateStatus – payment rules (M3)', () => {
       await service.updateStatus('book-1', provider, 'IN_PROGRESS');
       expect(prisma.booking.updateMany).toHaveBeenCalledWith({
         where: { id: 'book-1', status: 'CONFIRMED' },
-        data: expect.objectContaining({ status: 'IN_PROGRESS' }),
+        // The way to the customer is over: its arrival time must not be read as the time to the drop-off.
+        data: expect.objectContaining({ status: 'IN_PROGRESS', etaMinutes: null }),
       });
     });
 

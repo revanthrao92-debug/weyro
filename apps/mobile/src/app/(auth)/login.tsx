@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { View, Text, TextInput, StyleSheet, Pressable } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { fontFamily, palette, spacing } from '@/theme';
 import {
   AuthBottom,
@@ -43,7 +43,9 @@ const PROVIDER_ROLES: EntryRole[] = ['MECHANIC', 'DEALER', 'OTHER'];
 export default function LoginScreen() {
   const router = useRouter();
   const { login } = useAuth();
-  const [role, setRole] = useState<EntryRole>('CUSTOMER');
+  // Set when they come from the sign-up page.
+  const { roleKey } = useLocalSearchParams<{ roleKey?: string }>();
+  const [role, setRole] = useState<EntryRole>(PROVIDER_ROLES.find((key) => key === roleKey) ?? 'CUSTOMER');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

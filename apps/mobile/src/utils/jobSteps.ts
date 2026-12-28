@@ -40,6 +40,14 @@ export function nextJobStep(job: JobLike): JobStep | null {
   }
 }
 
+/**
+ * On the way to the customer, or towing their car: the only time the business shares its position and
+ * the customer sees the map. The server refuses it otherwise (booking-serializer.ts, same rule).
+ */
+export const isLocationLive = (job: JobLike): boolean =>
+  job.status === 'PROVIDER_EN_ROUTE' ||
+  (job.status === 'IN_PROGRESS' && job.quotation?.request?.category === 'TOWING');
+
 /** The furthest step a job reached. A disputed or cancelled job keeps the steps it really finished. */
 export function reachedStatus(job: {
   status: string;

@@ -120,6 +120,15 @@ refund on the admin's list (4.3). **Cancelling a booking also cancels its reques
 request with a booking can't be cancelled directly (409 "Cancel the booking instead"). Every write is
 compare-and-set on the status it read. Completing increments the business's
 `completedJobs`. The customer can review a completed booking once (`Review.bookingId` is unique).
+**Live location** (2026-12-28): the business (garage, mechanic or tow truck) can share its position only
+while it matters: `PROVIDER_EN_ROUTE`, or `IN_PROGRESS` for a tow. The rule is `isLocationLive`, in
+`booking-serializer.ts` and in the app's `utils/jobSteps.ts` (change both). Outside it the server refuses a
+position (400, which also stops the phone) and shows the last one to nobody but an admin
+(jobs listed under a request or quote never carry it: `WITHOUT_POSITION`). The business turns
+sharing on itself on the job page; its phone sends a position after every 100 m, at most every 45 s (nothing while
+parked), until it starts the work (a tow: delivers). Starting the job clears the old time estimate. The customer's booking page
+(`maps/LiveMap.tsx`, checked every 15 s) shows two pins and a straight-line time estimate (30 km/h, no road
+route), and "Last seen … ago" after 5 minutes without a new position. No position shared: one line of text.
 
 ### 4.3 Payments (Razorpay)
 - **Hosted checkout** (`modules/checkout`): the app opens a signed link (HMAC, purpose

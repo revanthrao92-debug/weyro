@@ -15,6 +15,11 @@ export type Booking = {
   startedAt?: string;
   completedAt?: string;
   completionNotes?: string;
+  /** Only while the business is on its way or towing (isLocationLive), and once it has shared. */
+  providerLatitude?: number | null;
+  providerLongitude?: number | null;
+  providerLocationUpdatedAt?: string | null;
+  etaMinutes?: number | null;
   /** Where to go: only for the customer of a drop-off (or collect-the-part) booking. */
   dropOffAddress?: string;
   createdAt: string;
@@ -43,6 +48,8 @@ export type Booking = {
       latitude: number;
       longitude: number;
       dropoffAddress?: string | null;
+      dropoffLatitude?: number | null;
+      dropoffLongitude?: number | null;
       towingVehicleType?: string | null;
       towingDistanceKm?: number | null;
       vehicleWeightKg?: number | null;
