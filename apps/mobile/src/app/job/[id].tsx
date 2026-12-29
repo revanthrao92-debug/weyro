@@ -39,6 +39,7 @@ import {
 import { Check } from 'lucide-react-native';
 import { formatDate, titleize, bookingStatusTone, formatRupees, refOf } from '@/utils/format';
 import { isLocationLive, reachedStatus } from '@/utils/jobSteps';
+import { sharingText } from '@/utils/liveMap';
 import {
   palette,
   spacing,
@@ -65,7 +66,7 @@ function statusLabel(status: string) {
 export default function MechanicJobDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: booking, isLoading } = useBooking(id ?? '', useIsFocused());
+  const { data: booking, isLoading, dataUpdatedAt, errorUpdatedAt } = useBooking(id ?? '', useIsFocused());
   // Status seen on open; the progress dot only animates for a change after that.
   const [firstStatus, setFirstStatus] = useState<string>();
   if (booking && firstStatus === undefined) setFirstStatus(booking.status);
@@ -202,13 +203,31 @@ export default function MechanicJobDetailScreen() {
       stopSharing();
       return;
     }
+    const ok = await confirmAction(
+      'Is this phone making the trip?',
+      'The customer will see where this phone is. If someone else is going, do not share from here.',
+      'Share',
+    );
+    if (!ok) return;
     try {
+      // Android never starts sending if location is off now, even when it is turned on later.
+      if (!(await Location.hasServicesEnabledAsync())) {
+        notice('Location is off', "Turn on location in your phone's settings, then tap Share live location again.");
+        return;
+      }
       // Provider-only screen: the only place background location is requested.
       const { permission, started } = await startJobLocationUpdates(booking.id);
       if (permission === 'denied') {
         notice(
           'Location permission needed',
           'Allow location access to share your live position with the customer.',
+        );
+        return;
+      }
+      if (permission === 'approximate') {
+        notice(
+          'Precise location needed',
+          "The customer must see where you really are. In your phone's settings, turn on precise location for Weyro, then share again.",
         );
         return;
       }
@@ -225,7 +244,7 @@ export default function MechanicJobDetailScreen() {
       };
       // Not waited for: sharing has started, and some phones never answer this.
       wanted.current = true;
-      void currentPosition()
+      void currentPosition(Location.Accuracy.High)
         .then((position) => {
           if (wanted.current) send(position.coords);
         })
@@ -234,7 +253,7 @@ export default function MechanicJobDetailScreen() {
         // Background permission not granted: share while Weyro is open only.
         watcher.current = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.Balanced,
+            accuracy: Location.Accuracy.High,
             timeInterval: 45000,
             distanceInterval: 100,
           },
@@ -383,7 +402,7 @@ export default function MechanicJobDetailScreen() {
             <Text style={styles.sectionTitle}>Live location</Text>
             <Text style={styles.meta}>
               {sharing
-                ? 'Sharing your position with the customer. Updates as you move.'
+                ? sharingText(booking.providerLocationUpdatedAt, Math.max(dataUpdatedAt, errorUpdatedAt))
                 : `Let the customer follow you on a map. It stops when you ${isTowing ? 'deliver the car' : isRoadside ? 'mark that you have arrived' : 'start the job'}.`}
             </Text>
             <Button

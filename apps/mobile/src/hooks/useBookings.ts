@@ -113,7 +113,11 @@ export function useBooking(id: string, live = false) {
 }
 
 export function useUpdateBookingLocation() {
+  const queryClient = useQueryClient();
   return useMutation({
+    // The job page shows "Last sent" at once. Not the status: it may be older than a step just tapped.
+    onSuccess: ({ status: _status, ...position }: Partial<Booking>, { id }) =>
+      queryClient.setQueryData<Booking>(['booking', id], (old) => (old ? { ...old, ...position } : old)),
     mutationFn: async ({
       id,
       latitude,

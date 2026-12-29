@@ -107,7 +107,7 @@ TaskManager.defineTask(JOB_LOCATION_TASK, async ({ data, error }) => {
   }
 });
 
-export type LocationPermissionResult = 'background' | 'foreground-only' | 'denied';
+export type LocationPermissionResult = 'background' | 'foreground-only' | 'approximate' | 'denied';
 
 /**
  * Ask for the permissions a live job needs. Foreground first (required by both
@@ -118,6 +118,8 @@ export type LocationPermissionResult = 'background' | 'foreground-only' | 'denie
 export async function requestJobLocationPermissions(): Promise<LocationPermissionResult> {
   const foreground = await requestForegroundLocation(LOCATION_PURPOSE.jobTracking);
   if (!foreground.granted) return 'denied';
+  // Android 12+ "Approximate": the pin could be kilometres off.
+  if (foreground.android?.accuracy === 'coarse') return 'approximate';
   const background = await requestBackgroundLocation();
   return background.granted ? 'background' : 'foreground-only';
 }
@@ -142,7 +144,8 @@ export async function startJobLocationUpdates(jobId: string): Promise<StartJobLo
   await writeActiveJobId(jobId);
 
   await Location.startLocationUpdatesAsync(JOB_LOCATION_TASK, {
-    accuracy: Location.Accuracy.Balanced,
+    // GPS: "Balanced" is only right to about 100 m, and may find nothing without Wi-Fi or masts.
+    accuracy: Location.Accuracy.High,
     timeInterval: 45_000,
     distanceInterval: 100,
     // iOS: keep updating, and show the system's "using your location" indicator.

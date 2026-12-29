@@ -125,8 +125,10 @@ while it matters: `PROVIDER_EN_ROUTE`, or `IN_PROGRESS` for a tow. The rule is `
 `booking-serializer.ts` and in the app's `utils/jobSteps.ts` (change both). Outside it the server refuses a
 position (400, which also stops the phone) and shows the last one to nobody but an admin
 (jobs listed under a request or quote never carry it: `WITHOUT_POSITION`). The business turns
-sharing on itself on the job page; its phone sends a position after every 100 m, at most every 45 s (nothing while
-parked), until it starts the work (a tow: delivers). Starting the job clears the old time estimate. The customer's booking page
+sharing on itself on the job page; its phone sends a position after every 100 m, on Android at most every 45 s (nothing while
+parked), until it starts the work (a tow: delivers). The pin is the phone that tapped "Share", so the app first asks
+if this phone is making the trip (no worker logins yet). It uses GPS (`Accuracy.High`), and the job page only says the
+customer can see them once the server has a position. Starting the job clears the old time estimate. The customer's booking page
 (`maps/LiveMap.tsx`, checked every 15 s) shows two pins and a straight-line time estimate (30 km/h, no road
 route), and "Last seen … ago" after 5 minutes without a new position. No position shared: one line of text.
 

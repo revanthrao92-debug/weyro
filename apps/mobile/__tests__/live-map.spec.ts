@@ -1,4 +1,4 @@
-import { liveMapText } from '../src/utils/liveMap';
+import { liveMapText, sharingText } from '../src/utils/liveMap';
 
 const now = Date.parse('2026-12-28T10:00:00Z');
 const text = (minutesOld: number, over = {}) =>
@@ -17,5 +17,20 @@ describe('liveMapText', () => {
   });
   it('copes with a phone clock that runs behind', () => {
     expect(text(-3).line).toContain('just now');
+  });
+});
+
+describe('sharingText (garage page)', () => {
+  it('does not say the customer sees them before a position reached the server', () => {
+    expect(sharingText(null, now)).toContain('Finding your position');
+    expect(sharingText(null, now)).toContain("can't see you yet");
+  });
+  it('says when the last position was sent', () => {
+    expect(sharingText(new Date(now - 3 * 60_000).toISOString(), now)).toContain('Last sent 3 min ago');
+  });
+  it('does not pass off an old position as working', () => {
+    const old = sharingText(new Date(now - 40 * 60_000).toISOString(), now);
+    expect(old).toContain('where you were 40 min ago');
+    expect(old).not.toContain('can follow you');
   });
 });

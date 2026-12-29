@@ -80,7 +80,7 @@ promises features the app doesn't have.
 >
 > What to try:
 > - Customer: Home, then "My requests": an open request has a quote to compare; a finished job shows a review; Messages has a chat (menu at the top right: Report or Block; press and hold a message to report it).
-> - Background location (garage): open Jobs, open "Car not starting, check battery at home", tap "On my way", then "Share live location". The app explains why it needs location before the system asks. Location is shared in the background only while the mechanic is on the way (or towing the car), so the customer can see them arriving on the map. It stops when they start the work (a tow: deliver the car) or tap "Stop sharing". Customers are never tracked in the background.
+> - Background location (garage): open Jobs, open "Car not starting, check battery at home", tap "On my way", then "Share live location", then "Share". The app explains why it needs location before the system asks. Location is shared in the background only while the mechanic is on the way (or towing the car), so the customer can see them arriving on the map. It stops when they start the work (a tow: deliver the car) or tap "Stop sharing". Customers are never tracked in the background.
 > - Account deletion: Profile, Delete account.
 > - Payments: customers pay for real-world services through Razorpay's hosted page (no digital goods, so no in-app purchase). Please don't complete a payment; everything else works without it.
 >
@@ -92,7 +92,7 @@ promises features the app doesn't have.
 - **Why the core feature needs it:** When a mechanic or tow truck is on the way to a customer, the customer follows them on a map. The provider's phone is usually locked or in another app (navigation) while driving, so location must continue when the app is closed or not in use. Sharing starts only when the provider turns it on after tapping "On my way", and stops when they start the work (a tow: deliver the car) or tap "Stop sharing". Customers' location is never collected in the background.
 - **Video (30 seconds, record on an Android phone with the demo garage):**
   1. Open the job "Car not starting, check battery at home" and tap "On my way".
-  2. Tap "Share live location": show Weyro's explanation ("even when the app is closed or not in use"), tap Continue.
+  2. Tap "Share live location", then "Share": show Weyro's explanation ("even when the app is closed or not in use"), tap Continue.
   3. Show the system prompts and choose "Allow all the time".
   4. Press Home; show the location notification, then the customer view (second phone) with the moving pin.
   Upload unlisted to YouTube and paste the link.

@@ -37,7 +37,7 @@ jest.mock('../src/lib/location-disclosure', () => {
 });
 
 jest.mock('expo-location', () => ({
-  Accuracy: { Balanced: 3 },
+  Accuracy: { Balanced: 3, High: 4 },
   requestForegroundPermissionsAsync: jest.fn(),
   requestBackgroundPermissionsAsync: jest.fn(),
   startLocationUpdatesAsync: jest.fn().mockResolvedValue(undefined),
@@ -90,6 +90,12 @@ describe('background job location (M8)', () => {
       expect(loc.requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
     });
 
+    it('refuses Android\'s "Approximate" location: the pin would be far off', async () => {
+      loc.requestForegroundPermissionsAsync.mockResolvedValueOnce({ granted: true, android: { accuracy: 'coarse' } });
+      expect(await requestJobLocationPermissions()).toBe('approximate');
+      expect(loc.requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+    });
+
     it('reports foreground-only when background is refused', async () => {
       grant(true, false);
       expect(await requestJobLocationPermissions()).toBe('foreground-only');
@@ -105,7 +111,7 @@ describe('background job location (M8)', () => {
       expect(loc.startLocationUpdatesAsync).toHaveBeenCalledWith(
         JOB_LOCATION_TASK,
         expect.objectContaining({
-          accuracy: 3,
+          accuracy: 4,
           timeInterval: 45_000,
           distanceInterval: 100,
           showsBackgroundLocationIndicator: true,

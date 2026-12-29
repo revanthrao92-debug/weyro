@@ -59,11 +59,11 @@ export async function requestBackgroundLocation(): Promise<Location.LocationPerm
 }
 
 /** Where the phone is now. Fails after 20 seconds: some phones never answer when they can't get a fix. */
-export async function currentPosition(): Promise<Location.LocationObject> {
+export async function currentPosition(accuracy = Location.Accuracy.Balanced): Promise<Location.LocationObject> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      Location.getCurrentPositionAsync({ accuracy }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Location timed out')), 20_000);
       }),
